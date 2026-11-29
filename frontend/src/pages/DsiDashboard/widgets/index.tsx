@@ -46,6 +46,8 @@ const NotesWordcloudWidget = lazy(() => import('./NotesWordcloudWidget'));
 const EntretiensKpiWidget = lazy(() => import('./EntretiensKpiWidget'));
 const EntretiensStatutsWidget = lazy(() => import('./EntretiensStatutsWidget'));
 const ReunionsServiceKpiWidget = lazy(() => import('./ReunionsServiceKpiWidget'));
+const ReunionsServiceGroupWorkloadWidget = lazy(() => import('./ReunionsServiceGroupWorkloadWidget'));
+const ReunionsServiceServiceWorkloadWidget = lazy(() => import('./ReunionsServiceServiceWorkloadWidget'));
 const RhDepartsWidget = lazy(() => import('./RhDepartsWidget'));
 
 const ConsommablesWidget = lazy(() => import('./CounterWidget').then(m => ({ default: m.ConsommablesWidget })));
@@ -104,6 +106,8 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   entretiens_kpi:          EntretiensKpiWidget,
   entretiens_statuts:      EntretiensStatutsWidget,
   reunions_service_kpi:    ReunionsServiceKpiWidget,
+  reunions_service_group_workload: ReunionsServiceGroupWorkloadWidget,
+  reunions_service_service_workload: ReunionsServiceServiceWorkloadWidget,
   rh_departs:              RhDepartsWidget,
   // Alias rétro-compatibilité : les tableaux existants enregistrés avec l'ancienne clé
   // unique (carte monde + carte pays empilées) affichent désormais la carte monde.

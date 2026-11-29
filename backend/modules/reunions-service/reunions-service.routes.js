@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const { SECRET_KEY } = require('../../shared/config');
 const { authenticateJWT, isAdminLike, isModuleAdmin } = require('../../shared/middleware');
 const ctrl = require('./reunions-service.controller');
+const { groupWorkload } = require('./group-workload');
 
 const MODULE_KEY = 'reunions-service';
 
@@ -48,6 +49,15 @@ router.post('/templates/:id/duplicate', authenticateJWT, requireModuleAdmin, ctr
 // ===== Occurrences (réunions concrètes) =====
 router.get('/stats', authenticateJWT, ctrl.stats);
 router.get('/stats/detailed', authenticateJWT, requireModuleAdmin, ctrl.detailedStats);
+// Tickets ouverts et tâches à faire par groupe ou par service (?by=service) (KPI de réunion + widget dashboard).
+router.get('/group-workload', authenticateJWT, async (req, res) => {
+    try {
+        res.json(await groupWorkload({ from: req.query.from, to: req.query.to, by: req.query.by }));
+    } catch (e) {
+        console.error('[REUNIONS] group-workload:', e.message);
+        res.status(500).json({ error: 'Calcul de la charge par groupe impossible.' });
+    }
+});
 router.get('/exchange-meetings', authenticateJWT, ctrl.exchangeMeetings);
 router.get('/search', authenticateJWT, ctrl.search);
 router.get('/meetings', authenticateJWT, ctrl.listMeetings);

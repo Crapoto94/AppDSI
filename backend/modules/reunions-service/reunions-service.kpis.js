@@ -224,8 +224,10 @@ function def(module, key, label, opts) {
     multi: kind === 'list',
     chart: opts.chart || (kind === 'chart' ? 'line' : null),
     description: opts.description || '',
-    filters: filtersFor(module),
+    filters: opts.filters || filtersFor(module),
     source: opts.source || MODULE_SOURCES[module] || null,
+    defaultPeriod: opts.defaultPeriod || '30d',
+    supportsCompare: opts.supportsCompare !== false,
     run: opts.run,
   });
 }
@@ -1090,6 +1092,52 @@ def('RH', 'rh.departs', 'Agents partis', {
   },
 });
 
+// — Charge restante par groupe (tickets ouverts, tâches à faire) —───────────
+// La période fixe la date de référence de l'évolution (par défaut : la réunion
+// précédente) ; l'état affiché est celui de la date de la réunion.
+const trend = (d) => (d > 0 ? `▲ +${d}` : d < 0 ? `▼ ${d}` : '=');
+const workloadByGroup = (domain, by) => async (ctx) => {
+  const d = await api(ctx, `/api/reunions-service/group-workload${qs({ from: ctx.from, to: ctx.to, by })}`);
+  const block = d?.[domain] || {};
+  const group = ctx.filters?.ticket_group?.label;
+  const rows = (block.groups || []).filter(g => !group || g.name === group);
+  const sum = (key) => rows.reduce((s, g) => s + num(g[key]), 0);
+  const line = (label, current, previous, project) => ({
+    label,
+    value: current,
+    text: `${current}  ${trend(current - previous)}`,
+    sub: [
+      `${previous} le ${frDate(String(d?.ref || '').slice(0, 10))}`,
+      project ? `+ ${project} tâche(s) de projet` : '',
+    ].filter(Boolean).join(' · '),
+  });
+  const total = line('Total', sum('current'), sum('previous'), sum('project'));
+  const lines = rows.filter(g => g.current || g.previous || g.project)
+    .map(g => line(g.name, g.current, g.previous, g.project));
+  return { items: group ? lines : [total, ...lines] };
+};
+def('Tickets', 'tickets.ouverts_par_groupe', 'Tickets restant ouverts par groupe (évolution)', {
+  kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
+  description: 'Tous les tickets non résolus à la date de la réunion, avec la variation (▲ montant / ▼ descendant) depuis la date de référence',
+  run: workloadByGroup('tickets'),
+});
+def('Tâches', 'taches.a_faire_par_groupe', 'Tâches à faire par groupe (évolution)', {
+  kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
+  description: "Tâches à faire ou en cours, rattachées au groupe de l'équipe ou de l'agent, avec la variation depuis la date de référence",
+  run: workloadByGroup('tasks'),
+});
+
+def('Tickets', 'tickets.ouverts_par_service', 'Tickets restant ouverts par service (évolution)', {
+  kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false, filters: [],
+  description: 'Tickets non résolus à la date de la réunion, par service de la DSI, avec la variation depuis la date de référence',
+  run: workloadByGroup('tickets', 'service'),
+});
+def('Tâches', 'taches.a_faire_par_service', 'Tâches à faire par service (évolution)', {
+  kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
+  description: 'Tâches à faire ou en cours par service de la DSI, avec la variation depuis la date de référence',
+  run: workloadByGroup('tasks', 'service'),
+});
+
 // ── API publique du moteur ──────────────────────────────────────────────────
 const DEF_BY_KEY = new Map(DEFS.map(d => [d.key, d]));
 
@@ -1105,10 +1153,10 @@ function listCatalog() {
       description: d.description,
       filters: d.filters && d.filters.length ? d.filters : [],
       source: d.source || null,
-      defaultPeriod: d.periodic ? '30d' : null,
-      defaultCompare: d.periodic ? 'previous' : 'none',
+      defaultPeriod: d.periodic ? d.defaultPeriod : null,
+      defaultCompare: d.periodic && d.supportsCompare ? 'previous' : 'none',
       defaultDisplay: d.kind === 'chart' ? 'chart' : d.kind === 'list' ? 'list' : 'number',
-      supportsCompare: d.periodic,
+      supportsCompare: d.periodic && d.supportsCompare,
     })),
   };
 }
