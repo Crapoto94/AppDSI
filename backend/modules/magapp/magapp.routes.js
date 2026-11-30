@@ -5,6 +5,7 @@ const MagAppController = require('./magapp.controller');
 const PromotionController = require('./promotion.controller');
 const NewsBannerController = require('./newsbanner.controller');
 const ForumController = require('./forum.controller');
+const GuideController = require('./guide.controller');
 const { authenticateJWT, tryAuthenticateJWT, authenticateMagappControl, authenticateAdmin } = require('../../shared/middleware');
 const { getSqlite } = require('../../shared/database');
 
@@ -223,6 +224,11 @@ magappBaseRouter.post('/user-version', authenticateJWT, MagAppController.recordU
 magappBaseRouter.get('/apps/:id/docs', tryAuthenticateJWT, MagAppController.getAppDocs);
 magappBaseRouter.get('/apps/:id/orders', tryAuthenticateJWT, MagAppController.getAppOrders);
 magappBaseRouter.post('/docs/:id/interaction', authenticateJWT, MagAppController.recordDocInteraction);
+
+// Guide de survie du numérique — consultation publique (application du magasin), dépôt admin
+magappBaseRouter.get('/guide/info', GuideController.info);
+magappBaseRouter.get('/guide/pdf', GuideController.pdf);
+magappBaseRouter.post('/guide', authenticateMagappControl, uploadMemory.single('file'), GuideController.upload);
 
 // Admin routes under /api/magapp
 // Application mise en avant (bannière du magasin) — lecture publique, écriture admin

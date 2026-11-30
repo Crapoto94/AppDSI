@@ -5,6 +5,7 @@ import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
 import { Plus, Edit2, Trash2, Save, X, Globe, LayoutGrid, BarChart2, Bell, Tag, Code, CheckCircle, Settings, Users, Lightbulb, GraduationCap, Star, FileText, Wrench, Calendar, Paperclip, Download, Search, ChevronRight, Layers, Banknote, ShieldAlert, ExternalLink, Send } from 'lucide-react';
 import BetaUsersAdmin from '../components/BetaUsersAdmin';
 import PromotionAdmin from '../components/PromotionAdmin';
+import GuideSurvieAdmin from './GuideSurvieAdmin';
 import NewsBannerAdmin from '../components/NewsBannerAdmin';
 import { FeatureUsersProvider, FeatureAgents } from '../components/FeatureUsersAdmin';
 import { ResponsiveContainer, LineChart, Line, ReferenceLine, CartesianGrid, XAxis, YAxis, Tooltip as RTooltip } from 'recharts';
@@ -1215,6 +1216,7 @@ const MagappAdmin: React.FC = () => {
           {activeTab === 'apps' && (
             <div className="workspace-grid" style={{ gridTemplateColumns: '1fr' }}>
               <section className="workspace-section" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <GuideSurvieAdmin token={localStorage.getItem('token')} onChanged={fetchApps} />
                 {/* ===== KPI band ===== */}
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                   <div style={{ ...mkCard, flex: '2 1 300px', minWidth: 280, display: 'flex', flexDirection: 'column', gap: 4 }}>

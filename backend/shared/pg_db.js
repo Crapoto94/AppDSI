@@ -1908,6 +1908,20 @@ async function setupPgDbFull() {
       await client.query(`INSERT INTO magapp.promotion (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
     } catch (e) { console.error('[MAGAPP] promotion schema:', e.message); }
 
+    // Guide de survie du numérique : fichier PDF courant (une seule ligne).
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS magapp.guide (
+          id INTEGER PRIMARY KEY,
+          file_path TEXT NOT NULL,
+          file_name TEXT,
+          size INTEGER,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_by TEXT
+        )
+      `);
+    } catch (e) { console.error('[MAGAPP] guide schema:', e.message); }
+
     // Bandeau d'actualité permanent du magasin (/admin/magapp > Paramètres)
     try {
       await client.query(`

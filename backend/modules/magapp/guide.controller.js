@@ -1,0 +1,99 @@
+const { pgDb } = require('../../shared/database');
+const storage = require('../../shared/storage');
+
+/**
+ * Guide de survie du numérique : un PDF unique, remplacé depuis /magapp/admin et
+ * ouvert par l'application « Guide de survie numérique » du magasin.
+ */
+const MODULE = 'magapp_guide';
+const ENTITY_ID = 'survie';
+const APP_NAME = 'Guide de survie numérique';
+const APP_URL = '/api/magapp/guide/pdf';
+const APP_ICON = '/img/guide-survie-numerique.png';
+
+const current = () => pgDb.get('SELECT file_path, file_name, size, updated_at, updated_by FROM magapp.guide WHERE id = 1');
+
+/** Crée l'application dans « Pour tou(te)s » au premier dépôt ; ensuite elle se gère comme les autres. */
+async function ensureApp() {
+    const existing = await pgDb.get('SELECT id FROM magapp.apps WHERE url = ?', [APP_URL]);
+    if (existing) return false;
+    const category = await pgDb.get(
+        "SELECT id FROM magapp.categories WHERE name ILIKE 'pour tou%' ORDER BY display_order, id LIMIT 1"
+    );
+    await pgDb.run(
+        `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard)
+         VALUES (?, ?, ?, ?, ?, 0, 0, 'Web', 'oui', 'oui')`,
+        [APP_NAME, category?.id || null, 'Le guide des bonnes pratiques du numérique (PDF)', APP_URL, APP_ICON]
+    );
+    return true;
+}
+
+module.exports = {
+    APP_URL,
+
+    info: async (req, res) => {
+        try {
+            const g = await current();
+            res.json(g ? { available: true, file_name: g.file_name, size: g.size, updated_at: g.updated_at, updated_by: g.updated_by } : { available: false });
+        } catch (e) {
+            console.error('[MAGAPP] guide info:', e.message);
+            res.status(500).json({ message: 'Erreur lecture du guide' });
+        }
+    },
+
+    pdf: async (req, res) => {
+        try {
+            const g = await current();
+            const file = g && await storage.getFileForServe(g.file_path);
+            if (!file) return res.status(404).send('Le guide de survie du numérique n’est pas encore disponible.');
+            res.set('Content-Type', 'application/pdf');
+            res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(g.file_name || 'guide-survie-numerique.pdf')}`);
+            res.set('Cache-Control', 'no-cache');
+            if (file.absolutePath) return res.sendFile(file.absolutePath);
+            res.send(file.buffer);
+        } catch (e) {
+            console.error('[MAGAPP] guide pdf:', e.message);
+            res.status(500).send('Erreur lecture du guide');
+        }
+    },
+
+    upload: async (req, res) => {
+        try {
+            const file = req.file;
+            if (!file) return res.status(400).json({ message: 'Aucun fichier reçu' });
+            if (file.buffer.subarray(0, 5).toString() !== '%PDF-') return res.status(400).json({ message: 'Le guide doit être un fichier PDF' });
+            file.originalname = storage.fixUploadName(file.originalname);
+
+            const previous = await current();
+            const saved = await storage.saveFile(MODULE, ENTITY_ID, file);
+            const username = req.user?.username || null;
+            await pgDb.all(
+                `INSERT INTO magapp.guide (id, file_path, file_name, size, updated_at, updated_by)
+                 VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+                 ON CONFLICT (id) DO UPDATE SET file_path = EXCLUDED.file_path, file_name = EXCLUDED.file_name,
+                   size = EXCLUDED.size, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by`,
+                [saved.dbPath, file.originalname, file.size, username]
+            );
+
+            // Les versions précédentes restent dans la GED (hub_docs) : on ne supprime le
+            // fichier remplacé que si l'enregistrement GED de la nouvelle version échoue.
+            try {
+                await require('../../shared/documents.service').registerExternalUpload({
+                    module: MODULE, entityType: 'guide', entityId: ENTITY_ID,
+                    title: 'Guide de survie du numérique', filename: saved.filename, originalName: file.originalname,
+                    mimetype: 'application/pdf', size: file.size, storageRef: saved.dbPath,
+                    storageBackend: saved.backend || 'filesystem', uploadedBy: username,
+                });
+            } catch (e) {
+                console.warn('[MAGAPP] guide GED:', e.message);
+                if (previous?.file_path) await storage.deleteFile(previous.file_path).catch(() => {});
+            }
+
+            const created = await ensureApp();
+            res.json({ message: created ? `Guide enregistré, application « ${APP_NAME} » créée` : 'Guide mis à jour' });
+        } catch (e) {
+            console.error('[MAGAPP] guide upload:', e.message);
+            res.status(500).json({ message: "Erreur lors de l'enregistrement du guide", error: e.message });
+        }
+    },
+};
