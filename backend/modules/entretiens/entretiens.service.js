@@ -891,7 +891,8 @@ function isGraphNotFound(err) {
     return status === 404 || /ErrorItemNotFound|itemNotFound/i.test(code);
 }
 
-function buildEventBody(entretien, campaign, appUrl) {
+/** Texte de l’invitation Outlook. `avecAcces` : l’agent·e a-t-il·elle accès à « Mon entretien » ? Sinon, aucun lien vers l’application. */
+function buildEventBody(entretien, campaign, appUrl, avecAcces) {
     const agent = fullName(entretien.agent_prenom, entretien.agent_nom) || entretien.agent_email || 'Agent';
     const annee = campaign?.annee || '';
     return {
@@ -900,7 +901,9 @@ function buildEventBody(entretien, campaign, appUrl) {
             <p><strong>Entretien professionnel annuel${annee ? ' ' + annee : ''}</strong></p>
             <p>Agent : <strong>${agent}</strong>${entretien.service ? ' — ' + entretien.service : ''}</p>
             <p>Évaluateur : <strong>${entretien.evaluator_nom || entretien.evaluator_email || 'à définir'}</strong></p>
-            <p>Merci de préparer votre entretien dans l'application : <a href="${appUrl}">Mes entretiens professionnels</a></p>
+            ${avecAcces
+                ? `<p>Merci de préparer votre entretien dans l'application : <a href="${appUrl}">Mes entretiens professionnels</a></p>`
+                : '<p>Vous pouvez préparer votre entretien sur papier, à l’aide du formulaire CREP vierge joint au mail de convocation (ou remis par votre évaluateur·rice), et l’apporter le jour de l’entretien.</p>'}
         `,
     };
 }
@@ -932,7 +935,8 @@ async function syncOutlook(entretien, actor, campaign, { forceCreate = false } =
         if (okAgent) push(entretien.agent_email, fullName(entretien.agent_prenom, entretien.agent_nom));
         if (okEval) push(entretien.evaluator_email, entretien.evaluator_nom);
 
-        const { titre, body } = buildEventBody(entretien, campaign, await require('./entretiens-email').entretiensUrl('auto'));
+        const avecAcces = !!(await selfAccessFor({ username: entretien.agent_username, email: entretien.agent_email }).catch(() => ({ allowed: false }))).allowed;
+        const { titre, body } = buildEventBody(entretien, campaign, await require('./entretiens-email').entretiensUrl('auto'), avecAcces);
         const common = {
             organizerEmail,
             dateReunion: entretien.date_entretien,
