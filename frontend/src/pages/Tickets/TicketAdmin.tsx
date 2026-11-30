@@ -46,6 +46,16 @@ export default function TicketAdmin() {
 
   const DAY_NAMES: Record<number, string> = { 1: 'Lun', 2: 'Mar', 3: 'Mer', 4: 'Jeu', 5: 'Ven', 6: 'Sam', 7: 'Dim' };
 
+  // Calendriers relus à chaque ouverture de l'onglet Live : un calendrier créé entre-temps
+  // dans l'onglet SLA doit être proposé sans recharger la page.
+  useEffect(() => {
+    if (tab !== 'live_config') return;
+    const token = localStorage.getItem('token');
+    axios.get('/api/live/calendars', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => setLiveCalendars(r.data || []))
+      .catch(() => {});
+  }, [tab]);
+
   // Load live config once
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -61,9 +71,6 @@ export default function TicketAdmin() {
         setWaAccessToken(r.data.whatsapp_access_token || '');
       })
       .catch(() => setLiveEnabled(true));
-    axios.get('/api/live/calendars', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => setLiveCalendars(r.data || []))
-      .catch(() => {});
     axios.get('/api/live/stats', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => setLiveStats(r.data))
       .catch(() => {});
