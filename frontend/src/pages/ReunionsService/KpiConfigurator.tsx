@@ -350,7 +350,7 @@ export default function KpiConfigurator({
                               <div style={{ color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</div>
                               {it.sub && <div style={{ color: '#94a3b8', fontSize: '.67rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.sub}</div>}
                             </div>
-                            <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>{it.text || (it.value != null ? fmt(it.value) : '')}</b>
+                            <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>{it.text || (it.value != null ? fmt(it.value) : '')}{(it as { text2?: string }).text2 ? ` · tâches ${(it as { text2?: string }).text2}` : ''}</b>
                           </div>
                         ))}
                       </div>

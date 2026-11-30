@@ -1113,10 +1113,40 @@ const workloadByGroup = (domain, by) => async (ctx) => {
     .map(g => line(g.name, g.current, g.previous));
   return { items: group ? lines : [total, ...lines] };
 };
+// Tickets et tâches de tickets côte à côte : une ligne par groupe, deux colonnes.
+const ticketsAndTasksByGroup = async (ctx) => {
+  const d = await api(ctx, `/api/reunions-service/group-workload${qs({ from: ctx.from, to: ctx.to })}`);
+  const group = ctx.filters?.ticket_group?.label;
+  const index = (domain) => new Map((d?.[domain]?.groups || []).map(g => [g.name, g]));
+  const tickets = index('tickets');
+  const tasks = index('tasks');
+  const names = [...new Set([...tickets.keys(), ...tasks.keys()])]
+    .filter(n => !group || n === group)
+    .filter(n => ['current', 'previous'].some(k => num(tickets.get(n)?.[k]) || num(tasks.get(n)?.[k])));
+  const counts = (map, name) => ({ current: num(map.get(name)?.current), previous: num(map.get(name)?.previous) });
+  const text = (c) => `${c.current}  ${trend(c.current - c.previous)}`;
+  const refDate = frDate(String(d?.ref || '').slice(0, 10));
+  const line = (label, t, k) => ({
+    label,
+    value: t.current,
+    text: text(t),
+    text2: text(k),
+    sub: `${t.previous} ticket(s), ${k.previous} tâche(s) le ${refDate}`,
+  });
+  const lines = names.map(n => line(n, counts(tickets, n), counts(tasks, n)));
+  const total = (map) => names.reduce((s, n) => {
+    const c = counts(map, n);
+    return { current: s.current + c.current, previous: s.previous + c.previous };
+  }, { current: 0, previous: 0 });
+  return {
+    columns: ['Tickets', 'Tâches'],
+    items: group ? lines : [line('Total', total(tickets), total(tasks)), ...lines],
+  };
+};
 def('Tickets', 'tickets.ouverts_par_groupe', 'Tickets restant ouverts par groupe (évolution)', {
   kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
-  description: 'Tous les tickets non résolus à la date de la réunion, avec la variation (▲ montant / ▼ descendant) depuis la date de référence',
-  run: workloadByGroup('tickets'),
+  description: 'Tickets non résolus et tâches de tickets encore ouvertes à la date de la réunion, par groupe, avec la variation (▲ montant / ▼ descendant) depuis la date de référence',
+  run: ticketsAndTasksByGroup,
 });
 def('Tâches', 'taches.a_faire_par_groupe', 'Tâches de tickets à faire par groupe (évolution)', {
   kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
