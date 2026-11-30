@@ -299,8 +299,26 @@ export default function TicketDetail() {
   // section "Activité", triés du plus récent au plus ancien (même sens que les commentaires).
   const activityItems = useMemo(() => {
     const seen = new Map<string, any>();
+    // Textes des solutions enregistrées (historique « solved » + solution actuelle)
+    // pour reconnaître les messages de résolution quel que soit le parcours utilisé.
+    const solutionTexts: string[] = history
+      .filter((h: any) => h.action === 'solved' && !isCommentEmpty(h.new_value || ''))
+      .map((h: any) => String(h.new_value));
+    if (!isCommentEmpty(ticket?.solution || '')) solutionTexts.push(String(ticket.solution));
+    const isSolutionText = (content: any) => solutionTexts.some((text: string) => sameMessageText(content, text));
+
     const items: { kind: 'comment' | 'event' | 'task'; ts: number; c?: any; h?: any; t?: any }[] = [
-      ...comments.map((c: any) => ({ kind: 'comment' as const, ts: c.date_creation ? new Date(c.date_creation).getTime() : 0, c })),
+      ...comments.map((c: any) => {
+        const alreadySent = c.sent_to_user === 1 || c.sent_to_user === true;
+        // Résolution publiée depuis la zone de réponse avant l'historisation des
+        // destinataires : le followup existe mais n'a pas le drapeau « envoyé ».
+        // On l'aligne sur une résolution faite depuis la modale, en conservant
+        // l'absence d'adresses historisées (mention dédiée dans le feed).
+        const c2 = !alreadySent && !c.is_private && isSolutionText(c.content)
+          ? { ...c, sent_to_user: 1, sent_to: c.sent_to || null, is_solution: true, _legacySolution: true }
+          : c;
+        return { kind: 'comment' as const, ts: c2.date_creation ? new Date(c2.date_creation).getTime() : 0, c: c2 };
+      }),
       ...history
         .filter((h: any) => (
           (showActivityStatus && h.action === 'status_changed')
@@ -308,10 +326,10 @@ export default function TicketDetail() {
         ))
         .map((h: any) => ({ kind: 'event' as const, ts: h.created_at ? new Date(h.created_at).getTime() : 0, h })),
     ];
-    // Résolutions antérieures à l'historisation des messages envoyés : l'événement
-    // « solved » contient le texte de la solution (new_value) mais aucun followup
-    // n'a été créé à l'époque. On le réintègre sous forme de message envoyé, sauf
-    // si un commentaire équivalent existe déjà (résolution par la nouvelle voie).
+    // Résolutions antérieures à la création d'un followup (modale historique) :
+    // l'événement « solved » contient le texte de la solution mais aucun message
+    // n'a été publié. On le réintègre sous forme de message envoyé ; si un
+    // commentaire équivalent existe déjà, c'est lui qui est utilisé (ci-dessus).
     for (const h of history) {
       if (h.action !== 'solved' || isCommentEmpty(h.new_value || '')) continue;
       if (comments.some((c: any) => sameMessageText(c.content, h.new_value))) continue;
@@ -353,7 +371,7 @@ export default function TicketDetail() {
     }
     items.sort((a, b) => b.ts - a.ts);
     return items;
-  }, [comments, history, ticketTasks, showActivityTasks, showActivityStatus, showActivityAssignments]);
+  }, [comments, history, ticketTasks, ticket?.solution, showActivityTasks, showActivityStatus, showActivityAssignments]);
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<number>>(new Set());
   const [taskNotes, setTaskNotes] = useState<Record<number, any[]>>({});
   const [taskNoteInput, setTaskNoteInput] = useState<Record<number, string>>({});
@@ -2620,7 +2638,7 @@ export default function TicketDetail() {
                               ))}
                               {stored.length === 0 && (
                                 <span
-                                  title={c._virtualSolved
+                                  title={(c._virtualSolved || c._legacySolution)
                                     ? "Résolution antérieure à l'historisation des messages envoyés : le demandeur a reçu le mail de résolution ; les copies éventuelles ne sont pas connues."
                                     : "Envoi antérieur à l'enregistrement des destinataires (septembre 2026) : le demandeur était destinataire ; d'éventuelles copies ne sont pas affichées."}
                                   style={{ fontSize: 10, color: '#a1a1aa', fontStyle: 'italic' }}
