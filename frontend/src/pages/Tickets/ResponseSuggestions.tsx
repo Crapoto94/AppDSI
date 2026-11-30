@@ -18,6 +18,9 @@ interface Props {
   subcategoryId: number | null | undefined;
   ticket: any;          // pour résoudre les variables
   onApply: (html: string) => void;
+  // La modale de résolution ouvre directement les réponses communes (utile quand
+  // la catégorie du ticket n'a pas de template).
+  defaultOpenAll?: boolean;
 }
 
 // Le nom du demandeur est au format "Prénom NOM" → 1er mot = prénom, le reste = nom
@@ -41,11 +44,11 @@ function resolve(message: string, ticket: any): string {
   return result;
 }
 
-export default function ResponseSuggestions({ categoryId, subcategoryId, ticket, onApply }: Props) {
+export default function ResponseSuggestions({ categoryId, subcategoryId, ticket, onApply, defaultOpenAll = false }: Props) {
   const token = localStorage.getItem('token');
   const [allTemplates, setAllTemplates] = useState<Template[]>([]);
   const [open, setOpen] = useState(false);
-  const [openAll, setOpenAll] = useState(false);
+  const [openAll, setOpenAll] = useState(defaultOpenAll);
   const [preview, setPreview] = useState<Template | null>(null);
   const [search, setSearch] = useState('');
   const loadedRef = useRef(false);

@@ -286,7 +286,7 @@ module.exports = {
         });
     },
 
-    async setSolution(id, solution, user) {
+    async setSolution(id, solution, user, options = {}) {
         // Un SEUL instant de référence pour la résolution : la date du ticket
         // (colonne naïve heure de Paris, reconvertie par le repository) et
         // l'événement d'historique (timestamptz) doivent raconter la même chose.
@@ -307,7 +307,13 @@ module.exports = {
             if (sla) await slaRepo.updateSlaStatus(sla.id, 'ok');
         } catch (e) { console.error('[TICKET] SLA update on solve failed:', e.message); }
 
-        try { await notificationService.trigger('ticket.resolved', { ticket_id: id, user, solution }); }
+        try {
+            await notificationService.trigger('ticket.resolved', {
+                ticket_id: id, user, solution,
+                cc_observers: options.cc_observers === true || options.cc_observers === 'true',
+                cc_technicians: options.cc_technicians === true || options.cc_technicians === 'true',
+            });
+        }
         catch (e) { console.error('[TICKET] ticket.resolved notification failed:', e.message); }
 
         process.nextTick(async () => {

@@ -30,8 +30,24 @@ module.exports = {
 
             if (!ticket) return;
 
+            // Copies cochées par le technicien lors de la résolution (modale ou zone
+            // de réponse) : ajoutées au mail de résolution et dédupliquées des
+            // destinataires déjà configurés dans les déclencheurs administrateur.
+            let extraRecipients = [];
+            if (event === 'ticket.resolved' && (context.cc_observers || context.cc_technicians)) {
+                const types = [];
+                if (context.cc_observers) types.push('watchers');
+                if (context.cc_technicians) types.push('technician');
+                for (const type of types) {
+                    extraRecipients.push(...await this.getRecipients(type, ticket, context));
+                }
+            }
+
             for (const trigger of triggers) {
                 const recipients = await this.getRecipients(trigger.recipient_type, ticket, context);
+                for (const r of extraRecipients) {
+                    if (!recipients.some(x => x.email?.toLowerCase() === r.email?.toLowerCase())) recipients.push(r);
+                }
                 // URL publique résolue une seule fois par lot : `{{app_url}}` doit
                 // pointer sur le domaine de prod, jamais sur localhost.
                 const app_url = await getAppBaseUrl();

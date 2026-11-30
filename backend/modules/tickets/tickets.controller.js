@@ -517,8 +517,8 @@ async assign(req, res) {
 
     async setSolution(req, res) {
         try {
-            const { solution } = req.body;
-            await ticketService.setSolution(parseInt(req.params.id), solution, req.user);
+            const { solution, cc_observers = false, cc_technicians = false } = req.body;
+            await ticketService.setSolution(parseInt(req.params.id), solution, req.user, { cc_observers, cc_technicians });
             res.json({ message: 'Solution enregistrée' });
         } catch (error) {
             res.status(400).json({ message: error.message });
@@ -619,9 +619,11 @@ async assign(req, res) {
         try {
             // is_solution : commentaire posté pour la résolution du ticket. Le demandeur reçoit alors
             // uniquement le mail de résolution (ticket.resolved), pas la notification de commentaire.
-            const { content, is_private = 0, is_solution = false } = req.body;
+            const { content, is_private = 0, is_solution = false, sent_to = null, sent_to_user = false } = req.body;
             const ticketId = parseInt(req.params.id);
-            const comment = await commentRepo.create(ticketId, { content, is_private }, req.user);
+            // sent_to / sent_to_user : traçabilité des destinataires du mail de résolution
+            // envoyé juste après (affiché dans l'activité, « À : ... »).
+            const comment = await commentRepo.create(ticketId, { content, is_private, sent_to, sent_to_user }, req.user);
 
             // Rattache au message les pièces jointes (fichier manuel + docs KB/logiciel)
             await linkAttachmentsToComment(req.body.attachment_ids, comment.id, ticketId);

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import Header from '../../components/Header';
 import CreateTaskModal from '../../components/CreateTaskModal';
@@ -11,6 +10,8 @@ import { normalizeLinksHtml } from './ticketEditor';
 import AssociateProblemModal from './AssociateProblemModal';
 import ProblemModal from './ProblemModal';
 import ResponseSuggestions from './ResponseSuggestions';
+import ReplyEditor from './ReplyEditor';
+import ReplyRecipients from './ReplyRecipients';
 import DocumentSuggestions from './DocumentSuggestions';
 import type { AttachDoc } from './DocumentSuggestions';
 import PasswordChangeModal, { looksLikePasswordTicket } from './PasswordChangeAction';
@@ -28,6 +29,18 @@ function decodeHtml(str: string) {
   const txt = document.createElement('textarea');
   txt.innerHTML = str;
   return txt.value;
+}
+
+// Compare deux contenus de message (HTML ou texte brut, entités et espaces
+// variables) pour reconnaître qu'une solution historique est déjà présente
+// dans un followup et éviter un doublon dans le feed.
+function sameMessageText(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const clean = (v: string) => decodeHtml(v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const x = clean(a);
+  const y = clean(b);
+  return x.length > 0 && x === y;
 }
 
 // Âge d'un ticket : le badge affiché est l'âge ACTIF (temps de traitement réel,
@@ -295,6 +308,30 @@ export default function TicketDetail() {
         ))
         .map((h: any) => ({ kind: 'event' as const, ts: h.created_at ? new Date(h.created_at).getTime() : 0, h })),
     ];
+    // Résolutions antérieures à l'historisation des messages envoyés : l'événement
+    // « solved » contient le texte de la solution (new_value) mais aucun followup
+    // n'a été créé à l'époque. On le réintègre sous forme de message envoyé, sauf
+    // si un commentaire équivalent existe déjà (résolution par la nouvelle voie).
+    for (const h of history) {
+      if (h.action !== 'solved' || isCommentEmpty(h.new_value || '')) continue;
+      if (comments.some((c: any) => sameMessageText(c.content, h.new_value))) continue;
+      items.push({
+        kind: 'comment' as const,
+        ts: h.created_at ? new Date(h.created_at).getTime() : 0,
+        c: {
+          id: `virtual-solved-${h.id || h.created_at}`,
+          author_name: h.user_name || h.username || 'Système',
+          author_email: '',
+          content: h.new_value,
+          date_creation: h.created_at,
+          is_private: 0,
+          sent_to_user: 1,
+          sent_to: null,
+          is_solution: true,
+          _virtualSolved: true,
+        },
+      });
+    }
     // Tâches : une tâche d'équipe a 1 ligne par membre dans user_tasks → on
     // déduplique par team_group_id (même logique que displayTasks). Les lignes
     // d'un même groupe portent toutes le même team_group_name, mais on le
@@ -339,8 +376,6 @@ export default function TicketDetail() {
   const [replyMode, setReplyMode] = useState<ReplyMode>('comment');
   const [replyModeHover, setReplyModeHover] = useState<ReplyMode | null>(null);
   const [ccTechnicians, setCcTechnicians] = useState(false);
-  const [recipientsMenuOpen, setRecipientsMenuOpen] = useState(false);
-  const recipientsMenuRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [actionsWidth, setActionsWidth] = useState(0);
   const actionsRowRef = useRef<HTMLDivElement>(null);
@@ -395,6 +430,10 @@ export default function TicketDetail() {
   const [waitingComment, setWaitingComment] = useState('');
   const [showSolutionModal, setShowSolutionModal] = useState(false);
   const [solutionText, setSolutionText] = useState('');
+  const [solutionSubmitting, setSolutionSubmitting] = useState(false);
+  // Copies cochées depuis la modale de résolution (le demandeur est toujours destinataire).
+  const [solutionCcObservers, setSolutionCcObservers] = useState(false);
+  const [solutionCcTechnicians, setSolutionCcTechnicians] = useState(false);
   const [showPasswordChangeModal, setShowPasswordChangeModal] = useState(false);
   const [observers, setObservers] = useState<any[]>([]);
   const [showAddObserver, setShowAddObserver] = useState(false);
@@ -464,20 +503,7 @@ export default function TicketDetail() {
   useEffect(() => {
     setCcObservers(false);
     setCcTechnicians(false);
-    setRecipientsMenuOpen(false);
   }, [replyMode]);
-
-  // Ferme le menu destinataires au clic extérieur
-  useEffect(() => {
-    if (!recipientsMenuOpen) return;
-    function onClickOutside(e: MouseEvent) {
-      if (recipientsMenuRef.current && !recipientsMenuRef.current.contains(e.target as Node)) {
-        setRecipientsMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, [recipientsMenuOpen]);
 
   // Résolution en cascade
   const [showCascadeModal, setShowCascadeModal] = useState(false);
@@ -1068,6 +1094,8 @@ export default function TicketDetail() {
     }
     if (newStatus === 5) {
       setSolutionText('');
+      setSolutionCcObservers(false);
+      setSolutionCcTechnicians(false);
       setShowSolutionModal(true);
       return;
     }
@@ -1089,21 +1117,67 @@ export default function TicketDetail() {
     }
   }
 
+  // Chemin de résolution commun à la zone de réponse et à la modale : le message est
+  // publié comme commentaire envoyé (donc visible dans l'activité avec les destinataires),
+  // puis le ticket passe en Résolu et le mail de résolution est envoyé avec les copies.
+  // is_solution évite le mail « commentaire ajouté » en doublon du mail de résolution.
+  async function submitSolution(
+    content: string,
+    attachmentIds: number[],
+    recipients: { ccObservers: boolean; ccTechnicians: boolean },
+  ): Promise<string> {
+    const token = localStorage.getItem('token');
+    const h = { headers: { Authorization: `Bearer ${token}` } };
+    const clean = normalizeLinksHtml(content);
+    const seen = new Set<string>();
+    const sentTo = [
+      ticket?.requester?.email || ticket?.email_alt || ticket?.requester_email_22,
+      ...(recipients.ccObservers ? observers.map((o: any) => o.email) : []),
+      ...(recipients.ccTechnicians && ticket?.technician_email ? [ticket.technician_email] : []),
+    ].filter((email: any): email is string => {
+      const key = String(email || '').toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    await axios.post(`/api/tickets/${id}/comments`, {
+      content: clean,
+      is_private: 0,
+      is_solution: true,
+      attachment_ids: attachmentIds,
+      sent_to_user: 1,
+      sent_to: sentTo,
+    }, h);
+    await axios.post(`/api/tickets/${id}/solution`, {
+      solution: clean,
+      cc_observers: recipients.ccObservers,
+      cc_technicians: recipients.ccTechnicians,
+    }, h);
+    return clean;
+  }
+
   async function handleSolutionSubmit() {
-    setShowSolutionModal(false);
+    if (isCommentEmpty(solutionText) || solutionSubmitting) return;
+    setSolutionSubmitting(true);
     try {
-      const token = localStorage.getItem('token');
-      await axios.post(`/api/tickets/${id}/solution`, { solution: solutionText }, { headers: { Authorization: `Bearer ${token}` } });
+      const content = await submitSolution(solutionText, [], {
+        ccObservers: solutionCcObservers,
+        ccTechnicians: solutionCcTechnicians,
+      });
+      setShowSolutionModal(false);
+      setSolutionText('');
       await loadTicket();
       // Proposer résolution en cascade si groupe avec d'autres tickets ou problème lié
       const groupOthers = ticketGroup?.members?.filter((m: any) => m.ticket_id !== parseInt(id || '0')) || [];
       const linked = linkedTickets.filter((t: any) => t.id !== parseInt(id || '0'));
       if (groupOthers.length > 0 || linked.length > 0) {
-        setCascadeSolution(solutionText);
+        setCascadeSolution(content);
         setShowCascadeModal(true);
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Erreur');
+      alert(err.response?.data?.message || err.message || 'Erreur');
+    } finally {
+      setSolutionSubmitting(false);
     }
   }
 
@@ -1293,15 +1367,8 @@ export default function TicketDetail() {
     if (isCommentEmpty(newComment)) return;
     setSolutionning(true);
     try {
-      const token = localStorage.getItem('token');
-      const h = { headers: { Authorization: `Bearer ${token}` } };
       const attachment_ids = await buildAttachmentIds();
-      const content = normalizeLinksHtml(newComment);
-      // 1) Poster le commentaire de solution, SANS mail « Réponse à votre demande » : le demandeur
-      //    reçoit uniquement le mail de résolution, envoyé par l'étape 2 (ticket.resolved).
-      await axios.post(`/api/tickets/${id}/comments`, { content, is_private: 0, is_solution: true, attachment_ids }, h);
-      // 2) Le définir comme solution → statut Résolu (5) + date_solved (côté backend)
-      await axios.post(`/api/tickets/${id}/solution`, { solution: content }, h);
+      await submitSolution(newComment, attachment_ids, { ccObservers, ccTechnicians });
       setNewComment('');
       setCommentFile(null);
       setPendingDocs([]);
@@ -1727,10 +1794,7 @@ export default function TicketDetail() {
           <div data-mentions
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!submitDisabled) handleSubmitReply(); } }}
             style={{ border: '1px solid #d4d4d8', borderRadius: 8, overflow: 'hidden', marginBottom: 8, background: faintTintOf(activeReplyMode.accent) }}>
-            <ReactQuill value={newComment} onChange={setNewComment} placeholder="Ajouter un commentaire... (Ctrl+Entrée pour publier)"
-              modules={{ toolbar: [['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }}
-              style={{ fontFamily: 'inherit', fontSize: 13 }}
-            />
+            <ReplyEditor value={newComment} onChange={setNewComment} placeholder="Ajouter un commentaire... (Ctrl+Entrée pour publier)" />
           </div>
           {(commentFile || pendingDocs.length > 0) && (
             <div style={{ marginBottom: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -1774,36 +1838,17 @@ export default function TicketDetail() {
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
               {(replyMode === 'email' || replyMode === 'resolution') && (
-                <div ref={recipientsMenuRef} style={{ position: 'relative' }}>
-                  <button type="button" onClick={() => setRecipientsMenuOpen(o => !o)}
-                    style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '6px 10px', background: '#fff', border: '1px solid #e4e4e7', borderRadius: 7, fontSize: 11, cursor: 'pointer', color: '#71717a', whiteSpace: 'nowrap' }}>
-                    <span>{compactRecipients ? 'Destinataires' : 'Destinataires :'}</span>
-                    {!compactRecipients && (<>
-                      <span style={{ fontWeight: 700, color: '#1d4ed8' }}>Demandeur</span>
-                      <span>-</span>
-                      <span style={{ fontWeight: ccTechnicians ? 700 : 400, color: ccTechnicians ? '#1d4ed8' : '#a1a1aa' }}>Techniciens : {techCount}</span>
-                      <span>-</span>
-                      <span style={{ fontWeight: ccObservers ? 700 : 400, color: ccObservers ? '#1d4ed8' : '#a1a1aa' }}>Observateurs : {observers.length}</span>
-                    </>)}
-                    <span style={{ fontSize: 9 }}>▾</span>
-                  </button>
-                  {recipientsMenuOpen && (
-                    <div style={{ position: 'absolute', bottom: 'calc(100% + 6px)', right: 0, zIndex: 60, background: '#fff', border: '1px solid #e4e4e7', borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: 6, minWidth: 240 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '5px 6px', color: '#71717a' }}>
-                        <input type="checkbox" checked disabled />
-                        Demandeur {ticket.requester?.email ? <span style={{ fontSize: 10, color: '#a1a1aa' }}>({ticket.requester.email})</span> : <span style={{ fontSize: 10, color: '#dc2626' }}>(aucun email)</span>}
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '5px 6px', color: techCount ? '#3f3f46' : '#c4c4c8', cursor: techCount ? 'pointer' : 'default' }}>
-                        <input type="checkbox" disabled={!techCount} checked={ccTechnicians} onChange={e => setCcTechnicians(e.target.checked)} />
-                        Techniciens assignés ({techCount})
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '5px 6px', color: observers.length ? '#3f3f46' : '#c4c4c8', cursor: observers.length ? 'pointer' : 'default' }}>
-                        <input type="checkbox" disabled={!observers.length} checked={ccObservers} onChange={e => setCcObservers(e.target.checked)} />
-                        Observateurs ({observers.length})
-                      </label>
-                    </div>
-                  )}
-                </div>
+                <ReplyRecipients
+                  key={replyMode}
+                  requesterEmail={ticket?.requester?.email}
+                  techniciansCount={techCount}
+                  observers={observers}
+                  ccTechnicians={ccTechnicians}
+                  onCcTechniciansChange={setCcTechnicians}
+                  ccObservers={ccObservers}
+                  onCcObserversChange={setCcObservers}
+                  compact={compactRecipients}
+                />
               )}
               <button onClick={handleSubmitReply} disabled={submitDisabled}
                 title={replyMode === 'resolution' ? 'Valider ce commentaire comme solution et passer le ticket à Résolu' : replyMode === 'email' ? `Envoyer par email à ${ticket.requester?.email || ''}` : undefined}
@@ -2277,7 +2322,8 @@ export default function TicketDetail() {
                     Activité
                   </span>
                   {(() => {
-                    const commentCount = comments.length;
+                    const commentCount = comments.length
+                      + activityItems.filter((it: any) => it.kind === 'comment' && it.c?._virtualSolved).length;
                     const taskCount = showActivityTasks ? activityItems.filter((it: any) => it.kind === 'task').length : 0;
                     const statusCount = showActivityStatus ? history.filter((h: any) => h.action === 'status_changed').length : 0;
                     const assignmentCount = showActivityAssignments ? history.filter((h: any) => h.action === 'assigned' || h.action === 'assigned_group').length : 0;
@@ -2519,7 +2565,8 @@ export default function TicketDetail() {
                   const isRequesterReply = isReplyToTechTag || (isFromRequester && !isAuthorDsi);
                   const isSentToUser = c.sent_to_user === 1 || c.sent_to_user === true;
                   // Commentaire retenu comme solution du ticket (fond distinct)
-                  const isSolution = !!ticket?.solution && !!c.content && c.content === ticket.solution;
+                  const isSolution = c.is_solution === true
+                    || (!!ticket?.solution && !!c.content && c.content === ticket.solution);
 
                   // Couleur de bulle selon le type de commentaire (pas selon l'auteur).
                   // Solution: vert émeraude; envoyé: violet; privé/interne: jaune; sinon: gris.
@@ -2573,7 +2620,9 @@ export default function TicketDetail() {
                               ))}
                               {stored.length === 0 && (
                                 <span
-                                  title="Envoi antérieur à l'enregistrement des destinataires (septembre 2026) : le demandeur était destinataire ; d'éventuelles copies ne sont pas affichées."
+                                  title={c._virtualSolved
+                                    ? "Résolution antérieure à l'historisation des messages envoyés : le demandeur a reçu le mail de résolution ; les copies éventuelles ne sont pas connues."
+                                    : "Envoi antérieur à l'enregistrement des destinataires (septembre 2026) : le demandeur était destinataire ; d'éventuelles copies ne sont pas affichées."}
                                   style={{ fontSize: 10, color: '#a1a1aa', fontStyle: 'italic' }}
                                 >destinataires non historisés</span>
                               )}
@@ -2583,10 +2632,7 @@ export default function TicketDetail() {
                         {editingCommentId === c.id ? (
                           <div>
                             <div style={{ border: '1px solid #d4d4d8', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
-                              <ReactQuill value={editingCommentText} onChange={setEditingCommentText} placeholder="Contenu du commentaire..."
-                                modules={{ toolbar: [['bold', 'italic', 'underline'], [{ list: 'ordered' }, { list: 'bullet' }], ['link'], ['clean']] }}
-                                style={{ fontFamily: 'inherit', fontSize: 13 }}
-                              />
+                              <ReplyEditor value={editingCommentText} onChange={setEditingCommentText} placeholder="Contenu du commentaire..." />
                             </div>
                             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                               <button onClick={() => handleSaveCommentEdit(c.id)} style={{ fontSize: 12, padding: '3px 12px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 5, cursor: 'pointer' }}>Enregistrer</button>
@@ -3630,26 +3676,47 @@ export default function TicketDetail() {
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 460 }} onClick={e => e.stopPropagation()}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 640, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 8px 0', fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
             <p style={{ margin: '0 0 16px 0', fontSize: 14, color: '#64748b' }}>
-              Décrivez la solution apportée
+              Décrivez la solution apportée : le message sera publié dans l'activité et envoyé au demandeur.
             </p>
-            <textarea
-              style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, fontFamily: 'inherit', boxSizing: 'border-box', resize: 'vertical', minHeight: 80 }}
-              placeholder="Solution..."
-              value={solutionText}
-              onChange={e => setSolutionText(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-              <button onClick={() => setShowSolutionModal(false)}
-                style={{ padding: '10px 20px', background: '#fff', color: '#475569', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-                Annuler
-              </button>
-              <button onClick={handleSolutionSubmit} disabled={!solutionText.trim()}
-                style={{ padding: '10px 20px', background: '#6366f1', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
-                Résoudre
-              </button>
+            {/* Même éditeur et mêmes destinataires que la zone de réponse (mode Résolution). */}
+            <div data-mentions
+              onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!isCommentEmpty(solutionText) && !solutionSubmitting) handleSolutionSubmit(); } }}
+              style={{ border: `1px solid ${REPLY_MODES[3].border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 8, background: faintTintOf(REPLY_MODES[3].accent) }}>
+              <ReplyEditor value={solutionText} onChange={setSolutionText} placeholder="Solution... (Ctrl+Entrée pour valider)" />
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <ReplyRecipients
+                requesterEmail={ticket?.requester?.email}
+                techniciansCount={techCount}
+                observers={observers}
+                ccTechnicians={solutionCcTechnicians}
+                onCcTechniciansChange={setSolutionCcTechnicians}
+                ccObservers={solutionCcObservers}
+                onCcObserversChange={setSolutionCcObservers}
+              />
+              <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                <button onClick={() => setShowSolutionModal(false)} disabled={solutionSubmitting}
+                  style={{ padding: '10px 20px', background: '#fff', color: '#475569', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+                  Annuler
+                </button>
+                <button onClick={handleSolutionSubmit} disabled={isCommentEmpty(solutionText) || solutionSubmitting}
+                  style={{ padding: '10px 20px', background: REPLY_MODES[3].color, color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: (isCommentEmpty(solutionText) || solutionSubmitting) ? 0.5 : 1 }}>
+                  {solutionSubmitting ? 'Résolution…' : 'Résoudre'}
+                </button>
+              </div>
+            </div>
+            <div style={{ marginTop: 16, borderTop: '1px solid #f4f4f5', paddingTop: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>Aide à la réponse</div>
+              <ResponseSuggestions
+                categoryId={ticket?.category_id}
+                subcategoryId={ticket?.subcategory_id}
+                ticket={ticket}
+                onApply={setSolutionText}
+                defaultOpenAll
+              />
             </div>
           </div>
         </div>
