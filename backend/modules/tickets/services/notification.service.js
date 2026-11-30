@@ -30,6 +30,18 @@ module.exports = {
 
             if (!ticket) return;
 
+            // Le demandeur peut être décoché lors de la résolution : on retire alors
+            // son adresse de tous les déclencheurs, y compris des copies cochées.
+            const skipRequester = event === 'ticket.resolved' && context.send_to_requester === false;
+            let requesterEmails = new Set();
+            if (skipRequester) {
+                const requesterRecipients = await this.getRecipients('requester', ticket, context);
+                if (ticket.requester?.email) requesterRecipients.push({ email: ticket.requester.email });
+                requesterEmails = new Set(
+                    requesterRecipients.map(r => String(r.email || '').toLowerCase()).filter(Boolean)
+                );
+            }
+
             // Copies cochées par le technicien lors de la résolution (modale ou zone
             // de réponse) : ajoutées au mail de résolution et dédupliquées des
             // destinataires déjà configurés dans les déclencheurs administrateur.
@@ -42,6 +54,9 @@ module.exports = {
                     extraRecipients.push(...await this.getRecipients(type, ticket, context));
                 }
             }
+            if (skipRequester) {
+                extraRecipients = extraRecipients.filter(r => !requesterEmails.has(String(r.email || '').toLowerCase()));
+            }
 
             for (const trigger of triggers) {
                 const recipients = await this.getRecipients(trigger.recipient_type, ticket, context);
@@ -53,6 +68,7 @@ module.exports = {
                 const app_url = await getAppBaseUrl();
                 for (const recipient of recipients) {
                     if (!recipient.email) continue;
+                    if (skipRequester && requesterEmails.has(String(recipient.email).toLowerCase())) continue;
 
                     const bodyHtml = this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
                     const subject = this.fillTemplate(trigger.subject, { ...context, ticket, recipient, app_url });

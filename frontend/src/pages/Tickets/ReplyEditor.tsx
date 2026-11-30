@@ -12,16 +12,25 @@ interface Props {
   value: string;
   onChange: (html: string) => void;
   placeholder: string;
+  // Active une poignée de redimensionnement vertical (zone de réponse et modale).
+  resizable?: boolean;
 }
 
-export default function ReplyEditor({ value, onChange, placeholder }: Props) {
+export default function ReplyEditor({ value, onChange, placeholder, resizable = false }: Props) {
   return (
-    <ReactQuill
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      modules={REPLY_QUILL_MODULES}
-      style={{ fontFamily: 'inherit', fontSize: 13 }}
-    />
+    <div
+      className={resizable ? 'reply-editor-resizable' : undefined}
+      style={resizable ? { height: 150 } : undefined}
+    >
+      <ReactQuill
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        modules={REPLY_QUILL_MODULES}
+        style={resizable
+          ? { fontFamily: 'inherit', fontSize: 13, height: '100%', display: 'flex', flexDirection: 'column' }
+          : { fontFamily: 'inherit', fontSize: 13 }}
+      />
+    </div>
   );
 }

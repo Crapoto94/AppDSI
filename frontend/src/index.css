@@ -52,6 +52,25 @@ button {
   word-break: break-word;
   overflow-wrap: break-word;
 }
+
+/* Éditeurs redimensionnables verticalement (zone de réponse + modale). */
+.reply-editor-resizable {
+  resize: vertical;
+  overflow: hidden;
+  min-height: 120px;
+  max-height: 65vh;
+}
+.reply-editor-resizable .ql-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.reply-editor-resizable .ql-editor {
+  flex: 1;
+  max-height: none;
+  overflow-y: auto;
+}
 .ql-editor.ql-blank::before {
   color: #94a3b8;
   font-style: normal !important;

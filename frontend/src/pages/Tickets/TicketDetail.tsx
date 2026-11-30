@@ -15,7 +15,7 @@ import ReplyRecipients from './ReplyRecipients';
 import DocumentSuggestions from './DocumentSuggestions';
 import type { AttachDoc } from './DocumentSuggestions';
 import PasswordChangeModal, { looksLikePasswordTicket } from './PasswordChangeAction';
-import { Phone, MessageSquare, Upload, X, Edit3, Columns } from 'lucide-react';
+import { Phone, MessageSquare, Upload, X, Edit3, Columns, Send } from 'lucide-react';
 import SiteSelectField from '../../components/SiteSelectField';
 import { formatDateTime, formatDate as formatDateParis } from '../../utils/datetime';
 import UserHoverCard from '../../components/tickets/UserHoverCard';
@@ -314,8 +314,11 @@ export default function TicketDetail() {
         // destinataires : le followup existe mais n'a pas le drapeau « envoyé ».
         // On l'aligne sur une résolution faite depuis la modale, en conservant
         // l'absence d'adresses historisées (mention dédiée dans le feed).
-        const c2 = !alreadySent && !c.is_private && isSolutionText(c.content)
-          ? { ...c, sent_to_user: 1, sent_to: c.sent_to || null, is_solution: true, _legacySolution: true }
+        // Un sent_to vide (chaîne '') signifie au contraire un envoi explicite
+        // sans destinataire : on ne doit pas le transformer en envoi au demandeur.
+        const noTracing = c.sent_to === null || c.sent_to === undefined;
+        const c2 = !alreadySent && !c.is_private && noTracing && isSolutionText(c.content)
+          ? { ...c, sent_to_user: 1, sent_to: null, is_solution: true, _legacySolution: true }
           : c;
         return { kind: 'comment' as const, ts: c2.date_creation ? new Date(c2.date_creation).getTime() : 0, c: c2 };
       }),
@@ -394,6 +397,8 @@ export default function TicketDetail() {
   const [replyMode, setReplyMode] = useState<ReplyMode>('comment');
   const [replyModeHover, setReplyModeHover] = useState<ReplyMode | null>(null);
   const [ccTechnicians, setCcTechnicians] = useState(false);
+  // Le demandeur est destinataire par défaut mais peut être décoché.
+  const [ccRequester, setCcRequester] = useState(true);
   const [loading, setLoading] = useState(true);
   const [actionsWidth, setActionsWidth] = useState(0);
   const actionsRowRef = useRef<HTMLDivElement>(null);
@@ -449,7 +454,8 @@ export default function TicketDetail() {
   const [showSolutionModal, setShowSolutionModal] = useState(false);
   const [solutionText, setSolutionText] = useState('');
   const [solutionSubmitting, setSolutionSubmitting] = useState(false);
-  // Copies cochées depuis la modale de résolution (le demandeur est toujours destinataire).
+  // Destinataires cochés depuis la modale de résolution (demandeur inclus par défaut).
+  const [solutionCcRequester, setSolutionCcRequester] = useState(true);
   const [solutionCcObservers, setSolutionCcObservers] = useState(false);
   const [solutionCcTechnicians, setSolutionCcTechnicians] = useState(false);
   const [showPasswordChangeModal, setShowPasswordChangeModal] = useState(false);
@@ -516,9 +522,10 @@ export default function TicketDetail() {
   // CC observateurs à l'envoi
   const [ccObservers, setCcObservers] = useState(false);
 
-  // Réinitialise les destinataires additionnels à chaque changement de mode
-  // (Demandeur reste implicite/obligatoire en mode email et résolution).
+  // Réinitialise les destinataires à chaque changement de mode : le demandeur
+  // redevient coché par défaut, les copies sont décochées.
   useEffect(() => {
+    setCcRequester(true);
     setCcObservers(false);
     setCcTechnicians(false);
   }, [replyMode]);
@@ -1112,6 +1119,7 @@ export default function TicketDetail() {
     }
     if (newStatus === 5) {
       setSolutionText('');
+      setSolutionCcRequester(true);
       setSolutionCcObservers(false);
       setSolutionCcTechnicians(false);
       setShowSolutionModal(true);
@@ -1142,14 +1150,16 @@ export default function TicketDetail() {
   async function submitSolution(
     content: string,
     attachmentIds: number[],
-    recipients: { ccObservers: boolean; ccTechnicians: boolean },
+    recipients: { ccRequester: boolean; ccObservers: boolean; ccTechnicians: boolean },
   ): Promise<string> {
     const token = localStorage.getItem('token');
     const h = { headers: { Authorization: `Bearer ${token}` } };
     const clean = normalizeLinksHtml(content);
     const seen = new Set<string>();
+    const requesterEmail = ticket?.requester?.email || ticket?.email_alt || ticket?.requester_email_22;
+    const sendToRequester = recipients.ccRequester && !!requesterEmail;
     const sentTo = [
-      ticket?.requester?.email || ticket?.email_alt || ticket?.requester_email_22,
+      ...(sendToRequester ? [requesterEmail] : []),
       ...(recipients.ccObservers ? observers.map((o: any) => o.email) : []),
       ...(recipients.ccTechnicians && ticket?.technician_email ? [ticket.technician_email] : []),
     ].filter((email: any): email is string => {
@@ -1163,11 +1173,12 @@ export default function TicketDetail() {
       is_private: 0,
       is_solution: true,
       attachment_ids: attachmentIds,
-      sent_to_user: 1,
+      sent_to_user: sendToRequester ? 1 : 0,
       sent_to: sentTo,
     }, h);
     await axios.post(`/api/tickets/${id}/solution`, {
       solution: clean,
+      send_to_requester: sendToRequester,
       cc_observers: recipients.ccObservers,
       cc_technicians: recipients.ccTechnicians,
     }, h);
@@ -1179,11 +1190,13 @@ export default function TicketDetail() {
     setSolutionSubmitting(true);
     try {
       const content = await submitSolution(solutionText, [], {
+        ccRequester: solutionCcRequester,
         ccObservers: solutionCcObservers,
         ccTechnicians: solutionCcTechnicians,
       });
       setShowSolutionModal(false);
       setSolutionText('');
+      setSolutionCcRequester(true);
       await loadTicket();
       // Proposer résolution en cascade si groupe avec d'autres tickets ou problème lié
       const groupOthers = ticketGroup?.members?.filter((m: any) => m.ticket_id !== parseInt(id || '0')) || [];
@@ -1321,6 +1334,10 @@ export default function TicketDetail() {
   }
   // Rien à envoyer : ni texte, ni fichier, ni document joint
   const nothingToSend = isCommentEmpty(newComment) && pendingDocs.length === 0 && !commentFile;
+  // Au moins un destinataire effectif (le demandeur peut être décoché).
+  const hasRecipients = (ccRequester && !!ticket?.requester?.email)
+    || (ccObservers && observers.length > 0)
+    || (ccTechnicians && !!ticket?.technician_email);
 
   // Attache au ticket le fichier manuel + les documents KB/logiciel sélectionnés,
   // et renvoie la liste des id de pièces jointes créées (pour l'envoi en PJ email).
@@ -1386,10 +1403,11 @@ export default function TicketDetail() {
     setSolutionning(true);
     try {
       const attachment_ids = await buildAttachmentIds();
-      await submitSolution(newComment, attachment_ids, { ccObservers, ccTechnicians });
+      await submitSolution(newComment, attachment_ids, { ccRequester, ccObservers, ccTechnicians });
       setNewComment('');
       setCommentFile(null);
       setPendingDocs([]);
+      setCcRequester(true);
       setCcObservers(false);
       setCcTechnicians(false);
       await loadTicket();
@@ -1402,7 +1420,7 @@ export default function TicketDetail() {
 
   async function handleSendToUser() {
     if (nothingToSend) return;
-    if (!ticket.requester?.email) { alert('Aucun email demandeur trouvé : impossible d\'envoyer par e-mail.'); return; }
+    if (!hasRecipients) { alert('Aucun destinataire sélectionné : impossible d\'envoyer par e-mail.'); return; }
     setSendingToUser(true);
     try {
       const token = localStorage.getItem('token');
@@ -1410,6 +1428,7 @@ export default function TicketDetail() {
       await axios.post(`/api/tickets/${id}/comments/send`, {
           content: normalizeLinksHtml(newComment),
           is_private: 0,
+          send_to_requester: ccRequester,
           cc_observers: ccObservers,
           cc_technicians: ccTechnicians,
           attachment_ids
@@ -1417,6 +1436,7 @@ export default function TicketDetail() {
       setNewComment('');
       setCommentFile(null);
       setPendingDocs([]);
+      setCcRequester(true);
       setCcObservers(false);
       setCcTechnicians(false);
       loadTicket();
@@ -1438,12 +1458,13 @@ export default function TicketDetail() {
   const submitDisabled = replyMode === 'resolution'
     ? (isCommentEmpty(newComment) || solutionning)
     : replyMode === 'email'
-      ? (nothingToSend || sendingToUser || !ticket?.requester?.email)
+      ? (nothingToSend || sendingToUser || !hasRecipients)
       : nothingToSend;
 
+  const sendSolutionLabel = <><Send size={13} style={{ marginRight: 6, verticalAlign: -2 }} />Envoyer la solution</>;
   const submitLabel = replyMode === 'internal' ? '🔒 Enregistrer la note'
     : replyMode === 'email' ? (sendingToUser ? 'Envoi...' : '✉️ Envoyer')
-      : replyMode === 'resolution' ? (solutionning ? 'Résolution…' : '✅ Valider la solution')
+      : replyMode === 'resolution' ? (solutionning ? 'Envoi…' : sendSolutionLabel)
         : 'Publier';
 
   const activeReplyMode = REPLY_MODES.find(m => m.key === replyMode)!;
@@ -1812,7 +1833,7 @@ export default function TicketDetail() {
           <div data-mentions
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!submitDisabled) handleSubmitReply(); } }}
             style={{ border: '1px solid #d4d4d8', borderRadius: 8, overflow: 'hidden', marginBottom: 8, background: faintTintOf(activeReplyMode.accent) }}>
-            <ReplyEditor value={newComment} onChange={setNewComment} placeholder="Ajouter un commentaire... (Ctrl+Entrée pour publier)" />
+            <ReplyEditor value={newComment} onChange={setNewComment} placeholder="Ajouter un commentaire... (Ctrl+Entrée pour publier)" resizable />
           </div>
           {(commentFile || pendingDocs.length > 0) && (
             <div style={{ marginBottom: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -1859,6 +1880,8 @@ export default function TicketDetail() {
                 <ReplyRecipients
                   key={replyMode}
                   requesterEmail={ticket?.requester?.email}
+                  ccRequester={ccRequester}
+                  onCcRequesterChange={setCcRequester}
                   techniciansCount={techCount}
                   observers={observers}
                   ccTechnicians={ccTechnicians}
@@ -1869,7 +1892,7 @@ export default function TicketDetail() {
                 />
               )}
               <button onClick={handleSubmitReply} disabled={submitDisabled}
-                title={replyMode === 'resolution' ? 'Valider ce commentaire comme solution et passer le ticket à Résolu' : replyMode === 'email' ? `Envoyer par email à ${ticket.requester?.email || ''}` : undefined}
+                title={replyMode === 'resolution' ? 'Envoyer la solution au demandeur et passer le ticket à Résolu' : replyMode === 'email' ? `Envoyer par email à ${ticket.requester?.email || ''}` : undefined}
                 style={{ padding: '6px 18px', background: activeReplyMode.color, color: '#fff', border: 'none', borderRadius: 7, fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: submitDisabled ? 0.5 : 1 }}>
                 {submitLabel}
               </button>
@@ -2582,20 +2605,28 @@ export default function TicketDetail() {
                   const isReplyToTechTag = !!(c.is_reply_to_tech === 1 || c.is_reply_to_tech === true);
                   const isRequesterReply = isReplyToTechTag || (isFromRequester && !isAuthorDsi);
                   const isSentToUser = c.sent_to_user === 1 || c.sent_to_user === true;
+                  // Destinataires explicitement enregistrés (chaîne vide = aucun destinataire).
+                  const storedRecipients = c.sent_to == null
+                    ? []
+                    : String(c.sent_to).split(',').map((e: string) => e.trim()).filter(Boolean);
+                  // Un message peut avoir été envoyé uniquement en copie (demandeur décoché).
+                  const wasEmailed = isSentToUser || storedRecipients.length > 0;
                   // Commentaire retenu comme solution du ticket (fond distinct)
                   const isSolution = c.is_solution === true
                     || (!!ticket?.solution && !!c.content && c.content === ticket.solution);
+                  // Résolution enregistrée sans aucun destinataire : aucun mail envoyé.
+                  const noMailResolution = isSolution && !wasEmailed && c.sent_to != null;
 
                   // Couleur de bulle selon le type de commentaire (pas selon l'auteur).
                   // Solution: vert émeraude; envoyé: violet; privé/interne: jaune; sinon: gris.
-                  const bgColor = isSolution ? '#dcfce7' : isSentToUser ? '#f3e8ff' : c.is_private ? '#fffbeb' : '#f9f9fb';
-                  const borderColor = isSolution ? '#16a34a' : isSentToUser ? '#d8b4fe' : c.is_private ? '#fde68a' : '#f4f4f5';
+                  const bgColor = isSolution ? '#dcfce7' : wasEmailed ? '#f3e8ff' : c.is_private ? '#fffbeb' : '#f9f9fb';
+                  const borderColor = isSolution ? '#16a34a' : wasEmailed ? '#d8b4fe' : c.is_private ? '#fde68a' : '#f4f4f5';
 
                   return (
                     <div key={c.id || i} style={{ display: 'flex', gap: 10, marginLeft: isRequesterReply ? 20 : 0 }}>
                       <div style={{
                         flexShrink: 0, width: 28, height: 28, borderRadius: '50%',
-                        background: isRequesterReply ? '#16a34a' : isSentToUser ? '#2563eb' : avatarColor(c.author_name || ''),
+                        background: isRequesterReply ? '#16a34a' : wasEmailed ? '#2563eb' : avatarColor(c.author_name || ''),
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         fontSize: 11, fontWeight: 700, color: '#fff'
                       }}>{isRequesterReply ? '↩' : getInitials(c.author_name || '')}</div>
@@ -2605,13 +2636,15 @@ export default function TicketDetail() {
                           {isFromRequester && <span style={{ fontSize: 10, color: '#0369a1', background: '#e0f2fe', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>👤 Demandeur</span>}
                           {isFromObserver && <span style={{ fontSize: 10, color: '#7c3aed', background: '#ede9fe', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>👁️ Observateur</span>}
                           {isRequesterReply && <span style={{ fontSize: 10, color: '#15803d', background: '#dcfce7', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>↩ Réponse</span>}
-                          {isSentToUser && <span style={{ fontSize: 10, color: '#1d4ed8', background: '#dbeafe', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>✉️ Envoyé</span>}
+                          {wasEmailed && <span style={{ fontSize: 10, color: '#1d4ed8', background: '#dbeafe', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>✉️ Envoyé</span>}
+                          {noMailResolution && <span title="La résolution a été enregistrée sans destinataire : aucun email n'a été envoyé."
+                            style={{ fontSize: 10, color: '#b45309', background: '#fef3c7', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>📭 Aucun mail envoyé</span>}
                           {!!c.is_private && <span style={{ fontSize: 10, color: '#d97706', background: '#fef3c7', padding: '1px 5px', borderRadius: 8, fontWeight: 600 }}>🔒 Interne</span>}
                           {isSolution && <span style={{ fontSize: 10, color: '#15803d', background: '#bbf7d0', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>✅ Solution</span>}
                           <span style={{ fontSize: 11, color: '#a1a1aa', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
                             {formatDateTime(c.date_creation)}
                           </span>
-                          {!isSentToUser && ['technician', 'supervisor', 'admin', 'superadmin'].includes(ticketModuleRole) && c.author_email?.toLowerCase() === user?.email?.toLowerCase() && (
+                          {!wasEmailed && ['technician', 'supervisor', 'admin', 'superadmin'].includes(ticketModuleRole) && c.author_email?.toLowerCase() === user?.email?.toLowerCase() && (
                             <button
                               onClick={() => { setEditingCommentId(c.id); setEditingCommentText(c.content || ''); }}
                               title="Modifier ce commentaire"
@@ -2619,12 +2652,12 @@ export default function TicketDetail() {
                             ><Edit3 size={13} /></button>
                           )}
                         </div>
-                        {isSentToUser && (() => {
+                        {wasEmailed && (() => {
                           // Destinataires enregistrés au moment de l'envoi. Pour les envois
                           // antérieurs au 08/09/2026 (colonne sent_to ajoutée ensuite), la
                           // liste est vide : on affiche au minimum le demandeur du ticket,
                           // avec une mention pour ne pas laisser croire à une liste exhaustive.
-                          const stored = String(c.sent_to || '').split(',').map((e: string) => e.trim()).filter(Boolean);
+                          const stored = storedRecipients;
                           const recipients = stored.length > 0
                             ? stored
                             : [ticket?.requester?.email || ticket?.email_alt || ticket?.requester_email_22 || 'demandeur'];
@@ -3694,7 +3727,7 @@ export default function TicketDetail() {
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 640, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 820, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 8px 0', fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
             <p style={{ margin: '0 0 16px 0', fontSize: 14, color: '#64748b' }}>
               Décrivez la solution apportée : le message sera publié dans l'activité et envoyé au demandeur.
@@ -3703,11 +3736,13 @@ export default function TicketDetail() {
             <div data-mentions
               onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!isCommentEmpty(solutionText) && !solutionSubmitting) handleSolutionSubmit(); } }}
               style={{ border: `1px solid ${REPLY_MODES[3].border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 8, background: faintTintOf(REPLY_MODES[3].accent) }}>
-              <ReplyEditor value={solutionText} onChange={setSolutionText} placeholder="Solution... (Ctrl+Entrée pour valider)" />
+              <ReplyEditor value={solutionText} onChange={setSolutionText} placeholder="Solution... (Ctrl+Entrée pour envoyer)" resizable />
             </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' }}>
               <ReplyRecipients
                 requesterEmail={ticket?.requester?.email}
+                ccRequester={solutionCcRequester}
+                onCcRequesterChange={setSolutionCcRequester}
                 techniciansCount={techCount}
                 observers={observers}
                 ccTechnicians={solutionCcTechnicians}
@@ -3721,8 +3756,8 @@ export default function TicketDetail() {
                   Annuler
                 </button>
                 <button onClick={handleSolutionSubmit} disabled={isCommentEmpty(solutionText) || solutionSubmitting}
-                  style={{ padding: '10px 20px', background: REPLY_MODES[3].color, color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: (isCommentEmpty(solutionText) || solutionSubmitting) ? 0.5 : 1 }}>
-                  {solutionSubmitting ? 'Résolution…' : 'Résoudre'}
+                  style={{ display: 'inline-flex', alignItems: 'center', padding: '10px 20px', background: REPLY_MODES[3].color, color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: (isCommentEmpty(solutionText) || solutionSubmitting) ? 0.5 : 1 }}>
+                  {solutionSubmitting ? 'Envoi…' : sendSolutionLabel}
                 </button>
               </div>
             </div>

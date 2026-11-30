@@ -517,8 +517,8 @@ async assign(req, res) {
 
     async setSolution(req, res) {
         try {
-            const { solution, cc_observers = false, cc_technicians = false } = req.body;
-            await ticketService.setSolution(parseInt(req.params.id), solution, req.user, { cc_observers, cc_technicians });
+            const { solution, send_to_requester = true, cc_observers = false, cc_technicians = false } = req.body;
+            await ticketService.setSolution(parseInt(req.params.id), solution, req.user, { send_to_requester, cc_observers, cc_technicians });
             res.json({ message: 'Solution enregistrée' });
         } catch (error) {
             res.status(400).json({ message: error.message });
@@ -664,26 +664,29 @@ async assign(req, res) {
 
     async sendCommentToRequester(req, res) {
         try {
-            const { content, is_private = 0, cc_observers = false, cc_technicians = false, is_resolution = false } = req.body;
+            const { content, is_private = 0, send_to_requester = true, cc_observers = false, cc_technicians = false, is_resolution = false } = req.body;
             const ticketId = parseInt(req.params.id);
             const ticket = await ticketService.findById(ticketId, req.user);
             if (!ticket) return res.status(404).json({ message: 'Ticket non trouvé' });
 
             const requesterEmail = ticket.requester?.email;
-            if (!requesterEmail) return res.status(400).json({ message: 'Aucun email demandeur trouvé' });
+            // Le demandeur est coché par défaut mais peut être décoché côté client.
+            const sendToRequester = send_to_requester !== false && send_to_requester !== 'false' && !!requesterEmail;
+            const excludedRequester = sendToRequester ? requesterEmail : '';
 
             // Liste des destinataires effectifs, pour affichage ultérieur ("À : ...").
-            const recipientEmails = [requesterEmail];
+            const recipientEmails = sendToRequester ? [requesterEmail] : [];
             let ccObserversList = [];
             if (cc_observers) {
-                ccObserversList = (await observerRepo.findByTicket(ticketId)).filter(o => o.email && o.email !== requesterEmail);
+                ccObserversList = (await observerRepo.findByTicket(ticketId)).filter(o => o.email && o.email !== excludedRequester);
                 recipientEmails.push(...ccObserversList.map(o => o.email));
             }
-            if (cc_technicians && ticket.technician_email && ticket.technician_email !== requesterEmail && !recipientEmails.includes(ticket.technician_email)) {
+            if (cc_technicians && ticket.technician_email && ticket.technician_email !== excludedRequester && !recipientEmails.includes(ticket.technician_email)) {
                 recipientEmails.push(ticket.technician_email);
             }
+            if (recipientEmails.length === 0) return res.status(400).json({ message: 'Aucun destinataire sélectionné' });
 
-            const comment = await commentRepo.create(ticketId, { content, is_private: is_private ? 1 : 0, sent_to_user: 1, sent_to: recipientEmails }, req.user);
+            const comment = await commentRepo.create(ticketId, { content, is_private: is_private ? 1 : 0, sent_to_user: sendToRequester ? 1 : 0, sent_to: recipientEmails }, req.user);
 
             // Documents joints (base de connaissance / doc logiciel) : rattachés au
             // ticket et envoyés en pièce jointe de l'email (pas de lien inline).
@@ -707,7 +710,7 @@ async assign(req, res) {
 
             try {
                 await historyRepo.log(ticketId, req.user.id, 'comment_sent_to_requester', null, null, null,
-                    `Commentaire envoyé par email au demandeur par ${req.user.displayName || req.user.username}`, req.user.username);
+                    `Commentaire envoyé par email${sendToRequester ? ' au demandeur' : ''} par ${req.user.displayName || req.user.username}`, req.user.username);
             } catch (e) { console.error('[HISTORY] sendComment log failed:', e.message); }
 
             if (_sendMail) {
@@ -716,7 +719,7 @@ async assign(req, res) {
                     const hubUser = await pgDb.get('SELECT displayname AS "displayName" FROM hub.users WHERE LOWER(username) = LOWER($1)', [req.user.username]);
                     if (hubUser?.displayName) authorName = hubUser.displayName;
                 } catch (e) { /* non-bloquant */ }
-                const replyToken = makeReplyToken(ticketId, requesterEmail);
+                const replyToken = makeReplyToken(ticketId, requesterEmail || '');
                 const replyUrl = `${await getAppBaseUrl()}/repondre/${replyToken}`;
 
                 let subject, body;
@@ -770,7 +773,7 @@ async assign(req, res) {
                 // Ticket résolu : ajoute une mention + un bouton pour rouvrir soi-même
                 // le ticket depuis l'email, tant que la fenêtre de réouverture est ouverte.
                 if (is_resolution) {
-                    const reopenToken = makeReplyToken(ticketId, requesterEmail);
+                    const reopenToken = makeReplyToken(ticketId, requesterEmail || '');
                     const reopenUrl = `${await getAppBaseUrl()}/reouvrir/${reopenToken}`;
                     const reopenDays = Math.round(REOPEN_WINDOW_HOURS / 24);
                     body += `
@@ -787,29 +790,31 @@ async assign(req, res) {
                         </div>`;
                 }
 
-                if (mailAttachments.length > 0) {
-                    // La file d'attente ne transporte pas les pièces jointes : envoi direct.
-                    try {
-                        await _sendMail(requesterEmail, subject, body, mailAttachments);
-                    } catch (mErr) {
-                        console.error('[NOTIFICATION] Envoi direct avec PJ échoué:', mErr.message);
-                    }
-                } else {
-                    try {
-                        const dup = await pgDb.get(`
-                            SELECT id FROM hub_tickets.notification_queue
-                            WHERE ticket_id = $1 AND recipient_email = $2 AND subject = $3 AND status = 'pending'
-                        `, [ticketId, requesterEmail, subject]);
-                        if (!dup) {
-                            await pgDb.run(`
-                                INSERT INTO hub_tickets.notification_queue
-                                    (ticket_id, recipient_email, recipient_name, subject, body_html, status)
-                                VALUES ($1, $2, $3, $4, $5, 'pending')
-                            `, [ticketId, requesterEmail, ticket.requester?.name || '', subject, body]);
+                if (sendToRequester) {
+                    if (mailAttachments.length > 0) {
+                        // La file d'attente ne transporte pas les pièces jointes : envoi direct.
+                        try {
+                            await _sendMail(requesterEmail, subject, body, mailAttachments);
+                        } catch (mErr) {
+                            console.error('[NOTIFICATION] Envoi direct avec PJ échoué:', mErr.message);
                         }
-                    } catch (qErr) {
-                        console.error('[NOTIFICATION] Queue insert failed, sending directly:', qErr.message);
-                        await _sendMail(requesterEmail, subject, body);
+                    } else {
+                        try {
+                            const dup = await pgDb.get(`
+                                SELECT id FROM hub_tickets.notification_queue
+                                WHERE ticket_id = $1 AND recipient_email = $2 AND subject = $3 AND status = 'pending'
+                            `, [ticketId, requesterEmail, subject]);
+                            if (!dup) {
+                                await pgDb.run(`
+                                    INSERT INTO hub_tickets.notification_queue
+                                        (ticket_id, recipient_email, recipient_name, subject, body_html, status)
+                                    VALUES ($1, $2, $3, $4, $5, 'pending')
+                                `, [ticketId, requesterEmail, ticket.requester?.name || '', subject, body]);
+                            }
+                        } catch (qErr) {
+                            console.error('[NOTIFICATION] Queue insert failed, sending directly:', qErr.message);
+                            await _sendMail(requesterEmail, subject, body);
+                        }
                     }
                 }
 
@@ -819,7 +824,7 @@ async assign(req, res) {
                     }
                 }
 
-                if (cc_technicians && ticket.technician_email && ticket.technician_email !== requesterEmail) {
+                if (cc_technicians && ticket.technician_email && ticket.technician_email !== excludedRequester) {
                     try { await _sendMail(ticket.technician_email, `[CC] ${subject}`, body, mailAttachments); } catch { /**/ }
                 }
             }

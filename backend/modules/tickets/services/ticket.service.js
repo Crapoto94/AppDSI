@@ -310,6 +310,7 @@ module.exports = {
         try {
             await notificationService.trigger('ticket.resolved', {
                 ticket_id: id, user, solution,
+                send_to_requester: options.send_to_requester !== false && options.send_to_requester !== 'false',
                 cc_observers: options.cc_observers === true || options.cc_observers === 'true',
                 cc_technicians: options.cc_technicians === true || options.cc_technicians === 'true',
             });
