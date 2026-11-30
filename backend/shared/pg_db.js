@@ -4407,6 +4407,26 @@ async function setupPgDbFull() {
     } catch (e) {
       console.log('[PG DB] Migration prix_ttc / ar_code skipped:', e.message);
     }
+
+    // Stock par référence, part de chaque ligne de demande servie par le stock,
+    // et responsables des consommables (destinataires du récap matinal).
+    try {
+      await client.query('ALTER TABLE hub_consommables.consumable_catalog ADD COLUMN IF NOT EXISTS stock INTEGER NOT NULL DEFAULT 0');
+      await client.query('ALTER TABLE hub_consommables.request_articles ADD COLUMN IF NOT EXISTS quantite_stock INTEGER NOT NULL DEFAULT 0');
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS hub_consommables.managers (
+          id SERIAL PRIMARY KEY,
+          username TEXT,
+          display_name TEXT NOT NULL,
+          email TEXT NOT NULL,
+          added_by TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      await client.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_consumable_managers_email ON hub_consommables.managers (LOWER(email))');
+    } catch (e) {
+      console.log('[PG DB] Migration stock / responsables consommables skipped:', e.message);
+    }
     await client.query(`
       CREATE TABLE IF NOT EXISTS hub_consommables.request_email_mapping (
         id SERIAL PRIMARY KEY,

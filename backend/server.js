@@ -6602,6 +6602,13 @@ cron.schedule('0 8 * * *', () => {
     tasksCtrl.sendDailyAlerts().catch(e => console.error('[CRON tasks-alert]', e.message));
 }, { timezone: 'Europe/Paris' });
 
+// ─── Consommables : récap des commandes en attente aux responsables (jours ouvrés, 8h) ──
+cron.schedule('0 8 * * 1-5', () => {
+    require('./modules/consommables/consommables_recap.service').sendRecap()
+        .then(r => console.log(`[CRON conso-recap] ${r.sent} envoi(s)${r.reason ? ` — ${r.reason}` : ''}`))
+        .catch(e => console.error('[CRON conso-recap]', e.message));
+}, { timezone: 'Europe/Paris' });
+
 // ─── Prêts : rappels de retour (J-1) et alertes de retard, tous les jours à 8h00 ──
 cron.schedule('0 8 * * *', () => {
     console.log('[CRON] Rappels/retards prêts de matériel...');

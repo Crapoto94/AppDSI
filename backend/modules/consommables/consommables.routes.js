@@ -83,7 +83,14 @@ router.get('/requests/all', authenticateJWT, consommablesController.getAllReques
 router.get('/requests/:requestId/documents', authenticateJWT, consommablesController.getRequestDocuments);
 router.post('/requests', authenticateJWT, consommablesController.createRequest);
 
+// Responsables des consommables (destinataires du récap matinal)
+router.get('/admin/managers', authenticateConsommablesAdmin, consommablesController.getManagers);
+router.post('/admin/managers', authenticateConsommablesAdmin, consommablesController.addManager);
+router.post('/admin/managers/send-recap', authenticateConsommablesAdmin, consommablesController.sendRecapNow);
+router.delete('/admin/managers/:managerId', authenticateConsommablesAdmin, consommablesController.deleteManager);
+
 // Routes admin - Gestion des demandes
+router.put('/admin/:requestId/stock', authenticateConsommablesAdmin, consommablesController.setRequestStock);
 router.get('/admin/all', authenticateJWT, consommablesController.getAllRequests);
 router.get('/admin/:requestId/ticket-draft', authenticateConsommablesAdmin, consommablesController.getTicketDraft);
 router.post('/admin/:requestId/create-ticket', authenticateConsommablesAdmin, consommablesController.createTicketFromRequest);
