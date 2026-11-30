@@ -4,7 +4,7 @@ const xlsx = require('xlsx');
 const axios = require('axios');
 const { pgDb, pool, getSqlite } = require('../../shared/database');
 const storage = require('../../shared/storage');
-const { readEngagementRows } = require('../finance/sedit-source.service');
+const { readCommandes, readEngagementRows } = require('../finance/sedit-source.service');
 const ocrService = require('../../shared/ocr');
 const apmAi = require('../../shared/apm_ai');
 const { saveAnalyseAsDocument: saveAnalyseAsGedDocument, persistAnalyseResult } = require('../../shared/contrat_analyse');
@@ -587,50 +587,94 @@ module.exports = {
         }
     },
 
-    // Rechercher des bons de commande Sedit (filtres : libellé, tiers, montant, année).
+    // Rechercher des bons de commande Sedit (filtres : numéro/libellé, tiers, montant, année).
+    // Périmètre DSI ; exercice courant par défaut.
     async searchCommandes(req, res) {
         try {
             const { q, tiers, montantMin, montantMax, year, limit } = req.query;
-            // Lecture directe de Sedit (Oracle FI), DSI uniquement ; exercice courant par défaut.
             const ex = parseInt(year, 10) || new Date().getFullYear();
-            const lower = (v) => String(v || '').toLowerCase();
+            const { rows: commandes } = await readCommandes(ex, { actor: req.user, clientApp: req.headers['x-client-app'] || 'DSIHUB' });
+            const text = (v) => String(v || '').trim();
+            const amount = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+
+            // La lecture directe ne donne que le code tiers : le nom vient alors de la copie des tiers.
+            const codes = [...new Set(commandes.filter(c => !c._sedit_api?.tiers?.nom).map(c => text(c.TIERS_TIERS)).filter(Boolean))];
+            const noms = new Map();
+            if (codes.length) {
+                const t = await pool.query(
+                    `SELECT DISTINCT ON (TRIM("TIERS_TIERS")) TRIM("TIERS_TIERS") AS code, "TIERS_POBJ_EXTRACT_2" AS nom
+                       FROM oracle.gf_oracle_tiers
+                      WHERE TRIM("TIERS_TIERS") = ANY($1)
+                      ORDER BY TRIM("TIERS_TIERS"), "TIERS_DATEVALID" ASC NULLS LAST, TRIM(COALESCE("TIERS_POBJ_EXTRACT_2", ''))`, [codes]
+                );
+                for (const r of t.rows) noms.set(r.code, r.nom);
+            }
+
+            let rows = commandes.map(c => ({
+                numero: text(c.COMMANDE_COMMANDE),
+                sedit_id: text(c.COMMANDE_ROO_IMA_REF),
+                libelle: text(`${c.COMMANDE_LIBELLE || ''} ${c.COMMANDE_CMD_LIBELLE2 || ''}`),
+                date_commande: text(c.COMMANDE_CMD_DATECOMMANDE).slice(0, 10),
+                montant_ht: amount(c.COMMANDE_MONTANT_HT),
+                montant_ttc: amount(c.COMMANDE_MONTANT_TTC),
+                tiers_code: text(c.TIERS_TIERS),
+                tiers_nom: c._sedit_api?.tiers?.nom || noms.get(text(c.TIERS_TIERS)) || null,
+                budget_libelle: c.BUDGET_LIBELLE || '',
+                service_fi: c.SERVICEFI_LIBELLE || '',
+                section: c.section || ''
+            }));
+
+            const has = (v, needle) => String(v || '').toLowerCase().includes(String(needle).trim().toLowerCase());
             const minF = parseFloat(montantMin);
             const maxF = parseFloat(montantMax);
+            if (q) rows = rows.filter(r => has(r.numero, q) || has(r.libelle, q));
+            if (tiers) rows = rows.filter(r => has(r.tiers_code, tiers) || has(r.tiers_nom, tiers));
+            if (!isNaN(minF)) rows = rows.filter(r => r.montant_ttc !== null && r.montant_ttc >= minF);
+            if (!isNaN(maxF)) rows = rows.filter(r => r.montant_ttc !== null && r.montant_ttc <= maxF);
+            rows.sort((x, y) => y.date_commande.localeCompare(x.date_commande));
+
+            res.json(rows.slice(0, Math.min(parseInt(limit, 10) || 100, 300)));
+        } catch (error) {
+            console.error('[Contrats] searchCommandes error:', error.message);
+            res.status(500).json({ message: 'Erreur recherche commandes', error: error.message });
+        }
+    },
+
+    // Rechercher des engagements budgétaires (agrégés par code mouvement).
+    async searchEngagements(req, res) {
+        try {
+            const { q, tiers, montantMin, montantMax, year, limit } = req.query;
+            const ex = parseInt(year, 10) || new Date().getFullYear();
+            const { rows: lignes } = await readEngagementRows(ex, { actor: req.user, clientApp: req.headers['x-client-app'] || 'DSIHUB' });
+            const lower = (v) => String(v || '').toLowerCase();
+            const round2 = (x) => Math.round(x * 100) / 100;
+
             const groups = new Map();
-            const eng = await readEngagementRows(ex);
-            for (const l of eng.rows) {
-                if (q && !lower(l['Code mouvement']).includes(lower(q)) && !lower(`${l['Libellé mouvement']} ${l['Libellé']}`).includes(lower(q))) continue;
-                if (tiers && !lower(l['Nom tiers']).includes(lower(tiers))) continue;
-                if (montantMin && !isNaN(minF) && l['Montant TTC'] < minF) continue;
-                if (montantMax && !isNaN(maxF) && l['Montant TTC'] > maxF) continue;
-                let g = groups.get(l['Code mouvement']);
+            for (const l of lignes) {
+                const code = l['Code mouvement'];
+                let g = groups.get(code);
                 if (!g) {
-                    g = { code: l['Code mouvement'], libelle: l['Libellé mouvement'], tiers_nom: l['Nom tiers'], section: l['Section'],
-                          imputation: l['Imputation'], exercice: l['Exercice'], commande: l['Commande'], nature: l['Article par nature'], montant: 0, solde: 0 };
-                    groups.set(l['Code mouvement'], g);
+                    g = { code, libelle: l['Libellé mouvement'] || '', tiers_nom: l['Nom tiers'] || '', section: l['Section'] || '',
+                          imputation: l['Imputation'] || '', exercice: l['Exercice'] || '', commande: l['Commande'] || '',
+                          nature: l['Article par nature'] || '', montant: 0, solde: 0, textes: [code] };
+                    groups.set(code, g);
                 }
                 g.montant += l['Montant TTC'];
                 g.solde += l['Reste engagé'];
+                g.textes.push(l['Libellé mouvement'], l['Libellé']);
             }
-            const result = { rows: [...groups.values()].sort((x, y) => x.code.localeCompare(y.code)).slice(0, Math.min(parseInt(limit) || 100, 300)) };
-            const rows = result.rows.map(r => {
-                const montant = round2(parseFloat(r.montant) || 0);
-                const solde = round2(parseFloat(r.solde) || 0);
-                return {
-                    code: r.code,
-                    libelle: r.libelle || '',
-                    tiers_nom: r.tiers_nom || '',
-                    section: r.section || '',
-                    imputation: r.imputation || '',
-                    exercice: r.exercice || '',
-                    commande: r.commande || '',
-                    nature: r.nature || '',
-                    montant,
-                    solde,
-                    realise: round2(montant - solde)
-                };
-            });
-            res.json(rows);
+
+            let found = [...groups.values()].map(g => ({ ...g, montant: round2(g.montant), solde: round2(g.solde), realise: round2(g.montant - g.solde) }));
+            // Les filtres de montant portent sur le total de l'engagement, celui qui est affiché.
+            const minF = parseFloat(montantMin);
+            const maxF = parseFloat(montantMax);
+            if (q) found = found.filter(g => lower(g.textes.join(' ')).includes(lower(q).trim()));
+            if (tiers) found = found.filter(g => lower(g.tiers_nom).includes(lower(tiers).trim()));
+            if (!isNaN(minF)) found = found.filter(g => g.montant >= minF);
+            if (!isNaN(maxF)) found = found.filter(g => g.montant <= maxF);
+            found.sort((x, y) => x.code.localeCompare(y.code));
+
+            res.json(found.slice(0, Math.min(parseInt(limit, 10) || 100, 300)).map(({ textes, ...g }) => g));
         } catch (error) {
             console.error('[Contrats] searchEngagements error:', error.message);
             res.status(500).json({ message: 'Erreur recherche engagements', error: error.message });
@@ -1238,11 +1282,12 @@ module.exports = {
 
     // Renouvellement
     async updateRenewal(req, res, db) {
-        const { renouvellement_statut, renouvellement_commentaire, nouvelle_date_fin } = req.body;
+        const { renouvellement_statut, renouvellement_commentaire, nouvelle_date_fin, renouvellement_actuel } = req.body;
         try {
             const updates = ['renouvellement_statut = ?', 'renouvellement_commentaire = ?'];
             const values = [renouvellement_statut, renouvellement_commentaire || ''];
             if (nouvelle_date_fin) { updates.push('date_fin = ?'); values.push(nouvelle_date_fin); }
+            if (Number.isInteger(renouvellement_actuel)) { updates.push('renouvellement_actuel = ?'); values.push(renouvellement_actuel); }
             values.push(req.params.id);
             await db.run(`UPDATE contrats SET ${updates.join(', ')} WHERE id = ?`, values);
             const updated = await db.get('SELECT * FROM contrats WHERE id = ?', [req.params.id]);

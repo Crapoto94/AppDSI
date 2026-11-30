@@ -220,15 +220,24 @@ const toLocalDateStr = (d: string): string => {
 
 const DateField = ({ value, onChange, disabled, style }: { value: string | null; onChange: (iso: string | null) => void; disabled?: boolean; style?: React.CSSProperties }) => {
   const iso = value ? toLocalDateStr(value) : '';
+  const ref = useRef<HTMLInputElement>(null);
+  // Le champ n'est jamais recréé (la frappe et le calendrier seraient interrompus) :
+  // on le resynchronise seulement quand la valeur change de l'extérieur.
+  useEffect(() => { if (ref.current && ref.current.value !== iso) ref.current.value = iso; }, [iso]);
   return (
     <input
+      ref={ref}
       type="date"
-      key={iso}
       defaultValue={iso}
       disabled={disabled}
       style={style}
-      onChange={e => { const v = e.target.value; if (v !== '') onChange(v); }}
-      onBlur={e => { if (e.target.value === '' && iso !== '') onChange(null); }}
+      // Une année en cours de frappe (0002, 0020…) n'est pas encore une date à enregistrer.
+      onChange={e => { const v = e.target.value; if (v !== '' && v >= '1900') onChange(v); }}
+      onBlur={e => {
+        const v = e.target.value;
+        if (v === '' && iso !== '') onChange(null);
+        else if (v !== '' && v < '1900') e.target.value = iso;
+      }}
     />
   );
 };
@@ -919,6 +928,8 @@ const Contrats: React.FC = () => {
   const [linkEngagementYears, setLinkEngagementYears] = useState<string[]>([]);
   const [linkSelections, setLinkSelections] = useState<any[]>([]);
   const [linkAmount, setLinkAmount] = useState('');
+  const [linkRenew, setLinkRenew] = useState(true);
+  const [linkRenewDate, setLinkRenewDate] = useState('');
   const [linkSeditUrl, setLinkSeditUrl] = useState('');
   const [linkListModal, setLinkListModal] = useState<{ contrat: Contrat } | null>(null);
 
@@ -1762,12 +1773,43 @@ const Contrats: React.FC = () => {
 
   // ─── Renouvellement ──────────────────────────────────────────────────────────
 
-  const openRenewModal = (c: Contrat) => { setRenewModal(c); setRenewStatut(c.renouvellement_statut || 'en_cours'); setRenewComment(c.renouvellement_commentaire || ''); setRenewDate(''); };
+  // Échéance proposée en cas de renouvellement : fin de la période en cours + une durée
+  // (un an si la durée n'est pas renseignée), répétée jusqu'à tomber dans le futur.
+  const proposeDateRenouvellement = (c: Contrat): string => {
+    const base = computeFinContrat(c).finCours || (c.date_fin ? toLocalDateStr(c.date_fin) : '');
+    if (!base) return '';
+    const duree = c.duree_annees && c.duree_annees > 0 ? c.duree_annees : 1;
+    const today = toLocalDateStr(new Date().toISOString());
+    for (let k = 1; k <= 600; k++) {
+      const fin = addDuree(base, duree, k);
+      if (!fin) break;
+      if (fin > today) return fin;
+    }
+    return '';
+  };
+
+  const openRenewModal = (c: Contrat) => {
+    const statut = c.renouvellement_statut || 'en_cours';
+    setRenewModal(c);
+    setRenewStatut(statut);
+    setRenewComment(c.renouvellement_commentaire || '');
+    setRenewDate(statut === 'renouvelé' ? proposeDateRenouvellement(c) : '');
+  };
+
+  // La proposition n'est posée que pour « Renouvelé » : elle ne doit pas modifier la date
+  // de fin d'un contrat enregistré avec un autre statut.
+  const changeRenewStatut = (statut: string) => {
+    setRenewStatut(statut);
+    if (!renewModal) return;
+    const proposition = proposeDateRenouvellement(renewModal);
+    if (statut === 'renouvelé') setRenewDate(d => d || proposition);
+    else setRenewDate(d => (d === proposition ? '' : d));
+  };
 
   const saveRenew = async () => {
     if (!renewModal) return;
     try {
-      await fetch(`/api/contrats/${renewModal.id}/renouvellement`, { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ renouvellement_statut: renewStatut, renouvellement_commentaire: renewComment, nouvelle_date_fin: renewDate }) });
+      await fetch(`/api/contrats/${renewModal.id}/renouvellement`, { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ renouvellement_statut: renewStatut, renouvellement_commentaire: renewComment, nouvelle_date_fin: renewStatut === 'renouvelé' ? '' : renewDate }) });
 
       if (renewStatut === 'non_renouvelé') {
         await fetch(`/api/contrats/${renewModal.id}/statut`, { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ statut: 'archivé' }) });
@@ -1794,7 +1836,8 @@ const Contrats: React.FC = () => {
           date_debut: null,
           duree_annees: null,
           nb_reconductions: null,
-          date_fin: null,
+          // La nouvelle échéance appartient au nouveau contrat ; l'ancien garde la sienne.
+          date_fin: renewDate || null,
           marche_contrat: '',
           piece: '',
           date_reconduction: '',
@@ -1842,6 +1885,9 @@ const Contrats: React.FC = () => {
 
   const openLinkModal = (c: Contrat) => {
     setLinkModal({ contrat: c });
+    // Lier une commande vaut renouvellement : coché d'office, avec l'échéance proposée.
+    setLinkRenew(true);
+    setLinkRenewDate(proposeDateRenouvellement(c));
     setLinkTab((c.liaisons && c.liaisons[c.liaisons.length - 1]?.commande_type === 'engagement') ? 'engagement' : 'bc');
     setLinkQ('');
     setLinkTiers('');
@@ -1935,6 +1981,35 @@ const Contrats: React.FC = () => {
         }
       } catch (e: any) {
         errors.push(`${linkTab === 'bc' ? (sel.numero || sel.sedit_id) : sel.code} : ${e?.message || 'Erreur'}`);
+      }
+    }
+
+    // Renouvellement sur le même contrat, une fois au moins une commande liée.
+    if (linkRenew && okKeys.size > 0) {
+      try {
+        const c = linkModal.contrat;
+        // Si la date tombe sur une reconduction prévue, on avance le compteur sans toucher
+        // à la date de fin initiale ; sinon la date de fin est remplacée.
+        let rang = 0;
+        if (linkRenewDate && c.date_fin && c.duree_annees) {
+          for (let k = 1; k <= (c.nb_reconductions ?? 0); k++) {
+            if (addDuree(c.date_fin, c.duree_annees, k) === linkRenewDate) { rang = k; break; }
+          }
+        }
+        const res = await fetch(`/api/contrats/${c.id}/renouvellement`, {
+          method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            renouvellement_statut: 'renouvelé',
+            renouvellement_commentaire: c.renouvellement_commentaire || '',
+            ...(rang ? { renouvellement_actuel: rang }
+              : linkRenewDate ? { nouvelle_date_fin: linkRenewDate, renouvellement_actuel: 0 } : {})
+          })
+        });
+        if (!res.ok) throw new Error();
+        // Évite de renouveler deux fois si l'on relance après un échec partiel.
+        setLinkRenew(false);
+      } catch {
+        errors.push("le contrat n'a pas pu être passé en « Renouvelé »");
       }
     }
 
@@ -3267,7 +3342,7 @@ const Contrats: React.FC = () => {
           <div style={{ display: 'grid', gap: 12 }}>
             <div>
               <label style={{ fontSize: 12, color: '#6b7280', display: 'block', marginBottom: 4 }}>Statut</label>
-              <select value={renewStatut} onChange={e => setRenewStatut(e.target.value)} style={{ width: '100%', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 13 }}>
+              <select value={renewStatut} onChange={e => changeRenewStatut(e.target.value)} style={{ width: '100%', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 13 }}>
                 <option value="en_cours">En cours de renouvellement</option>
                 <option value="renouvelé">Renouvelé</option>
                 <option value="non_renouvelé">Non renouvelé</option>
@@ -3472,6 +3547,25 @@ const Contrats: React.FC = () => {
                   </table>
             }
           </div>
+
+          {/* Renouvellement du contrat */}
+          {linkSelections.length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: 12, marginBottom: 12, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 14, fontSize: 12, color: '#374151' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, cursor: 'pointer' }}>
+                <input type="checkbox" checked={linkRenew} onChange={e => setLinkRenew(e.target.checked)} />
+                Passer le contrat en « Renouvelé »
+              </label>
+              {linkRenew && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  Nouvelle date de fin :
+                  <DateField value={linkRenewDate || null} onChange={v => setLinkRenewDate(v || '')} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 12 }} />
+                </label>
+              )}
+              {(linkModal.contrat.date_fin_cours || linkModal.contrat.date_fin) && (
+                <span style={{ color: '#6b7280' }}>Fin actuelle : {new Date((linkModal.contrat.date_fin_cours || linkModal.contrat.date_fin) as string).toLocaleDateString('fr-FR')}</span>
+              )}
+            </div>
+          )}
 
           {/* Sélection multiple + montant 2026 */}
           {linkSelections.length > 0 && (
