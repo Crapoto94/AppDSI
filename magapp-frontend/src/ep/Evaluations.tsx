@@ -8,6 +8,7 @@ import EntretienDetailModal from './EntretienDetailModal';
 import PlanningModal from './PlanningModal';
 import { Avatar, Badge, COLORS, EmptyState, KpiCard, Td, Th, btnDanger, btnGhost, btnPrimary, card, input, useConfirm } from './ui';
 import { useDocViewer } from './DocViewerModal';
+import { RappelToggle } from './RappelsDialog';
 
 /**
  * Tableau de bord des EP. Par défaut : ceux que je réalise (évaluateur). Avec `endpoint=/api/ep-ville/equipe` et `readOnly` :
@@ -589,6 +590,7 @@ Motif (obligatoire) :`, '');
         {!noActions && <button style={btnGhost} disabled={!selected.size || printBusy !== null} onClick={() => printCrep('blank')}>
           {printBusy === 'blank' ? <Loader2 size={14} /> : <Printer size={14} />} Imprimer CREP vierges
         </button>}
+        {!readOnly && !pilotage && <RappelToggle kind="eval_digest" />}
         {pilotage && canReset && (
           <button style={{ ...btnGhost, color: '#0f766e', borderColor: '#99f6e4' }} disabled={!selected.size} onClick={() => declareDrh([...selected], true)} title="Déclarer reçus par la DRH les CREP validés de la sélection">
             <Inbox size={14} /> Reçus par la DRH

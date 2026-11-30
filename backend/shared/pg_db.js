@@ -8005,6 +8005,17 @@ async function setupPgDbFull() {
         )
       `);
 
+      // Préférences « Me rappeler » : rappels par mail refusés par la personne (absence de ligne = rappel activé)
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS hub_entretiens.reminder_optouts (
+          id SERIAL PRIMARY KEY,
+          email TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          UNIQUE (email, kind)
+        )
+      `);
+
       // Options par campagne : analyse de cohérence « de fond » (sinon simple complétude) et mode simple (l'évaluateur ne téléverse jamais le CREP signé).
       await client.query(`ALTER TABLE hub_entretiens.campaigns ADD COLUMN IF NOT EXISTS analyse_coherence BOOLEAN NOT NULL DEFAULT FALSE`);
       await client.query(`ALTER TABLE hub_entretiens.campaigns ADD COLUMN IF NOT EXISTS mode_simple BOOLEAN NOT NULL DEFAULT FALSE`);

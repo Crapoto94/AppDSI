@@ -1947,6 +1947,28 @@ const entretiensController = {
         }
     },
 
+    // GET /api/entretiens/my-reminders — mes préférences « Me rappeler »
+    getMyReminders: async (req, res) => {
+        try {
+            res.json(await require('./reminder-prefs').getPrefs(await svc.getActor(req)));
+        } catch (err) {
+            console.error('[ENTRETIENS] getMyReminders:', err.message);
+            fail(res, 500, err.message);
+        }
+    },
+
+    // PUT /api/entretiens/my-reminders  { kind, enabled }
+    setMyReminder: async (req, res) => {
+        try {
+            const { kind, enabled } = req.body || {};
+            if (typeof enabled !== 'boolean') return fail(res, 400, 'Valeur attendue : activé ou désactivé.');
+            res.json(await require('./reminder-prefs').setPref(await svc.getActor(req), kind, enabled));
+        } catch (err) {
+            if (!err.status) console.error('[ENTRETIENS] setMyReminder:', err.message);
+            fail(res, err.status || 500, err.message);
+        }
+    },
+
     // POST /api/entretiens/relances/run  { dry_run? } — déclenche les relances (administrateurs du module)
     runRelances: async (req, res) => {
         try {

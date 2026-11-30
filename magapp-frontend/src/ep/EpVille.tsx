@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import {
   X, Loader2, Users, CalendarDays, ShieldCheck, Plus, Trash2, Search, CalendarClock, Eye, UserPlus, AlertTriangle, CheckCircle2, UserCog, UserMinus, ArrowRightLeft, ClipboardCheck, ChevronDown, ChevronRight, FileDown, TrendingUp, BookOpen, History,
-  GraduationCap, Unlock, Lightbulb, Maximize2, Minimize2, Moon, Sun, ScanLine,
+  GraduationCap, Unlock, Lightbulb, Maximize2, Minimize2, Moon, Sun, ScanLine, Bell,
 } from 'lucide-react';
 import type { Entretien, MeData } from './types';
 import MonEntretien from './MonEntretien';
@@ -24,6 +24,8 @@ import Retours from './Retours';
 import { BacklogDialog, BacklogAdmin } from './Backlog';
 import logoVille from '../assets/logo-ville.jpg';
 import ModuleVersion from './ModuleVersion';
+import RappelsDialog from './RappelsDialog';
+import type { ReminderKind } from './RappelsDialog';
 import ActAsDialog, { ActAsBanner } from './ActAsPanel';
 import { getActAs } from './actAs';
 
@@ -856,6 +858,7 @@ export default function EpVille({ onClose, initialTab, dedicated = false }: { on
   }, [me?.isAdmin]);
   const [showBacklog, setShowBacklog] = useState(false);
   const [showActAs, setShowActAs] = useState(false);
+  const [showRappels, setShowRappels] = useState(false);
   const actingAs = !!getActAs();
   const [showAide, setShowAide] = useState(false);
   const [showTuto, setShowTuto] = useState(false);
@@ -921,6 +924,13 @@ export default function EpVille({ onClose, initialTab, dedicated = false }: { on
     if (!actingAs && tutoOn && tutoRole && !tutoSeen(tutoRole, tutoUser)) setShowTuto(true);
   }, [actingAs, tutoOn, tutoRole, tutoUser]);
   const closeTuto = (markSeen = true) => { if (markSeen && tutoRole) tutoMarkSeen(tutoRole, tutoUser); setShowTuto(false); };
+
+  // Rappels par mail qui me concernent : en tant qu’agent·e évalué·e et/ou évaluateur·rice
+  const reminderKinds: ReminderKind[] = [
+    ...(dsi?.entretien && dsi?.selfAccess?.allowed ? ['prep_agent' as const] : []),
+    ...(dsi?.entretien ? ['valid_agent' as const] : []),
+    ...(dsi?.isEvaluator || me?.isValideur || base?.isValideur ? ['eval_digest' as const] : []),
+  ];
 
   const tabs = [
     { key: 'moi' as const, label: 'Mon entretien', icon: <CalendarDays size={15} />, visible: !!dsi?.entretien && !!dsi?.selfAccess?.allowed },
@@ -1001,6 +1011,12 @@ export default function EpVille({ onClose, initialTab, dedicated = false }: { on
             <button onClick={() => setShowBacklog(true)} title="J’ai une question, une idée ou un bug" aria-label="Question, amélioration ou bug" style={{ border: 'none', background: '#fef3c7', color: '#b45309', height: 34, width: 34, borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
               <Lightbulb size={17} />
             </button>
+            {reminderKinds.length > 0 && (
+              <button onClick={() => setShowRappels(true)} title="Mes rappels par e-mail" aria-label="Mes rappels par e-mail"
+                style={{ border: 'none', background: '#f1f5f9', color: '#475569', height: 34, width: 34, borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Bell size={16} />
+              </button>
+            )}
             {(helpOn || (tutoOn && tutoRole)) && (
               <button onClick={() => (helpOn ? setShowAide(true) : setShowTuto(true))} title={helpOn ? 'Aide' : 'Aide : tutoriel interactif'} style={{ border: 'none', background: '#eef2ff', color: COLORS.primary, height: 34, borderRadius: 8, cursor: 'pointer', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
                 <BookOpen size={16} /> Aide
@@ -1046,6 +1062,7 @@ export default function EpVille({ onClose, initialTab, dedicated = false }: { on
       </div>
       {showTuto && tutoOn && tutoRole && <TutoEp role={tutoRole} onClose={closeTuto} onOpenAide={helpOn ? () => setShowAide(true) : undefined} scanReading={!!dsi?.scan_reading} offlineForm={!!dsi?.offline_form && !simpleMode} simple={simpleMode} esign={!!dsi?.esignAccess?.enabled} />}
       {showActAs && <ActAsDialog onClose={() => setShowActAs(false)} />}
+      {showRappels && <RappelsDialog kinds={reminderKinds} onClose={() => setShowRappels(false)} />}
       {showBacklog && <BacklogDialog onClose={() => setShowBacklog(false)} page={tab || ''} />}
       {editTuto && me?.isAdmin && <TutoEditor onClose={() => setEditTuto(false)} />}
       {((showAide && helpOn) || (editAide && me?.isAdmin)) && (

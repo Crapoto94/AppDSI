@@ -4,11 +4,13 @@
  *  - agent : compte rendu reçu mais non validé depuis plus de 3 jours (tous les 3 jours, 4 fois maximum) ;
  *  - évaluateur : une synthèse de ses entretiens à planifier, dont la date est dépassée, ou dont le compte rendu
  *    n'a pas été validé/envoyé (une fois par semaine).
+ * Chaque personne peut refuser un type de rappel (« Mes rappels », reminder-prefs.js).
  * Chaque envoi est tracé dans hub_entretiens.relances pour ne jamais relancer deux fois dans l'intervalle.
  */
 const { pgDb } = require('../../shared/database');
 const svc = require('./entretiens.service');
 const email = require('./entretiens-email');
+const reminderPrefs = require('./reminder-prefs');
 
 const DAY = 24 * 3600 * 1000;
 
@@ -42,7 +44,7 @@ const toMs = (d) => {
 async function runReminders({ dryRun = false } = {}) {
     await ensureTable();
     const campaign = await svc.getCurrentCampaign();
-    const result = { campaign: campaign?.annee || null, agentPreparation: 0, agentValidation: 0, evaluateurs: 0, erreurs: 0, details: [] };
+    const result = { campaign: campaign?.annee || null, agentPreparation: 0, agentValidation: 0, evaluateurs: 0, refuses: 0, erreurs: 0, details: [] };
     if (!campaign) return result;
 
     const { sendParapheurEmail } = require('../parapheur/parapheur.service');
@@ -52,7 +54,9 @@ async function runReminders({ dryRun = false } = {}) {
     const now = Date.now();
     const nameOf = (r) => svc.fullName(r.agent_prenom, r.agent_nom) || r.agent_email || 'Agent';
     const epBeta = require('../../shared/ep-beta-mail');
-    const send = async (to, tpl, label, row) => {
+    const optOuts = await reminderPrefs.optedOut();
+    const send = async (kind, to, tpl, label, row) => {
+        if (optOuts.has(`${kind}|${String(to).trim().toLowerCase()}`)) { result.refuses++; return false; }
         if (row && !(await epBeta.allowedForEntretien(row, to, 'relance'))) return false;
         result.details.push(`${label} → ${to}`);
         if (dryRun) return true;
@@ -69,7 +73,7 @@ async function runReminders({ dryRun = false } = {}) {
         if (!(await svc.selfAccessFor({ username: r.agent_username, email: r.agent_email }).catch(() => ({ allowed: false }))).allowed) continue;
         const ls = await lastSent(r.id, 'prep_agent');
         if (now - ls.last < 3 * DAY) continue;
-        if (await send(r.agent_email, email.relancePreparation({ agent: nameOf(r), annee: campaign.annee, quand: svc.formatDateTimeFr(r.date_entretien), link: linkAgent }), `Préparation ${nameOf(r)}`, r)) {
+        if (await send('prep_agent', r.agent_email, email.relancePreparation({ agent: nameOf(r), annee: campaign.annee, quand: svc.formatDateTimeFr(r.date_entretien), link: linkAgent }), `Préparation ${nameOf(r)}`, r)) {
             if (!dryRun) await log(r.id, 'prep_agent');
             result.agentPreparation++;
         }
@@ -81,7 +85,7 @@ async function runReminders({ dryRun = false } = {}) {
         if (now - new Date(r.crep_sent_at).getTime() < 3 * DAY) continue;
         const ls = await lastSent(r.id, 'valid_agent');
         if (ls.n >= 4 || now - ls.last < 3 * DAY) continue;
-        if (await send(r.agent_email, email.relanceValidation({ agent: nameOf(r), annee: campaign.annee, evaluateur: r.evaluator_nom, link: linkAgent }), `Validation ${nameOf(r)}`, r)) {
+        if (await send('valid_agent', r.agent_email, email.relanceValidation({ agent: nameOf(r), annee: campaign.annee, evaluateur: r.evaluator_nom, link: linkAgent }), `Validation ${nameOf(r)}`, r)) {
             if (!dryRun) await log(r.id, 'valid_agent');
             result.agentValidation++;
         }
@@ -128,7 +132,7 @@ async function runReminders({ dryRun = false } = {}) {
             evaluateur: g.name, annee: campaign.annee, link: linkEval,
             sections: [{ title: 'À planifier', items: g.plan }, { title: 'Date dépassée', items: g.late }, { title: 'Compte rendu à traiter', items: g.cr }],
         });
-        if (await send(g.to, tpl, `Synthèse évaluateur ${g.name}`)) {
+        if (await send('eval_digest', g.to, tpl, `Synthèse évaluateur ${g.name}`)) {
             if (!dryRun) for (const id of ids) await log(id, 'eval_digest');
             result.evaluateurs++;
         }

@@ -703,6 +703,7 @@ export default function AideEp({ onClose, isAdmin, features, onTuto, editing = f
               <div style={{ display: 'grid', gap: 4 }}>
                 <div><strong>À l’évaluateur·rice :</strong> « entretien à planifier » à sa désignation ; confirmation de rendez-vous ; récapitulatif de relance (EP à planifier, à finaliser, à envoyer).</div>
                 <div><strong>À l'agent·e (s'il a une adresse) :</strong> « Préparez votre entretien » avec le CREP vierge en pièce jointe ; relance de préparation ; « Votre compte rendu est disponible » ; relance de validation ; avis de rappel si l’évaluateur·rice reprend son compte rendu.</div>
+                <div><strong>Au choix de chacun·e :</strong> les relances (préparation, validation, récapitulatif) peuvent être coupées une par une avec la cloche « Mes rappels » en haut du module. Elles sont activées par défaut.</div>
                 <div><strong>Du parapheur</strong> (si la signature électronique est activée) : liens de signature à l'agent·e et à l’évaluateur·rice, puis résultat.</div>
                 <div><strong>À l'agent·e et à son évaluateur·rice :</strong> « CREP reçu et vérifié » (remerciements) quand le CREP signé est validé dans « Suivi » ; l'entretien est alors clôturé.</div>
               </div>

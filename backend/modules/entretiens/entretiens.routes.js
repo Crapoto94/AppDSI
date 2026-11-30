@@ -99,6 +99,10 @@ router.post('/simulation/reset', authenticateJWT, ctrl.resetSimulation);
 router.post('/formations/analyse', authenticateJWT, ctrl.formationsAnalyse);
 router.get('/export.xlsx', authenticateJWT, ctrl.exportXlsx);
 
+// Préférences « Me rappeler » de la personne connectée
+router.get('/my-reminders', authenticateJWT, ctrl.getMyReminders);
+router.put('/my-reminders', authenticateJWT, ctrl.setMyReminder);
+
 // Relances automatiques (déclenchement manuel, administrateurs)
 router.post('/relances/run', authenticateJWT, ctrl.runRelances);
 
