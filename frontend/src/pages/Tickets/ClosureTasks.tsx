@@ -1,0 +1,131 @@
+import { useRef, useState } from 'react';
+import axios from 'axios';
+
+/**
+ * Contrôle avant résolution / clôture d'un ticket :
+ *  - arbitrage sans décision → clôture refusée ;
+ *  - tâches encore ouvertes → pour chacune : valider, conserver ou « sans objet ».
+ *
+ * `await ensureClosable(ticketId)` renvoie false si la clôture doit être abandonnée.
+ * `closureModal` doit être rendu dans la page.
+ */
+interface ClosureTask {
+  id: number;
+  description: string;
+  statut: string;
+  echeance?: string | null;
+  team_group_name?: string | null;
+  assignees: string[];
+}
+
+type Choice = 'terminé' | 'conserver' | 'sans_objet';
+
+const CHOICES: { value: Choice; label: string; color: string }[] = [
+  { value: 'terminé', label: 'Valider', color: '#16a34a' },
+  { value: 'conserver', label: 'Conserver', color: '#2563eb' },
+  { value: 'sans_objet', label: 'Sans objet', color: '#64748b' },
+];
+
+export function useClosureCheck() {
+  const [tasks, setTasks] = useState<ClosureTask[] | null>(null);
+  const [choices, setChoices] = useState<Record<number, Choice>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const resolver = useRef<(ok: boolean) => void>(() => {});
+  const busy = useRef(false);
+
+  const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+
+  async function ensureClosable(ticketId: number | string): Promise<boolean> {
+    if (busy.current) return false;
+    let data: { pendingArbitrages: ClosureTask[]; openTasks: ClosureTask[] };
+    try {
+      data = (await axios.get(`/api/tickets/${ticketId}/closure-check`, { headers: headers() })).data;
+    } catch (e: any) {
+      alert(e.response?.data?.message || 'Impossible de vérifier les tâches du ticket');
+      return false;
+    }
+    if (data.pendingArbitrages.length) {
+      alert(`Impossible de clore le ticket : arbitrage en attente de décision (favorable ou défavorable).\n\n${data.pendingArbitrages.map(t => `• ${t.description}`).join('\n')}`);
+      return false;
+    }
+    if (!data.openTasks.length) return true;
+    busy.current = true;
+    setChoices(Object.fromEntries(data.openTasks.map(t => [t.id, 'conserver' as Choice])));
+    setError('');
+    setTasks(data.openTasks);
+    return new Promise<boolean>(resolve => { resolver.current = resolve; });
+  }
+
+  function finish(ok: boolean) {
+    busy.current = false;
+    setTasks(null);
+    setSaving(false);
+    resolver.current(ok);
+  }
+
+  async function confirm() {
+    if (!tasks) return;
+    setSaving(true);
+    setError('');
+    try {
+      for (const t of tasks) {
+        const choice = choices[t.id];
+        if (choice === 'conserver') continue;
+        await axios.patch(`/api/tasks/personal/${t.id}`, { statut: choice }, { headers: headers() });
+      }
+      finish(true);
+    } catch (e: any) {
+      setSaving(false);
+      setError(e.response?.data?.message || e.response?.data?.error || 'Erreur lors de la mise à jour des tâches');
+    }
+  }
+
+  const closureModal = tasks && (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20000, padding: 20 }}>
+      <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', textAlign: 'left' }}>
+        <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#18181b' }}>
+          {tasks.length > 1 ? `${tasks.length} tâches sont encore ouvertes` : 'Une tâche est encore ouverte'}
+        </h3>
+        <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>Que faire de chacune avant de clore le ticket ?</p>
+
+        {tasks.map(t => (
+          <div key={t.id} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: '#18181b', wordBreak: 'break-word' }}>{t.description}</div>
+            <div style={{ fontSize: 11, color: '#94a3b8', margin: '2px 0 8px' }}>
+              {t.team_group_name || t.assignees.join(', ')}
+              {t.statut === 'en_cours' ? ' · en cours' : ''}
+              {t.echeance ? ` · échéance ${new Date(t.echeance).toLocaleDateString('fr-FR')}` : ''}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {CHOICES.map(c => {
+                const active = choices[t.id] === c.value;
+                return (
+                  <button key={c.value} type="button" aria-pressed={active} onClick={() => setChoices(prev => ({ ...prev, [t.id]: c.value }))}
+                    style={{ padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1px solid ${active ? c.color : '#e2e8f0'}`, background: active ? c.color : '#fff', color: active ? '#fff' : '#475569' }}>
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
+        {error && <p style={{ fontSize: 13, color: '#dc2626' }}>{error}</p>}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+          <button type="button" onClick={() => finish(false)} disabled={saving}
+            style={{ padding: '8px 16px', borderRadius: 7, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+            Annuler
+          </button>
+          <button type="button" onClick={confirm} disabled={saving}
+            style={{ padding: '8px 18px', borderRadius: 7, border: 'none', background: '#4f46e5', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: 13, opacity: saving ? 0.6 : 1 }}>
+            {saving ? 'Enregistrement…' : 'Continuer la clôture'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return { ensureClosable, closureModal };
+}

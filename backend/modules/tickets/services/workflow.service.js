@@ -3,6 +3,7 @@ const ticketRepo = require('../repositories/ticket.repository');
 const historyRepo = require('../repositories/history.repository');
 const slaRepo = require('../repositories/sla.repository');
 const notificationService = require('./notification.service');
+const closureService = require('./closure.service');
 const { normalizeRole, resolveTicketRole } = require('../middleware/ticket-permissions');
 const { toParisSql } = require('../../../shared/utils');
 
@@ -31,6 +32,8 @@ module.exports = {
         if (!transition.roles.includes(role) && !transition.roles.includes('auto')) {
             throw new Error('Permission refusée pour cette transition');
         }
+
+        if (newStatus === 5 || newStatus === 6) await closureService.assertNoPendingArbitrage(ticketId);
 
         // Suivi du temps d'attente : si on sort du statut "En attente" (4), on ajoute le temps écoulé
         if (currentStatus === 4 && newStatus !== 4) {
@@ -162,6 +165,7 @@ module.exports = {
         for (const t of rows) {
             const isFresh = String(t.due_at).slice(0, 10) >= todayParis;
             try {
+                await closureService.assertNoPendingArbitrage(t.glpi_id);
                 await ticketRepo.update(t.glpi_id, { status: 6, date_closed: t.due_at });
                 await historyRepo.log(t.glpi_id, null, 'status_changed', 'status', '5', '6',
                     `Clôture automatique (résolu depuis plus de ${days} j)`, null, t.due_at_utc);

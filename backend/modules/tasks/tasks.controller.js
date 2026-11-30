@@ -81,7 +81,7 @@ async function fetchAllTodoTasks(axios, headers, email, listId) {
 
 /** Build a Microsoft Todo task payload */
 function buildTodoPayload(title, statut, echeance, bodyContent) {
-    const status = ['terminé', 'terminee', 'completed'].includes(statut)
+    const status = ['terminé', 'terminee', 'completed', 'sans_objet'].includes(statut)
         ? 'completed'
         : statut === 'en_cours' ? 'inProgress' : 'notStarted';
     const payload = { title, status };
@@ -531,7 +531,7 @@ module.exports = {
                            OR LOWER(item->>'responsable_username') = $1)
                 ) q
                 ORDER BY
-                    CASE WHEN statut IN ('terminé','refuse') THEN 1 ELSE 0 END,
+                    CASE WHEN statut IN ('terminé','refuse','sans_objet') THEN 1 ELSE 0 END,
                     -- Garde-fou défensif : echeance::date planterait toute la requête si une
                     -- branche remonte un jour une valeur non-date (cf. commentaire sur t.deadline
                     -- plus haut). On ignore silencieusement les valeurs non conformes.
@@ -578,7 +578,7 @@ module.exports = {
                     COUNT(*) FILTER (WHERE statut = 'a_faire' AND (echeance IS NULL OR echeance >= CURRENT_DATE)) AS a_faire
                 FROM (
                     SELECT statut, echeance FROM hub.user_tasks
-                    WHERE statut NOT IN ('terminé','terminee') AND LOWER(username) = $1
+                    WHERE statut NOT IN ('terminé','terminee','sans_objet') AND LOWER(username) = $1
 
                     UNION ALL
 
@@ -1026,11 +1026,16 @@ module.exports = {
             // updated in place rather than mis-routed to a synthetic-id branch.
             let taskContext = null;
             const { rows: utRows } = await pool.query(
-                'SELECT context_source, context_id, description, team_group_id, is_team_task, created_by, rh_studio_task_id FROM hub.user_tasks WHERE id = $1',
+                'SELECT context_source, context_id, description, team_group_id, is_team_task, created_by, rh_studio_task_id, is_arbitrage, arbitrage_decision FROM hub.user_tasks WHERE id = $1',
                 [id]
             );
             if (utRows.length > 0) taskContext = utRows[0];
             const isUserTask = utRows.length > 0;
+
+            // Un arbitrage ne se termine que par une décision favorable ou défavorable.
+            if (taskContext?.is_arbitrage && !taskContext.arbitrage_decision && ['terminé', 'terminee', 'sans_objet'].includes(statut)) {
+                return res.status(400).json({ error: 'Une tâche d’arbitrage se termine par une décision favorable ou défavorable', message: 'Une tâche d’arbitrage se termine par une décision favorable ou défavorable' });
+            }
 
             switch (source) {
                 case 'personal':
@@ -1216,7 +1221,7 @@ module.exports = {
 
             // If the task is linked to a ticket, log the status change in ticket history
             if (taskContext && taskContext.context_source === 'ticket' && taskContext.context_id) {
-                const statutLabels = { 'a_faire': 'À faire', 'en_cours': 'En cours', 'terminé': 'Terminé' };
+                const statutLabels = { 'a_faire': 'À faire', 'en_cours': 'En cours', 'terminé': 'Terminé', 'sans_objet': 'Sans objet' };
                 const newLabel = statutLabels[statut] || statut;
                 const description = taskContext.description || '';
                 try {
@@ -1938,7 +1943,7 @@ module.exports = {
 
             // ── 7. PUSH: hub tasks → Todo (including hub-terminated → Todo completed) ──
             for (const task of hubTasks) {
-                const isTerminated = task.statut === 'terminé' || task.statut === 'terminee';
+                const isTerminated = ['terminé', 'terminee', 'sans_objet'].includes(task.statut);
                 const externalId = `hub_${task.id}`;
                 const existing = task.todo_task_id ? byTodoId[task.todo_task_id] : byExternalId[externalId];
 
@@ -2059,7 +2064,7 @@ module.exports = {
                 const todoTask = byTodoId[task.todo_task_id];
                 if (!todoTask || todoTask.status !== 'completed') continue;
                 await pool.query(
-                    `UPDATE hub.user_tasks SET statut='terminé' WHERE id=$1 AND LOWER(username)=$2 AND statut NOT IN ('terminé','terminee')`,
+                    `UPDATE hub.user_tasks SET statut='terminé' WHERE id=$1 AND LOWER(username)=$2 AND statut NOT IN ('terminé','terminee','sans_objet')`,
                     [task.id, un]
                 );
             }
@@ -2222,6 +2227,7 @@ module.exports = {
                     ) ORDER BY COALESCE(u.displayName, ut.username)) AS assignees,
                     CASE
                         WHEN bool_or(ut.statut IN ('terminé','terminee')) THEN 'terminé'
+                        WHEN bool_or(ut.statut = 'sans_objet') THEN 'sans_objet'
                         WHEN bool_or(ut.statut = 'en_cours') THEN 'en_cours'
                         WHEN bool_or(ut.statut = 'refuse') THEN 'refuse'
                         ELSE 'a_faire'
@@ -2307,7 +2313,7 @@ module.exports = {
                 return {
                     id: r.id, source: r.source, class_id: r.class_id, software_name: r.software_name || null, priority: r.priority,
                     created_at: r.created_at, done_at: done && !doneByOther ? r.updated_at : null,
-                    done_by_other: !!doneByOther, refused: r.statut === 'refuse',
+                    done_by_other: !!doneByOther, refused: r.statut === 'refuse' || r.statut === 'sans_objet',
                     echeance: r.echeance ? r.echeance.slice(0, 10) : null,
                     assigned_by_other: !!r.created_by && r.created_by.toLowerCase() !== un, is_team: !!r.is_team_task,
                 };
@@ -2356,7 +2362,7 @@ async function buildTasksEmail(username, displayName) {
         SELECT source, description, statut, echeance AS echeance_brute,
                CASE WHEN echeance ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN echeance END AS echeance FROM (
             SELECT 'Personnel' AS source, description, echeance::text, statut FROM hub.user_tasks
-            WHERE statut != 'terminé' AND LOWER(username) = $1
+            WHERE statut NOT IN ('terminé','sans_objet') AND LOWER(username) = $1
             UNION ALL
             SELECT 'Transcript', t.description, t.deadline, CASE WHEN t.is_completed=1 THEN 'terminé' ELSE 'a_faire' END
             FROM transcript.tasks t

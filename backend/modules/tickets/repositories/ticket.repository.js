@@ -315,7 +315,7 @@ SELECT t.*,
             -- une tâche d'équipe), voir LITE_BASE_SELECT.
             (SELECT COUNT(*) FROM (
                  SELECT 1 FROM hub.user_tasks ut
-                 WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut != 'terminé'
+                 WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
                  GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
              ) utc) as tasks_count,
            tsla.sla_status
@@ -397,7 +397,7 @@ SELECT t.*,
            -- groupe, comme le fait l'UI (displayTasks / activityItems).
            (SELECT COUNT(*) FROM (
                 SELECT 1 FROM hub.user_tasks ut
-                WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut != 'terminé'
+                WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
                 GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
             ) utc) as tasks_count,
              (SELECT h2.comment FROM hub_tickets.ticket_history h2

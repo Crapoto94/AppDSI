@@ -2285,6 +2285,7 @@ const TachesTab: React.FC<{ projetId: number; projetTitre?: string; token: strin
       en_cours:  { bg: '#dbeafe', color: '#1d4ed8', label: 'En cours' },
       terminee:  { bg: '#dcfce7', color: '#16a34a', label: 'Terminée' },
       'terminé': { bg: '#dcfce7', color: '#16a34a', label: 'Terminée' },
+      sans_objet: { bg: '#f1f5f9', color: '#94a3b8', label: 'Sans objet' },
       refuse:    { bg: '#fee2e2', color: '#dc2626', label: 'Refusé' },
       en_erreur: { bg: '#fef3c7', color: '#92400e', label: 'En erreur' },
     };
@@ -2416,7 +2417,7 @@ const TachesTab: React.FC<{ projetId: number; projetTitre?: string; token: strin
                   {deduplicatedHubTasks.flatMap((t: any) => {
                     const rows: React.ReactNode[] = [];
                     const members: string[] = t._members || (t.username ? [t.username] : []);
-                    const isDone = ['terminé', 'terminee', 'terminée'].includes(t.statut);
+                    const isDone = ['terminé', 'terminee', 'terminée', 'sans_objet'].includes(t.statut);
                     const isExpanded = expandedHubNotesId === t.id;
                     const notes: any[] = t.notes || [];
                     const editable = canEditHub(t);

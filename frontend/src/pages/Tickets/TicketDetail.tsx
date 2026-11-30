@@ -21,6 +21,7 @@ import { formatDateTime, formatDate as formatDateParis } from '../../utils/datet
 import UserHoverCard from '../../components/tickets/UserHoverCard';
 import AgentPresenceBadge from '../../components/AgentPresenceBadge';
 import TicketOnboardingPanel from './TicketOnboardingPanel';
+import { useClosureCheck } from './ClosureTasks';
 import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
@@ -225,7 +226,8 @@ function PaneDivider({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => vo
 // (une par membre) : on affiche le statut le plus avancé du groupe. Le rang
 // rend le fusionnement indépendant de l'ordre des lignes (ordre DB aléatoire).
 function taskStatutRank(statut?: string) {
-  if (statut === 'terminé') return 2;
+  if (statut === 'terminé') return 3;
+  if (statut === 'sans_objet') return 2;
   if (statut === 'en_cours') return 1;
   return 0;
 }
@@ -452,6 +454,7 @@ export default function TicketDetail() {
   const [showWaitingModal, setShowWaitingModal] = useState(false);
   const [waitingComment, setWaitingComment] = useState('');
   const [showSolutionModal, setShowSolutionModal] = useState(false);
+  const { ensureClosable, closureModal } = useClosureCheck();
   const [solutionText, setSolutionText] = useState('');
   const [solutionSubmitting, setSolutionSubmitting] = useState(false);
   // Destinataires cochés depuis la modale de résolution (demandeur inclus par défaut).
@@ -1125,6 +1128,10 @@ export default function TicketDetail() {
       setShowSolutionModal(true);
       return;
     }
+    if (newStatus === 6 && !(await ensureClosable(id!))) {
+      loadTicket();
+      return;
+    }
     try {
       await doChangeStatus(newStatus);
       loadTicket();
@@ -1187,6 +1194,7 @@ export default function TicketDetail() {
 
   async function handleSolutionSubmit() {
     if (isCommentEmpty(solutionText) || solutionSubmitting) return;
+    if (!(await ensureClosable(id!))) return;
     setSolutionSubmitting(true);
     try {
       const content = await submitSolution(solutionText, [], {
@@ -1400,6 +1408,7 @@ export default function TicketDetail() {
   // (affichage distinct) et passe le statut à Résolu. Seul le mail de résolution est envoyé.
   async function handleSolutionner() {
     if (isCommentEmpty(newComment)) return;
+    if (!(await ensureClosable(id!))) return;
     setSolutionning(true);
     try {
       const attachment_ids = await buildAttachmentIds();
@@ -2128,7 +2137,8 @@ export default function TicketDetail() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {displayTasks.map((task: any) => {
                     const statut = task.statut || 'a_faire';
-                    const done = statut === 'terminé';
+                    const dismissed = statut === 'sans_objet';
+                    const done = statut === 'terminé' || dismissed;
                     const inprog = statut === 'en_cours';
                     const isExpanded = expandedTaskIds.has(task.id);
                     const notes = taskNotes[task.id] || [];
@@ -2152,12 +2162,12 @@ export default function TicketDetail() {
                           <button onClick={() => handleTaskStatusCycle(task.id, statut, task._isTeam ? task.team_group_id : undefined)}
                             style={{
                               flexShrink: 0, width: 18, height: 18, borderRadius: '50%',
-                              border: `2px solid ${done ? '#22c55e' : inprog ? '#3b82f6' : '#d4d4d8'}`,
-                              background: done ? '#22c55e' : inprog ? '#dbeafe' : 'transparent',
+                              border: `2px solid ${dismissed ? '#94a3b8' : done ? '#22c55e' : inprog ? '#3b82f6' : '#d4d4d8'}`,
+                              background: dismissed ? '#94a3b8' : done ? '#22c55e' : inprog ? '#dbeafe' : 'transparent',
                               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                               padding: 0, color: '#fff', fontSize: 9
                             }}>
-                            {done ? '✓' : inprog ? '⟳' : ''}
+                            {dismissed ? '–' : done ? '✓' : inprog ? '⟳' : ''}
                           </button>
                         )}
                         {editingTaskId === task.id ? (
@@ -2180,6 +2190,11 @@ export default function TicketDetail() {
                         ) : (
                           <span style={{ flex: 1, fontSize: 13, color: done ? '#94a3b8' : '#18181b', textDecoration: done ? 'line-through' : 'none', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
                             {task.description}
+                          </span>
+                        )}
+                        {dismissed && (
+                          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, flexShrink: 0, color: '#475569', background: '#f1f5f9' }}>
+                            SANS OBJET
                           </span>
                         )}
                         {arbitrated && (
@@ -2524,8 +2539,8 @@ export default function TicketDetail() {
                   }
                   if (item.kind === 'task') {
                     const task = item.t;
-                    const taskIcon = task.statut === 'terminé' ? '✅' : task.statut === 'en_cours' ? '🔄' : '📋';
-                    const taskDone = task.statut === 'terminé';
+                    const taskIcon = task.statut === 'sans_objet' ? '🚫' : task.statut === 'terminé' ? '✅' : task.statut === 'en_cours' ? '🔄' : '📋';
+                    const taskDone = task.statut === 'terminé' || task.statut === 'sans_objet';
                     const desc = (task.description || '').slice(0, 80);
                     const creatorLabel = task.creator_name || task.created_by || null;
                     const groupName = task._isTeam ? (task.team_group_name || null) : null;
@@ -3723,6 +3738,8 @@ export default function TicketDetail() {
           </div>
         </div>
       )}
+
+      {closureModal}
 
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (

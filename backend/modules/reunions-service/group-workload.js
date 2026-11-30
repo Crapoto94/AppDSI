@@ -186,7 +186,7 @@ async function openTasks(at, axis) {
                    AND t.status <> 8
                    AND (t.status NOT IN (5, 6) OR COALESCE(t.date_solved, t.date_closed) > $1))
             AND created_at <= $1
-            AND (COALESCE(statut, 'a_faire') NOT IN ('terminé', 'terminee', 'terminée', 'refuse')
+            AND (COALESCE(statut, 'a_faire') NOT IN ('terminé', 'terminee', 'terminée', 'refuse', 'sans_objet')
                  OR updated_at > $1)`, [at]);
     const tasks = new Map();
     for (const r of rows) {

@@ -1217,7 +1217,7 @@ function App() {
         isOpen: true,
         type: 'error',
         title: 'Erreur',
-        message: 'Impossible de clore le ticket.',
+        message: (error as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Impossible de clore le ticket.',
         onConfirm: () => setModalConfig(prev => ({ ...prev, isOpen: false }))
       });
       setIsClosingTicket(false);

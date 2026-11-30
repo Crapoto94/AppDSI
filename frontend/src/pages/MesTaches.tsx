@@ -105,7 +105,7 @@ const SOURCE_META: Record<Task['source'], {
 };
 
 const STATUT_CYCLE = ['a_faire', 'en_cours', 'terminé'] as const;
-const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse'];
+const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse', 'sans_objet'];
 
 function daysUntil(d: string | null): number | null {
   if (!d) return null;
@@ -152,6 +152,7 @@ function statusBadge(statut: string) {
     terminé:  { bg: '#dcfce7', color: '#16a34a', label: 'Terminé' },
     terminee: { bg: '#dcfce7', color: '#16a34a', label: 'Terminé' },
     refuse:   { bg: '#fee2e2', color: '#dc2626', label: 'Refusé' },
+    sans_objet: { bg: '#f1f5f9', color: '#94a3b8', label: 'Sans objet' },
   };
   const c = cfg[statut] || cfg.a_faire;
   return (
@@ -955,7 +956,7 @@ const MesTaches: React.FC = () => {
   // Texte indexé : tous les champs d'une tâche (bruts + libellés affichés).
   const haystack = useCallback((t: Task): string => {
     const cls = classById.get(classLinks[`${t.source}:${t.id}`]);
-    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', refuse: 'refuse' };
+    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', sans_objet: 'sans objet', refuse: 'refuse' };
     const fr = (d: string | null) => d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }) : '';
     return norm([
       t.description, t.source, SOURCE_META[t.source]?.label, t.source_title, t.responsable, t.created_by, t.taken_by,
