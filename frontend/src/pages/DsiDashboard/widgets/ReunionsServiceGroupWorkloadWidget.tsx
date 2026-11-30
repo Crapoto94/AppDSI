@@ -45,7 +45,7 @@ export default function ReunionsServiceGroupWorkloadWidget({ by = 'group' }: { b
                         <tr style={{ color: '#64748b', borderBottom: '1px solid #e2e8f0' }}>
                             <th style={{ ...td, textAlign: 'left' }}>{label}</th>
                             <th style={td}>Tickets ouverts</th>
-                            <th style={td}>Tâches à faire</th>
+                            <th style={td}>Tâches de tickets</th>
                         </tr>
                     </thead>
                     <tbody>

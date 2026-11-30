@@ -1092,7 +1092,7 @@ def('RH', 'rh.departs', 'Agents partis', {
   },
 });
 
-// — Charge restante par groupe (tickets ouverts, tâches à faire) —───────────
+// — Charge restante par groupe (tickets ouverts, tâches de tickets) —───────────
 // La période fixe la date de référence de l'évolution (par défaut : la réunion
 // précédente) ; l'état affiché est celui de la date de la réunion.
 const trend = (d) => (d > 0 ? `▲ +${d}` : d < 0 ? `▼ ${d}` : '=');
@@ -1102,18 +1102,15 @@ const workloadByGroup = (domain, by) => async (ctx) => {
   const group = ctx.filters?.ticket_group?.label;
   const rows = (block.groups || []).filter(g => !group || g.name === group);
   const sum = (key) => rows.reduce((s, g) => s + num(g[key]), 0);
-  const line = (label, current, previous, project) => ({
+  const line = (label, current, previous) => ({
     label,
     value: current,
     text: `${current}  ${trend(current - previous)}`,
-    sub: [
-      `${previous} le ${frDate(String(d?.ref || '').slice(0, 10))}`,
-      project ? `+ ${project} tâche(s) de projet` : '',
-    ].filter(Boolean).join(' · '),
+    sub: `${previous} le ${frDate(String(d?.ref || '').slice(0, 10))}`,
   });
-  const total = line('Total', sum('current'), sum('previous'), sum('project'));
-  const lines = rows.filter(g => g.current || g.previous || g.project)
-    .map(g => line(g.name, g.current, g.previous, g.project));
+  const total = line('Total', sum('current'), sum('previous'));
+  const lines = rows.filter(g => g.current || g.previous)
+    .map(g => line(g.name, g.current, g.previous));
   return { items: group ? lines : [total, ...lines] };
 };
 def('Tickets', 'tickets.ouverts_par_groupe', 'Tickets restant ouverts par groupe (évolution)', {
@@ -1121,9 +1118,9 @@ def('Tickets', 'tickets.ouverts_par_groupe', 'Tickets restant ouverts par groupe
   description: 'Tous les tickets non résolus à la date de la réunion, avec la variation (▲ montant / ▼ descendant) depuis la date de référence',
   run: workloadByGroup('tickets'),
 });
-def('Tâches', 'taches.a_faire_par_groupe', 'Tâches à faire par groupe (évolution)', {
+def('Tâches', 'taches.a_faire_par_groupe', 'Tâches de tickets à faire par groupe (évolution)', {
   kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
-  description: "Tâches à faire ou en cours, rattachées au groupe de l'équipe ou de l'agent, avec la variation depuis la date de référence",
+  description: "Tâches de tickets encore ouverts, à faire ou en cours, rattachées au groupe de l'équipe ou de l'agent, avec la variation depuis la date de référence",
   run: workloadByGroup('tasks'),
 });
 
@@ -1132,9 +1129,9 @@ def('Tickets', 'tickets.ouverts_par_service', 'Tickets restant ouverts par servi
   description: 'Tickets non résolus à la date de la réunion, par service de la DSI, avec la variation depuis la date de référence',
   run: workloadByGroup('tickets', 'service'),
 });
-def('Tâches', 'taches.a_faire_par_service', 'Tâches à faire par service (évolution)', {
+def('Tâches', 'taches.a_faire_par_service', 'Tâches de tickets à faire par service (évolution)', {
   kind: 'list', defaultPeriod: 'since_last_meeting', supportsCompare: false,
-  description: 'Tâches à faire ou en cours par service de la DSI, avec la variation depuis la date de référence',
+  description: 'Tâches de tickets encore ouverts, à faire ou en cours, par service de la DSI, avec la variation depuis la date de référence',
   run: workloadByGroup('tasks', 'service'),
 });
 

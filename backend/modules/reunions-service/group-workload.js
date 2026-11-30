@@ -1,5 +1,5 @@
 /**
- * Charge restante par groupe ou par service : tickets encore ouverts et tâches à faire, à une
+ * Charge restante par groupe ou par service : tickets encore ouverts et tâches de tickets à faire, à une
  * date donnée et à une date de référence (pour l'évolution).
  *
  * Rattachement à un groupe :
@@ -170,14 +170,22 @@ async function openTickets(at, axis) {
 }
 
 /**
- * Tâches du module Tâches restant à faire (à faire + en cours) à l'instant `at`.
+ * Tâches issues de tickets restant à faire (à faire + en cours) à l'instant `at`.
+ * Les autres tâches (réunions, projets, personnelles…) ne sont pas comptées, ni celles
+ * dont le ticket était déjà résolu, clos ou rejeté à cette date.
  * `updated_at` d'une tâche terminée ou refusée vaut date de fin.
  */
 async function openTasks(at, axis) {
     const { rows } = await pool.query(
         `SELECT LOWER(username) AS username, team_group_id::text AS team_id, team_group_name, id
            FROM hub.user_tasks
-          WHERE created_at <= $1
+          WHERE context_source = 'ticket'
+            AND EXISTS (
+                SELECT 1 FROM hub_tickets.tickets t
+                 WHERE t.glpi_id = context_id
+                   AND t.status <> 8
+                   AND (t.status NOT IN (5, 6) OR COALESCE(t.date_solved, t.date_closed) > $1))
+            AND created_at <= $1
             AND (COALESCE(statut, 'a_faire') NOT IN ('terminé', 'terminee', 'terminée', 'refuse')
                  OR updated_at > $1)`, [at]);
     const tasks = new Map();
@@ -201,44 +209,23 @@ async function openTasks(at, axis) {
     });
 }
 
-/** Tâches de projet (aucune date de fin enregistrée : état actuel uniquement). */
-async function openProjectTasks(axis) {
-    const { rows } = await pool.query(
-        `SELECT DISTINCT ON (projet_id, LOWER(TRIM(titre))) who FROM (
-            SELECT projet_id, titre, responsable_username AS who, 1 AS rank FROM projets.projet_taches
-             WHERE COALESCE(statut, 'a_faire') IN ('a_faire', 'en_cours')
-            UNION ALL
-            SELECT projet_id, titre, responsable, 2 FROM hub_rencontres.revue_taches
-             WHERE COALESCE(statut, 'a_faire') IN ('a_faire', 'en_cours')
-            UNION ALL
-            SELECT projet_id, tache, COALESCE(NULLIF(responsable_username, ''), responsable), 3
-              FROM projets.projet_taches_standalone
-             WHERE COALESCE(statut, 'a_faire') IN ('a_faire', 'en_cours')
-         ) x
-         ORDER BY projet_id, LOWER(TRIM(titre)), (COALESCE(who, '') = ''), rank`);
-    return rows.map(r => ({ group: axis.ofPerson(r.who) }));
-}
-
 const isRest = (n) => ([UNASSIGNED, OUTSIDE, OUTSIDE_DSI].includes(n) ? 1 : 0);
 
-function compare(current, previous, extra) {
+function compare(current, previous) {
     const count = (rows) => rows.reduce((m, r) => m.set(r.group, (m.get(r.group) || 0) + 1), new Map());
     const now = count(current);
     const before = count(previous);
-    const other = extra ? count(extra) : null;
-    const names = new Set([...now.keys(), ...before.keys(), ...(other ? other.keys() : [])]);
+    const names = new Set([...now.keys(), ...before.keys()]);
     const groups = [...names].map(name => ({
         name,
         current: now.get(name) || 0,
         previous: before.get(name) || 0,
         delta: (now.get(name) || 0) - (before.get(name) || 0),
-        ...(other ? { project: other.get(name) || 0 } : {}),
     })).sort((a, b) => isRest(a.name) - isRest(b.name) || b.current - a.current || a.name.localeCompare(b.name, 'fr'));
     return {
         total: current.length,
         previous: previous.length,
         delta: current.length - previous.length,
-        ...(extra ? { project_total: extra.length } : {}),
         groups,
     };
 }
@@ -252,18 +239,17 @@ async function groupWorkload({ from, to, by } = {}) {
     const at = isYmd(to) && endOfDay(to) < now ? endOfDay(to) : now;
     const ref = isYmd(from) ? endOfDay(from) : new Date(at.getTime() - 7 * 86400000);
     const axis = await buildAxis(by);
-    const [ticketsNow, ticketsRef, tasksNow, tasksRef, projectNow] = await Promise.all([
+    const [ticketsNow, ticketsRef, tasksNow, tasksRef] = await Promise.all([
         openTickets(at, axis),
         openTickets(ref, axis),
         openTasks(at, axis),
         openTasks(ref, axis),
-        openProjectTasks(axis),
     ]);
     return {
         at: at.toISOString(),
         ref: ref.toISOString(),
         tickets: compare(ticketsNow, ticketsRef),
-        tasks: compare(tasksNow, tasksRef, projectNow),
+        tasks: compare(tasksNow, tasksRef),
         agents: [...axis.agents.values()]
             .filter(a => a.groups.length > 1)
             .map(a => ({ name: a.name, group: a.group })),

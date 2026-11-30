@@ -384,7 +384,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   {
     key: 'reunions_service_group_workload',
     label: 'Charge restante par groupe',
-    description: 'Tickets ouverts et tâches à faire par groupe, avec évolution sur 7 jours',
+    description: 'Tickets ouverts et tâches de tickets à faire par groupe, avec évolution sur 7 jours',
     module: 'Réunions de service',
     defaultSize: { w: 6, h: 4 },
     minSize: { w: 4, h: 3 },
@@ -392,7 +392,7 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
   {
     key: 'reunions_service_service_workload',
     label: 'Charge restante par service',
-    description: 'Tickets ouverts et tâches à faire par service de la DSI, avec évolution sur 7 jours',
+    description: 'Tickets ouverts et tâches de tickets à faire par service de la DSI, avec évolution sur 7 jours',
     module: 'Réunions de service',
     defaultSize: { w: 6, h: 3 },
     minSize: { w: 4, h: 3 },
