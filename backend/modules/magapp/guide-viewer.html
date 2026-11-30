@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide de survie du numérique</title>
+<link rel="icon" href="/img/guide-survie-numerique.png">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, "Segoe UI", sans-serif; color: #0f172a; background: #e2e8f0; }
+  body { display: flex; overflow: hidden; }
+  aside { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #cbd5e1; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; }
+  header img { width: 40px; height: 40px; }
+  header h1 { margin: 0; font-size: .95rem; line-height: 1.25; color: #1f3c78; }
+  header a { font-size: .75rem; color: #0369a1; text-decoration: none; }
+  nav { flex: 1; overflow-y: auto; padding: 8px; }
+  nav button { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font: inherit; font-size: .84rem; color: #334155; cursor: pointer; }
+  nav button:hover { background: #f1f5f9; }
+  nav button.active { background: #dbeafe; color: #1d4ed8; font-weight: 700; }
+  nav button small { color: #94a3b8; font-weight: 400; }
+  .vote { border-top: 1px solid #e2e8f0; padding: 12px 16px 16px; text-align: center; background: #f8fafc; }
+  .vote p { margin: 0 0 4px; font-size: .85rem; font-weight: 700; }
+  .vote .stars button { border: 0; background: none; font-size: 2rem; line-height: 1; padding: 0 3px; color: #cbd5e1; cursor: pointer; }
+  .vote .stars button.on { color: #f59e0b; }
+  .vote .stars button:disabled { cursor: default; }
+  .vote span { display: block; min-height: 1.1em; font-size: .75rem; color: #64748b; }
+  main { flex: 1; overflow: auto; padding: 16px; }
+  .page { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: 0 2px 10px rgba(15, 23, 42, .18); }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .page a { position: absolute; display: block; }
+  .page a:hover { background: rgba(59, 130, 246, .12); }
+  .message { margin: 40px auto; max-width: 420px; text-align: center; color: #475569; }
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    aside { width: 100%; max-height: 42vh; border-right: 0; border-bottom: 1px solid #cbd5e1; }
+    header { padding: 8px 12px; }
+    .vote { padding: 6px 12px; }
+    main { padding: 8px; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <img src="/img/guide-survie-numerique.png" alt="">
+    <div>
+      <h1>Guide de survie du numérique</h1>
+      <a href="/api/magapp/guide/pdf" target="_blank" rel="noopener">Ouvrir le PDF</a>
+    </div>
+  </header>
+  <nav id="toc" aria-label="Sommaire"></nav>
+  <div class="vote">
+    <p>Qu’en pensez-vous ?</p>
+    <div class="stars" id="stars"></div>
+    <span id="vote-msg"></span>
+  </div>
+</aside>
+<main id="pages"><div class="message">Chargement du guide…</div></main>
+
+<script type="module">
+import * as pdfjs from '/api/magapp/guide/lib/legacy/build/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = '/api/magapp/guide/lib/legacy/build/pdf.worker.min.mjs';
+
+const main = document.getElementById('pages');
+const toc = document.getElementById('toc');
+
+// ── Avis de l'agent : 1 à 4 étoiles, modifiable ─────────────────────────
+const LABELS = ['', 'Pas utile', 'Peu utile', 'Utile', 'Très utile'];
+const stars = document.getElementById('stars');
+const voteMsg = document.getElementById('vote-msg');
+const token = localStorage.getItem('token');
+const auth = token ? { Authorization: `Bearer ${token}` } : {};
+let rating = 0;
+
+function paint(n) {
+  [...stars.children].forEach((b, i) => b.classList.toggle('on', i < n));
+}
+for (let n = 1; n <= 4; n++) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = '★';
+  b.title = LABELS[n];
+  b.setAttribute('aria-label', `${n} étoile(s) sur 4 : ${LABELS[n]}`);
+  b.disabled = !token;
+  b.onmouseenter = () => token && paint(n);
+  b.onmouseleave = () => paint(rating);
+  b.onclick = async () => {
+    const r = await fetch('/api/magapp/guide/rating', {
+      method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: n }),
+    }).catch(() => null);
+    if (!r?.ok) { voteMsg.textContent = 'Votre avis n’a pas pu être enregistré. Reconnectez-vous au magasin.'; return; }
+    rating = n;
+    paint(n);
+    voteMsg.textContent = `Merci ! ${LABELS[n]}`;
+  };
+  stars.appendChild(b);
+}
+if (!token) voteMsg.textContent = 'Connectez-vous au magasin d’applications pour donner votre avis.';
+else fetch('/api/magapp/guide/rating', { headers: auth })
+  .then(r => (r.ok ? r.json() : null))
+  .then(d => { if (d?.rating) { rating = d.rating; paint(rating); voteMsg.textContent = `Votre avis : ${LABELS[rating]}`; } })
+  .catch(() => {});
+
+// ── Document ────────────────────────────────────────────────────────────
+let pdf;
+let holders = [];
+let observer;
+let entries = [];
+
+async function resolveDest(dest) {
+  const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+  if (!explicit) return null;
+  const index = typeof explicit[0] === 'object' ? await pdf.getPageIndex(explicit[0]) : explicit[0];
+  return { index, top: explicit[1]?.name === 'XYZ' ? explicit[3] : null };
+}
+
+function goTo({ index, top }) {
+  const h = holders[index];
+  if (!h) return;
+  let offset = 0;
+  if (top != null) offset = Math.max(0, h.viewport.convertToViewportPoint(0, top)[1] - 12);
+  main.scrollTo({ top: h.el.offsetTop - main.offsetTop + offset - 8, behavior: 'smooth' });
+}
+
+async function renderPage(h) {
+  if (h.rendered) return;
+  h.rendered = true;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(h.viewport.width * ratio);
+  canvas.height = Math.floor(h.viewport.height * ratio);
+  h.el.appendChild(canvas);
+  await h.page.render({
+    canvasContext: canvas.getContext('2d'), viewport: h.viewport,
+    transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
+  }).promise;
+  // Liens du document (dont ceux de sa page de sommaire) rendus cliquables.
+  for (const a of await h.page.getAnnotations()) {
+    if (a.subtype !== 'Link' || (!a.url && !a.dest)) continue;
+    const [x1, y1, x2, y2] = h.viewport.convertToViewportRectangle(a.rect);
+    const link = document.createElement('a');
+    Object.assign(link.style, {
+      left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px`,
+      width: `${Math.abs(x2 - x1)}px`, height: `${Math.abs(y2 - y1)}px`,
+    });
+    if (a.url) { link.href = a.url; link.target = '_blank'; link.rel = 'noopener'; }
+    else { link.href = '#'; link.onclick = async (e) => { e.preventDefault(); const d = await resolveDest(a.dest); if (d) goTo(d); }; }
+    h.el.appendChild(link);
+  }
+}
+
+async function layout() {
+  const width = Math.min(900, main.clientWidth - 24);
+  observer?.disconnect();
+  main.textContent = '';
+  holders = [];
+  observer = new IntersectionObserver(
+    list => list.forEach(e => e.isIntersecting && renderPage(holders[e.target.dataset.index])),
+    { root: main, rootMargin: '800px 0px' },
+  );
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+    const el = document.createElement('div');
+    el.className = 'page';
+    el.dataset.index = n - 1;
+    el.style.width = `${viewport.width}px`;
+    el.style.height = `${viewport.height}px`;
+    main.appendChild(el);
+    holders.push({ el, page, viewport, rendered: false });
+    observer.observe(el);
+  }
+}
+
+function entryButton(title, level, target) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.style.paddingLeft = `${10 + level * 14}px`;
+  const label = document.createElement('span');
+  label.textContent = title;
+  const num = document.createElement('small');
+  num.textContent = target.index + 1;
+  b.append(label, num);
+  b.onclick = () => { goTo(target); setActive(b); };
+  toc.appendChild(b);
+  entries.push({ button: b, index: target.index });
+}
+
+function setActive(button) {
+  entries.forEach(e => e.button.classList.toggle('active', e.button === button));
+  button?.scrollIntoView({ block: 'nearest' });
+}
+
+// Le sommaire suit la lecture.
+let ticking = false;
+let lastPage = -1;
+main.addEventListener('scroll', () => {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(() => {
+    ticking = false;
+    const middle = main.scrollTop + main.clientHeight / 3;
+    let page = 0;
+    holders.forEach((h, i) => { if (h.el.offsetTop - main.offsetTop <= middle) page = i; });
+    if (page === lastPage) return;
+    lastPage = page;
+    const current = [...entries].reverse().find(e => e.index <= page);
+    // Plusieurs rubriques sur la même page : on garde celle déjà choisie.
+    const active = entries.find(e => e.button.classList.contains('active'));
+    if (!current || (active && active.index === current.index)) return;
+    setActive(current.button);
+  });
+});
+
+async function buildToc() {
+  const walk = async (items, level) => {
+    for (const item of items) {
+      const target = item.dest && await resolveDest(item.dest).catch(() => null);
+      if (target) entryButton(item.title, level, target);
+      if (item.items?.length) await walk(item.items, level + 1);
+    }
+  };
+  await walk((await pdf.getOutline()) || [], 0);
+  // PDF sans signets : à défaut de rubriques, la liste des pages.
+  if (!entries.length) for (let i = 0; i < pdf.numPages; i++) entryButton(`Page ${i + 1}`, 0, { index: i, top: null });
+}
+
+try {
+  pdf = await pdfjs.getDocument({
+    url: '/api/magapp/guide/pdf',
+    cMapUrl: '/api/magapp/guide/lib/cmaps/', cMapPacked: true,
+    standardFontDataUrl: '/api/magapp/guide/lib/standard_fonts/',
+  }).promise;
+  await layout();
+  await buildToc();
+  let width = main.clientWidth;
+  let timer;
+  window.addEventListener('resize', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (Math.abs(main.clientWidth - width) < 20) return;
+      width = main.clientWidth;
+      layout();
+    }, 250);
+  });
+} catch (e) {
+  console.error(e);
+  main.innerHTML = '<div class="message">Le guide n’est pas disponible pour le moment.</div>';
+}
+</script>
+</body>
+</html>

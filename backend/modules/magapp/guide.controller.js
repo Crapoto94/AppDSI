@@ -1,4 +1,5 @@
 const { pgDb } = require('../../shared/database');
+const path = require('path');
 const storage = require('../../shared/storage');
 
 /**
@@ -8,7 +9,9 @@ const storage = require('../../shared/storage');
 const MODULE = 'magapp_guide';
 const ENTITY_ID = 'survie';
 const APP_NAME = 'Guide de survie numérique';
-const APP_URL = '/api/magapp/guide/pdf';
+const APP_URL = '/api/magapp/guide/viewer';
+// pdf.js (déjà utilisé par le backend) sert aussi à afficher le guide dans le navigateur.
+const PDFJS_DIR = path.dirname(require.resolve('pdfjs-dist/package.json'));
 const APP_ICON = '/img/guide-survie-numerique.png';
 
 const current = () => pgDb.get('SELECT file_path, file_name, size, updated_at, updated_by FROM magapp.guide WHERE id = 1');
@@ -30,11 +33,46 @@ async function ensureApp() {
 
 module.exports = {
     APP_URL,
+    PDFJS_DIR,
+
+    viewer: (req, res) => {
+        res.set('Cache-Control', 'no-cache');
+        res.sendFile(path.join(__dirname, 'guide-viewer.html'));
+    },
+
+    myRating: async (req, res) => {
+        try {
+            const r = await pgDb.get('SELECT rating FROM magapp.guide_ratings WHERE username = ?', [String(req.user.username).toLowerCase()]);
+            res.json({ rating: r?.rating || 0 });
+        } catch (e) {
+            console.error('[MAGAPP] guide rating get:', e.message);
+            res.status(500).json({ message: 'Erreur lecture de votre avis' });
+        }
+    },
+
+    rate: async (req, res) => {
+        try {
+            const rating = Number(req.body?.rating);
+            if (!Number.isInteger(rating) || rating < 1 || rating > 4) return res.status(400).json({ message: 'La note va de 1 à 4' });
+            await pgDb.all(
+                `INSERT INTO magapp.guide_ratings (username, rating, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+                 ON CONFLICT (username) DO UPDATE SET rating = EXCLUDED.rating, updated_at = EXCLUDED.updated_at`,
+                [String(req.user.username).toLowerCase(), rating]
+            );
+            res.json({ rating });
+        } catch (e) {
+            console.error('[MAGAPP] guide rating save:', e.message);
+            res.status(500).json({ message: "Erreur lors de l'enregistrement de votre avis" });
+        }
+    },
 
     info: async (req, res) => {
         try {
             const g = await current();
-            res.json(g ? { available: true, file_name: g.file_name, size: g.size, updated_at: g.updated_at, updated_by: g.updated_by } : { available: false });
+            const votes = await pgDb.get('SELECT COUNT(*)::int AS count, ROUND(AVG(rating), 1)::float AS average FROM magapp.guide_ratings');
+            res.json(g
+                ? { available: true, file_name: g.file_name, size: g.size, updated_at: g.updated_at, updated_by: g.updated_by, votes: votes?.count || 0, average: votes?.average || null }
+                : { available: false });
         } catch (e) {
             console.error('[MAGAPP] guide info:', e.message);
             res.status(500).json({ message: 'Erreur lecture du guide' });

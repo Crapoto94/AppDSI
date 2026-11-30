@@ -7,6 +7,8 @@ interface GuideInfo {
   size?: number;
   updated_at?: string;
   updated_by?: string;
+  votes?: number;
+  average?: number | null;
 }
 
 /** /magapp/admin : dépôt et mise à jour du « Guide de survie du numérique » (PDF). */
@@ -55,13 +57,13 @@ const GuideSurvieAdmin: React.FC<{ token: string | null; onChanged?: () => void 
         <div style={{ fontWeight: 700, color: '#0f172a' }}>Guide de survie du numérique</div>
         <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
           {info?.available
-            ? `${info.file_name} · ${((info.size || 0) / 1024 / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo · mis à jour le ${new Date(info.updated_at!).toLocaleDateString('fr-FR')}${info.updated_by ? ` par ${info.updated_by}` : ''}`
+            ? `${info.file_name} · ${((info.size || 0) / 1024 / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo · mis à jour le ${new Date(info.updated_at!).toLocaleDateString('fr-FR')}${info.updated_by ? ` par ${info.updated_by}` : ''}${info.votes ? ` · avis : ${info.average?.toLocaleString('fr-FR')} / 4 (${info.votes})` : ''}`
             : "Aucun guide déposé. Le premier envoi crée l'application dans « Pour toutes et tous »."}
         </div>
         {msg && <div style={{ fontSize: '0.82rem', fontWeight: 600, color: msg.ok ? '#16a34a' : '#dc2626' }}>{msg.text}</div>}
       </div>
       {info?.available && (
-        <a href="/api/magapp/guide/pdf" target="_blank" rel="noreferrer"
+        <a href="/api/magapp/guide/viewer" target="_blank" rel="noreferrer"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#0369a1', textDecoration: 'none' }}>
           <ExternalLink size={14} /> Consulter
         </a>

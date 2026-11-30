@@ -1921,6 +1921,17 @@ async function setupPgDbFull() {
         )
       `);
     } catch (e) { console.error('[MAGAPP] guide schema:', e.message); }
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS magapp.guide_ratings (
+          username TEXT PRIMARY KEY,
+          rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 4),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      // L'application ouvre désormais la visionneuse (sommaire fixe) au lieu du PDF brut.
+      await client.query("UPDATE magapp.apps SET url = '/api/magapp/guide/viewer' WHERE url = '/api/magapp/guide/pdf'");
+    } catch (e) { console.error('[MAGAPP] guide ratings schema:', e.message); }
 
     // Bandeau d'actualité permanent du magasin (/admin/magapp > Paramètres)
     try {
