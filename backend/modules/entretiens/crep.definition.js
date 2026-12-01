@@ -57,7 +57,12 @@ const NB_OBJECTIFS = 4;
 // ─── Modèles (un par onglet « Template_* » du classeur déposé par l'administrateur) ───
 // Sans modèle connu pour l'entretien : grille historique (catégories A et B) ci-dessus.
 let TEMPLATE_DEFS = {};
-const setTemplateDefs = (map) => { TEMPLATE_DEFS = map && typeof map === 'object' ? map : {}; };
+// Le cadre « Rappel des objectifs du service / de la direction » figure sur tous les modèles, même quand l'onglet du classeur
+// l'a oublié (cas de « Template_cat C ») : les modèles déjà enregistrés sont corrigés au chargement, sans réimport.
+const setTemplateDefs = (map) => {
+    TEMPLATE_DEFS = Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {})
+        .map(([name, d]) => [name, { ...d, flags: { ...d.flags, objectifs_service: true } }]));
+};
 /** Définition du formulaire d'un modèle (nom d'onglet) ; la grille par défaut si le modèle est inconnu. */
 const definitionFor = (modele) => TEMPLATE_DEFS[modele]
     || { name: modele || '', categorie: 'A&B', criteria_groups: CRITERIA_GROUPS, levels: LEVELS, flags: { objectifs_service: true } };

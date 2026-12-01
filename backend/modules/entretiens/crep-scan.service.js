@@ -340,7 +340,7 @@ async function coherencePass(apm, crep, contexte, log) {
     const model = await require('./ai.service').pickApmModel(apm);
     const champs = {
         missions: crep.missions, observations_complementaires: crep.observations_complementaires, appreciation_generale: crep.appreciation_generale,
-        objectifs_ecoules: (crep.objectifs_ecoules || []).map(o => ({ objectif: o.objectif, observations: o.observations })),
+        objectifs_service: crep.objectifs_service, objectifs_ecoules: (crep.objectifs_ecoules || []).map(o => ({ objectif: o.objectif, observations: o.observations })),
         objectifs_futurs: crep.objectifs_futurs, formations: crep.formations, evolution: crep.evolution, mobilite: crep.mobilite,
         obs_agent_conditions: crep.obs_agent_conditions, obs_agent_entretien: crep.obs_agent_entretien,
     };
@@ -353,7 +353,7 @@ async function coherencePass(apm, crep, contexte, log) {
     for (const c of list) {
         let done = false;
         const touch = (obj, key) => { const n = replaceIn(obj[key], c); if (n !== obj[key]) { obj[key] = n; done = true; } };
-        for (const k of ['missions', 'observations_complementaires', 'appreciation_generale', 'evolution', 'mobilite', 'obs_agent_conditions', 'obs_agent_entretien']) touch(crep, k);
+        for (const k of ['missions', 'observations_complementaires', 'appreciation_generale', 'objectifs_service', 'evolution', 'mobilite', 'obs_agent_conditions', 'obs_agent_entretien']) touch(crep, k);
         for (const o of crep.objectifs_ecoules || []) { touch(o, 'objectif'); touch(o, 'observations'); }
         for (const o of crep.objectifs_futurs || []) { touch(o, 'descriptif'); touch(o, 'moyens'); }
         for (const k of Object.keys(crep.formations || {})) touch(crep.formations, k);
