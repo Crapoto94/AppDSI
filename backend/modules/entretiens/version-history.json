@@ -1,8 +1,20 @@
 {
   "module": "entretiens",
-  "version": "1.2.2",
-  "date": "2026-11-30",
+  "version": "1.2.3",
+  "date": "2026-12-01",
   "releases": [
+    {
+      "version": "1.2.3",
+      "date": "2026-12-01",
+      "commit": "d12211f9",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Le cadre « Rappel des objectifs du service » figure aussi sur le CREP catégorie C Ville, et la lecture des scans le reprend même lorsqu'il est tapé"
+        ]
+      }
+    },
     {
       "version": "1.2.2",
       "date": "2026-11-30",
