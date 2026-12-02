@@ -203,6 +203,8 @@ export interface MeData {
   role: 'admin' | 'evaluator' | 'agent';
   isAdmin: boolean;
   isEvaluator: boolean;
+  /** Évaluateur·rice en titre (et pas seulement délégataire). */
+  isOwnEvaluator?: boolean;
   isDelegated?: boolean;
   actor: { username: string; email: string; displayName: string };
   campaign: Campaign | null;

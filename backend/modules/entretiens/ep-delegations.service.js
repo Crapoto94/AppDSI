@@ -17,6 +17,7 @@ const DROITS_LABELS = {
 
 const text = (v) => (v === null || v === undefined ? '' : String(v)).trim();
 const lower = (v) => text(v).toLowerCase();
+const NONE = '#aucun#';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 let ready = null;
@@ -70,9 +71,9 @@ function matchesEntretien(row, entretien) {
 /** Délégations actives dont l'utilisateur est le délégataire. */
 async function activeForDelegate(actor) {
     await ensureSchema();
-    const user = lower(actor?.username);
-    const mail = lower(actor?.email);
-    if (!user && !mail) return [];
+    // Une identité vide ne doit correspondre à aucune ligne (les colonnes vides existent en base).
+    const user = lower(actor?.username) || NONE;
+    const mail = lower(actor?.email) || NONE;
     const rows = await pgDb.all(
         `SELECT * FROM hub_entretiens.ep_delegations
           WHERE revoked_at IS NULL AND (LOWER(delegataire_username) = ? OR LOWER(delegataire_email) = ?)
@@ -124,9 +125,8 @@ async function resolvePerson(login) {
 /** Délégations que j'ai consenties (y compris révoquées, pour la traçabilité). */
 async function myDelegations(actor) {
     await ensureSchema();
-    const user = lower(actor?.username);
-    const mail = lower(actor?.email);
-    if (!user && !mail) return [];
+    const user = lower(actor?.username) || NONE;
+    const mail = lower(actor?.email) || NONE;
     const rows = await pgDb.all(
         `SELECT * FROM hub_entretiens.ep_delegations
           WHERE LOWER(delegant_username) = ? OR LOWER(delegant_email) = ?
@@ -154,7 +154,7 @@ async function create(actor, { login, droits }) {
             AND ((LOWER(delegataire_username) <> '' AND LOWER(delegataire_username) = ?)
               OR (LOWER(delegataire_email) <> '' AND LOWER(delegataire_email) = ?))
             AND (LOWER(delegant_username) = ? OR LOWER(delegant_email) = ?)`,
-        [lower(person.username), lower(person.email), lower(actor.username), lower(actor.email)]
+        [lower(person.username) || NONE, lower(person.email) || NONE, lower(actor.username) || NONE, lower(actor.email) || NONE]
     );
     let id;
     if (existing) {
@@ -177,7 +177,7 @@ async function create(actor, { login, droits }) {
               WHERE (LOWER(delegataire_username) = ? OR LOWER(delegataire_email) = ?)
                 AND (LOWER(delegant_username) = ? OR LOWER(delegant_email) = ?)
               ORDER BY id DESC LIMIT 1`,
-            [lower(person.username), lower(person.email), lower(actor.username), lower(actor.email)]
+            [lower(person.username) || NONE, lower(person.email) || NONE, lower(actor.username) || NONE, lower(actor.email) || NONE]
         );
         id = row?.id;
     }
@@ -189,7 +189,8 @@ async function revoke(actor, id) {
     await ensureSchema();
     const row = await pgDb.get('SELECT * FROM hub_entretiens.ep_delegations WHERE id = ?', [Number(id)]);
     if (!row) throw fail(404, 'Délégation introuvable.');
-    const mine = (lower(row.delegant_username) === lower(actor.username)) || (lower(row.delegant_email) === lower(actor.email));
+    const mine = (!!lower(actor.username) && lower(row.delegant_username) === lower(actor.username))
+        || (!!lower(actor.email) && lower(row.delegant_email) === lower(actor.email));
     if (!mine && !(await require('./entretiens.service').isEpAdmin(actor))) throw fail(403, 'Seul le délégant peut retirer cette délégation.');
     await pgDb.run('UPDATE hub_entretiens.ep_delegations SET revoked_at = NOW(), revoked_by = ? WHERE id = ? AND revoked_at IS NULL', [actor.username || actor.email || '', Number(id)]);
     await require('./entretiens.service').logAudit({ actor, action: 'delegation_retiree', details: { delegataire: row.delegataire_nom } });
@@ -234,6 +235,14 @@ const ACTION_LABELS = {
     crep_valide: (n) => `a validé le compte rendu de ${n}`,
     crep_envoye_agent: (n) => `a transmis le compte rendu de ${n} à l’agent`,
     crep_cloture: (n) => `a clôturé l’entretien de ${n}`,
+    impression_crep: (n) => `a imprimé le compte rendu de ${n}`,
+    impression_crep_vierge: (n) => `a imprimé le compte rendu vierge de ${n}`,
+    crep_formulaire_importe: (n) => `a importé le formulaire de compte rendu de ${n}`,
+    crep_analyse_lancee: (n) => `a téléversé le compte rendu numérisé de ${n}`,
+    crep_manuscrit: (n) => `a téléversé le compte rendu manuscrit de ${n}`,
+    crep_mode: (n) => `a choisi le mode de saisie du compte rendu de ${n}`,
+    crep_transmis_drh: (n) => `a signalé l’envoi à la DRH du compte rendu de ${n}`,
+    crep_transmis_drh_annule: (n) => `a annulé le signalement d’envoi à la DRH pour ${n}`,
 };
 
 /**
@@ -242,8 +251,8 @@ const ACTION_LABELS = {
  */
 async function activity(actor, { limit = 60 } = {}) {
     await ensureSchema();
-    const user = lower(actor?.username);
-    const mail = lower(actor?.email);
+    const user = lower(actor?.username) || NONE;
+    const mail = lower(actor?.email) || NONE;
     const delegs = await pgDb.all(
         `SELECT id, delegataire_nom FROM hub_entretiens.ep_delegations WHERE LOWER(delegant_username) = ? OR LOWER(delegant_email) = ?`,
         [user, mail]

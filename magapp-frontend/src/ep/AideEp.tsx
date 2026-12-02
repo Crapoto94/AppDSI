@@ -626,6 +626,20 @@ export default function AideEp({ onClose, isAdmin, features, onTuto, editing = f
                 ]} />
             </Rubrique>
 
+            <Rubrique key="eval:delegation" id="eval:delegation" icon={<UserCheck size={15} color={COLORS.primary} />} title="Déléguer une partie de mes entretiens à un·e collègue">
+              <Gestes items={[
+                <>Dans « EP que je réalise », cliquer sur <strong>« Déléguer »</strong>.</>,
+                <>Chercher la personne (au moins 2 caractères) et la choisir.</>,
+                <>Cocher les droits : <strong>prendre / modifier le RDV</strong>, <strong>saisir le compte rendu</strong>, <strong>imprimer le compte rendu rempli</strong>, <strong>valider le compte rendu</strong>, puis enregistrer.</>,
+              ]} />
+              <div style={{ display: 'grid', gap: 4 }}>
+                <div>Votre délégataire voit vos entretiens avec la mention <strong>« délégué par … »</strong>. Avec le seul droit de rendez-vous, le contenu du compte rendu lui reste fermé.</div>
+                <div>Pour <strong>valider la partie évaluateur</strong> depuis le formulaire, il faut aussi le droit de saisie.</div>
+                <div>Un·e délégataire n'a <strong>jamais</strong> de droit délégué sur son propre entretien.</div>
+                <div>Les actions sont journalisées « <em>délégataire</em> pour <em>vous</em> » et résumées dans <strong>« Ce que mes délégataires ont fait »</strong>. Vous pouvez retirer une délégation à tout moment.</div>
+              </div>
+            </Rubrique>
+
             <Rubrique key="eval:ampoule" id="eval:ampoule" icon={<Lightbulb size={15} color="#d97706" />} title="L'ampoule : une question, une idée, un bug">
               <div style={{ display: 'grid', gap: 4 }}>
                 <div>Le bouton <strong>ampoule</strong> (en haut à droite, à côté de « Aide ») permet de déposer une demande en quelques lignes : <strong>« J'ai une question »</strong>, <strong>« Je propose une amélioration »</strong> ou <strong>« Il y a un bug »</strong>. Donnez un titre, décrivez la situation (pour un bug : l'agent·e concerné·e et ce que vous avez fait) et, si besoin, <strong>joignez un fichier</strong> (capture d'écran, PDF, Word, Excel… : 5 fichiers au plus, 10 Mo chacun).</div>
