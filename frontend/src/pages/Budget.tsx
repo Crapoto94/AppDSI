@@ -671,10 +671,12 @@ const Budget: React.FC = () => {
     const now = new Date();
     const stats = {
       totalTtc: 0,
+      aTraiter: 0,
       suspended: 0,
       saisie10: 0,
       saisie20: 0,
       saisie30: 0,
+      recentes: 0,
       list10: [] as any[],
       list20: [] as any[],
       list30: [] as any[]
@@ -685,27 +687,32 @@ const Budget: React.FC = () => {
       stats.totalTtc += amt;
 
       const etat = (inv['Etat'] || '').toUpperCase();
-      // Factures à traiter : tout ce qui n'est pas "MANDATEE" et qui est dans un état de saisie/attente
-      // On considère que par défaut si ce n'est pas mandaté, c'est à traiter
-      if (etat.includes('SUSPENDUE')) {
+      if (inv.SUSPENDUE === true || etat.includes('SUSPENDUE')) {
         stats.suspended++;
-      } else if (!etat.includes('MANDATEE') && !etat.includes('REFUS') && etat !== '') {
-        const arrivalDate = parseExcelDate(inv['Arrivée']);
-        if (arrivalDate) {
-          const diffDays = Math.floor((now.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24));
-          const invInfo = `${inv['Fournisseur'] || 'Inconnu'} (${amt.toLocaleString()}€) - ${inv['Libellé'] || ''}`;
-          
-          if (diffDays > 30) {
-            stats.saisie30++;
-            stats.list30.push(invInfo);
-          } else if (diffDays > 20) {
-            stats.saisie20++;
-            stats.list20.push(invInfo);
-          } else if (diffDays > 10) {
-            stats.saisie10++;
-            stats.list10.push(invInfo);
-          }
-        }
+        return;
+      }
+      // « À traiter » : service fait non encore validé (calculé par l'API ; repli sur l'état affiché)
+      const aTraiter = typeof inv.A_TRAITER === 'boolean'
+        ? inv.A_TRAITER
+        : etat !== '' && !/MANDAT|REFUS|SERVICE FAIT/.test(etat);
+      if (!aTraiter) return;
+      stats.aTraiter++;
+      const arrivalDate = parseExcelDate(inv['Arrivée']);
+      if (!arrivalDate) return;
+      const diffDays = Math.floor((now.getTime() - arrivalDate.getTime()) / (1000 * 60 * 60 * 24));
+      const invInfo = `${inv['Fournisseur'] || 'Inconnu'} (${amt.toLocaleString()}€) - ${inv['Libellé'] || ''}`;
+
+      if (diffDays > 30) {
+        stats.saisie30++;
+        stats.list30.push(invInfo);
+      } else if (diffDays > 20) {
+        stats.saisie20++;
+        stats.list20.push(invInfo);
+      } else if (diffDays > 10) {
+        stats.saisie10++;
+        stats.list10.push(invInfo);
+      } else {
+        stats.recentes++;
       }
     });
 
@@ -1499,7 +1506,7 @@ const Budget: React.FC = () => {
                       </div>
                     </div>
                     <div style={{ width: '100%', fontSize: '0.85rem', color: '#64748b', display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.5rem' }}>
-                      <span>En attente : {invoiceStats.saisie10 + invoiceStats.saisie20 + invoiceStats.saisie30} dossiers</span>
+                      <span>En attente : {invoiceStats.aTraiter} dossier{invoiceStats.aTraiter > 1 ? 's' : ''}</span>
                       <span>Suspendues : {invoiceStats.suspended}</span>
                     </div>
                   </div>
@@ -1508,19 +1515,16 @@ const Budget: React.FC = () => {
                       <div className="card-icon"><AlertCircle size={24} /></div>
                       <div>
                         <h3 className="card-title">Factures à traiter</h3>
-                        <p className="card-value" style={{ fontSize: '1.2rem' }}>
-                          <span 
-                            style={{ color: invoiceStats.saisie30 > 0 ? '#ef4444' : 'inherit', cursor: invoiceStats.saisie30 > 0 ? 'help' : 'default' }}
-                            title={invoiceStats.list30.join('\n')}
-                          >
-                            {invoiceStats.saisie30} (+30j)
-                          </span>
+                        <p className="card-value" style={{ fontSize: '1.6rem', color: invoiceStats.saisie30 > 0 ? '#ef4444' : 'inherit' }}>
+                          {invoiceStats.aTraiter}
                         </p>
                       </div>
                     </div>
-                    <div style={{ width: '100%', fontSize: '0.8rem', color: '#64748b', display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.5rem' }}>
-                      <span title={invoiceStats.list20.join('\n')} style={{ cursor: invoiceStats.saisie20 > 0 ? 'help' : 'default' }}>+20j : {invoiceStats.saisie20}</span>
-                      <span title={invoiceStats.list10.join('\n')} style={{ cursor: invoiceStats.saisie10 > 0 ? 'help' : 'default' }}>+10j : {invoiceStats.saisie10}</span>
+                    <div style={{ width: '100%', fontSize: '0.78rem', color: '#64748b', display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between', marginTop: '0.5rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.5rem' }}>
+                      <span title={invoiceStats.list30.join('\n')} style={{ cursor: invoiceStats.saisie30 > 0 ? 'help' : 'default', color: invoiceStats.saisie30 > 0 ? '#ef4444' : undefined, fontWeight: invoiceStats.saisie30 > 0 ? 700 : undefined }}>+30 j : {invoiceStats.saisie30}</span>
+                      <span title={invoiceStats.list20.join('\n')} style={{ cursor: invoiceStats.saisie20 > 0 ? 'help' : 'default' }}>+20 j : {invoiceStats.saisie20}</span>
+                      <span title={invoiceStats.list10.join('\n')} style={{ cursor: invoiceStats.saisie10 > 0 ? 'help' : 'default' }}>+10 j : {invoiceStats.saisie10}</span>
+                      <span>≤ 10 j : {invoiceStats.recentes}</span>
                     </div>
                   </div>
                 </div>
