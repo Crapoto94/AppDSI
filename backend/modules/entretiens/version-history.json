@@ -1,8 +1,44 @@
 {
   "module": "entretiens",
-  "version": "1.2.3",
-  "date": "2026-12-01",
+  "version": "1.3.1",
+  "date": "2026-12-02",
   "releases": [
+    {
+      "version": "1.3.1",
+      "date": "2026-12-02",
+      "commit": "4761bfb2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Délégation des entretiens - aucun droit délégué sur son propre EP, compte rendu fermé au seul droit RDV, impression autorisée au délégataire, libellés du journal et aide"
+        ]
+      }
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-12-02",
+      "commit": "30af4eb4",
+      "groups": {
+        "nouveautes": [
+          "Delegation d'actions entre pairs (RDV, saisie, impression, validation) avec journal « X pour Y »"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "1.2.4",
+      "date": "2026-12-02",
+      "commit": "2082ea3d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Le calendrier des EP ne se décale plus d'un siècle quand une date a une année aberrante (0026)"
+        ]
+      }
+    },
     {
       "version": "1.2.3",
       "date": "2026-12-01",
