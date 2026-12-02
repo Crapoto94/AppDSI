@@ -18,8 +18,25 @@ export interface Access {
   isEvaluator: boolean;
   canEditPreparation: boolean;
   canEditEvaluation: boolean;
+  /** Droits accordés par le périmètre de la délégation. */
+  canPlan?: boolean;
+  canPrintCrep?: boolean;
+  canValidateCrep?: boolean;
+  canHandleCrep?: boolean;
+  isEpDelegate?: boolean;
+  delegant?: { id: number; nom: string; droits: DelegationDroits } | null;
   /** Valideur situé au-dessus de l'évaluateur (ou directeur de la direction) : lecture seule. */
   isSuperieur?: boolean;
+}
+
+export type DelegationDroits = { rdv: boolean; cr_saisie: boolean; cr_impression: boolean; cr_validation: boolean };
+
+export interface Delegation {
+  id: number;
+  delegataire: { username?: string; email?: string; nom: string };
+  droits: DelegationDroits;
+  created_at?: string;
+  revoked_at?: string | null;
 }
 
 export interface AiAccess {
@@ -178,12 +195,15 @@ export interface Entretien {
   access?: Access;
   ai_access?: AiAccessMap;
   esign_access?: EsignAccess;
+  /** EP confié par un·e évaluateur·rice (délégation) : périmètre de droits accordé. */
+  delegue?: { id: number; nom: string; droits: DelegationDroits } | null;
 }
 
 export interface MeData {
   role: 'admin' | 'evaluator' | 'agent';
   isAdmin: boolean;
   isEvaluator: boolean;
+  isDelegated?: boolean;
   actor: { username: string; email: string; displayName: string };
   campaign: Campaign | null;
   entretien: Entretien | null;

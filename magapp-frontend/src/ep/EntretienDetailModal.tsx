@@ -42,6 +42,9 @@ export default function EntretienDetailModal({ entretienId, onClose, onSaved }: 
   const prep = entretien ? (PREP_STATUTS[entretien.preparation_statut] || PREP_STATUTS.non_commencee) : null;
   const evaluation = entretien ? (EVAL_STATUTS[entretien.evaluation_statut] || EVAL_STATUTS.non_commencee) : null;
   const canEdit = entretien?.access?.canEditEvaluation ?? false;
+  const canValidate = entretien?.access?.canValidateCrep ?? canEdit;
+  const canPrint = entretien?.access?.canPrintCrep ?? true;
+  const canHandle = entretien?.access?.canHandleCrep ?? canEdit;
 
   return (
     <div style={{
@@ -121,6 +124,7 @@ export default function EntretienDetailModal({ entretienId, onClose, onSaved }: 
                 <PreparationView entretien={entretien} />
               ) : (
                 <CrepForm entretien={entretien} canEdit={canEdit} prepEnabled={prepEnabled} isAdminUser={isAdminUser}
+                  canValidate={canValidate} canPrint={canPrint} canHandle={canHandle}
                   aiEnabled={!!entretien.ai_access?.draft?.allowed}
                   aiReviewEnabled={!!entretien.ai_access?.review?.allowed}
                   eSignEnabled={!!entretien.esign_access?.allowed}

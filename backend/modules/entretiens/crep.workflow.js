@@ -24,7 +24,7 @@ const epBeta = require('../../shared/ep-beta-mail');
 const err = (status, message) => ({ status, message });
 
 async function sendToAgent({ row, access }) {
-    if (!(access.isEvaluator || access.isAdmin)) throw err(403, 'Seul l’évaluateur peut envoyer le compte rendu à l’agent.');
+    if (!(access.canValidateCrep)) throw err(403, 'Seul l’évaluateur peut envoyer le compte rendu à l’agent.');
     if (row.crep_statut && row.crep_statut !== 'non_envoye') throw err(409, 'Le compte rendu a déjà été envoyé à l’agent.');
     if (row.statut !== 'realise' || row.evaluation_statut !== 'soumis') throw err(400, 'Validez d’abord le compte rendu : l’entretien doit être marqué « réalisé ».');
     if (!(await svc.esignAllowedFor({ username: row.agent_username, email: row.agent_email })).allowed) {
@@ -135,7 +135,7 @@ async function agentSaveDraft({ row, access, body }) {
 
 /** L'évaluateur rappelle un compte rendu envoyé par erreur, tant que l'agent ne l'a pas validé. */
 async function recall({ row, access }) {
-    if (!(access.isEvaluator || access.isAdmin)) throw err(403, 'Seul l’évaluateur peut rappeler le compte rendu.');
+    if (!(access.canValidateCrep)) throw err(403, 'Seul l’évaluateur peut rappeler le compte rendu.');
     if (row.crep_statut === 'en_signature') throw err(409, 'L’agent a déjà validé ce compte rendu : il est en cours de signature et ne peut plus être rappelé.');
     if (row.crep_statut !== 'envoye_agent') throw err(409, 'Ce compte rendu n’a pas été envoyé à l’agent.');
     await pgDb.run(`UPDATE hub_entretiens.entretiens SET crep_statut = 'non_envoye', crep_sent_at = NULL, updated_at = NOW() WHERE id = ?`, [row.id]);

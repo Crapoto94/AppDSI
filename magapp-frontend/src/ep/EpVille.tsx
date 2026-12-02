@@ -1039,7 +1039,7 @@ export default function EpVille({ onClose, initialTab, dedicated = false }: { on
                 </div>
               )}
               {tab === 'moi' && dsi && <MonEntretien data={dsi} onChanged={loadDsi} />}
-              {tab === 'evaluations' && (dsi?.isEvaluator || me.isValideur || base?.isValideur) && <Evaluations onChanged={loadDsi} canReset={!!me.isAdmin} />}
+              {tab === 'evaluations' && (dsi?.isEvaluator || me.isValideur || base?.isValideur) && <Evaluations onChanged={loadDsi} canReset={!!me.isAdmin} canDelegate={!!dsi?.isEvaluator} />}
               {tab === 'equipe' && base?.isValideur && <Evaluations endpoint="/api/ep-base/equipe" readOnly />}
               {tab === 'pilotage' && (me.isAdmin || me.isPilotage) && <Evaluations endpoint="/api/ep-base/pilotage" readOnly pilotage canReset={!!me.isAdmin} noActions={!me.isAdmin} />}
               {tab === 'retours' && me.isAdmin && <Retours onPending={setRetoursPending} />}

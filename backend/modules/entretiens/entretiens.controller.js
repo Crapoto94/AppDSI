@@ -270,20 +270,28 @@ const entretiensController = {
 
             // « Mes EP » : entretiens que je dois conduire en tant qu'évaluateur, et qu'il reste à faire.
             let evaluatorCount = 0;
-            const evClause = svc.evaluatorClause(await svc.evaluatorIdentity(actor));
-            if (evClause) {
+            const ident = await svc.evaluatorIdentity(actor);
+            const identSets = [ident];
+            try { identSets.push(...(await require('./ep-delegations.service').delegantIdentitySets(actor))); } catch { /* délégations */ }
+            const evClauses = identSets.map(set => svc.evaluatorClause(set)).filter(Boolean);
+            if (evClauses.length) {
+                const ors = evClauses.map(c => `(${c.sql})`).join(' OR ');
                 const n = await pgDb.get(
                     `SELECT COUNT(*)::int AS n FROM hub_entretiens.entretiens
-                     WHERE deleted_at IS NULL AND campaign_id = ? AND ${evClause.sql} AND statut NOT IN ('realise', 'cloture')`,
-                    [campaign?.id || 0, ...evClause.params]
+                     WHERE deleted_at IS NULL AND campaign_id = ? AND (${ors}) AND statut NOT IN ('realise', 'cloture')`,
+                    [campaign?.id || 0, ...evClauses.flatMap(c => c.params)]
                 );
                 evaluatorCount = Number(n?.n || 0);
             }
 
+            const deleg = require('./ep-delegations.service');
             res.json({
                 role: role.role,
                 isAdmin: role.isAdmin,
                 isEvaluator: role.isEvaluator,
+                isDelegated: role.isDelegated,
+                delegations: await deleg.myDelegations(actor).catch(() => []),
+                delegations_recues: await deleg.activeForDelegate(actor).catch(() => []),
                 actor: { username: actor.username, email: actor.email, displayName: actor.displayName },
                 campaign,
                 entretien,
@@ -707,7 +715,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
             const camp = await pgDb.get('SELECT mode_simple FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
             if (!camp?.mode_simple) return fail(res, 400, 'Le mode simple n’est pas activé pour cette campagne.');
             const sent = req.body?.sent !== false;
@@ -1152,12 +1160,20 @@ const entretiensController = {
             const identityCache = await svc.evaluatorIdentity(actor);
             const matches = (r, identity) => (svc.norm(r.evaluator_email) && identity.emails.includes(svc.norm(r.evaluator_email)))
                 || (svc.norm(r.evaluator_username) && identity.usernames.includes(svc.norm(r.evaluator_username)));
+            // Délégations reçues : les EP de mes délégants apparaissent aussi, marqués « délégué par ».
+            const delegated = await require('./ep-delegations.service').activeForDelegate(actor).catch(() => []);
+            const delegSets = delegated.map(d => d.identites);
 
-            const all = await svc.listEntretiens({ campaignId: campaign?.id, light: true, evaluatorIdentities: [identityCache, ...(isPlannerUser ? [pid] : [])] });
+            const all = await svc.listEntretiens({ campaignId: campaign?.id, light: true, evaluatorIdentities: [identityCache, ...(isPlannerUser ? [pid] : []), ...delegSets] });
             const rows = [];
             for (const r of all) {
                 if (matches(r, identityCache)) rows.push(r);
                 else if (isPlannerUser && matches(r, pid)) rows.push({ ...r, planification_seule: true });
+                else {
+                    const d = delegated.find(x => (svc.norm(r.evaluator_email) && x.identites.emails.includes(svc.norm(r.evaluator_email)))
+                        || (svc.norm(r.evaluator_username) && x.identites.usernames.includes(svc.norm(r.evaluator_username))));
+                    if (d) rows.push({ ...r, delegue: { id: d.id, nom: d.delegant_nom, droits: d.droits } });
+                }
             }
             const items = await epBase.attachInfo(await require('./ep-rh-enrich').enrichFromRh(rows));
             res.json({ campaign, stats: svc.computeStats(rows), items });
@@ -1173,7 +1189,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Seul l’évaluateur peut importer un compte rendu papier.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Seul l’évaluateur peut importer un compte rendu papier.');
             if (!access.isAdmin && (await pgDb.get('SELECT mode_simple FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]))?.mode_simple) return fail(res, 403, 'Mode simple : le CREP signé n’est pas téléversé par l’évaluateur. Envoyez-le à la DRH puis signalez-le dans l’outil.');
             const up = [...(req.files?.files || []), ...(req.files?.file || [])].filter(f => f && f.buffer && f.buffer.length);
             if (!up.length) return fail(res, 400, 'Aucun fichier reçu.');
@@ -1207,7 +1223,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isSuperieur || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur, à son évaluateur·rice et aux administrateurs.');
+            if (!access || !(access.isEvaluator || access.isSuperieur || access.isAdmin || access.isEpDelegate)) return fail(res, 403, 'Réservé à l’évaluateur, à son évaluateur·rice et aux administrateurs.');
             if (await documentsClosed(row, role)) return fail(res, 403, CLOSED_MSG);
             const job = await pgDb.get('SELECT scan_path, scan_name FROM hub_entretiens.crep_scan_jobs WHERE id = ? AND entretien_id = ?', [Number(req.params.jobId), row.id]);
             if (!job || !job.scan_path) return fail(res, 404, 'Document introuvable.');
@@ -1249,7 +1265,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur (entretien non clôturé).');
+            if (!access || !access.canValidateCrep) return fail(res, 403, 'Réservé à l’évaluateur (entretien non clôturé).');
             const scans = typeof row.crep_scans === 'string' ? JSON.parse(row.crep_scans || '[]') : (row.crep_scans || []);
             const last = [...(Array.isArray(scans) ? scans : [])].reverse().find(s => s && s.path && s.signatures_ok === true);
             if (row.evaluation_statut !== 'soumis') {
@@ -1284,7 +1300,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Réservé à l’évaluateur.');
             res.json({ job: await require('./crep-scan-jobs').latest(row.id) });
         } catch (err) { fail(res, 500, err.message); }
     },
@@ -1297,7 +1313,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isSuperieur || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur, à son évaluateur·rice et aux administrateurs.');
+            if (!access || !(access.isEvaluator || access.isSuperieur || access.isAdmin || access.isEpDelegate)) return fail(res, 403, 'Réservé à l’évaluateur, à son évaluateur·rice et aux administrateurs.');
             if (await documentsClosed(row, role)) return fail(res, 403, CLOSED_MSG);
             const list = Array.isArray(row.crep_scans) ? row.crep_scans : [];
             const item = list[Number(req.params.idx)];
@@ -1319,7 +1335,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Réservé à l’évaluateur.');
             await require('./crep-scan-jobs').ack(row.id, Number(req.params.jobId), req.body?.applied === true, actor.username || actor.email || '', { signaturesOk: req.body?.signatures_ok === true });
             res.json({ ok: true });
         } catch (err) { fail(res, 500, err.message); }
@@ -1622,6 +1638,7 @@ const entretiensController = {
 
             const b = req.body || {};
             const submit = b.submit === true || b.submit === 'true';
+            if (submit && !access.canValidateCrep) return fail(res, 403, 'Valider le compte rendu nécessite le droit « Valider le compte rendu ».');
             const set = [];
             const params = [];
             for (const field of ['synthese', 'appreciation_generale', 'objectifs_suivants', 'avis_agent']) {
@@ -1665,6 +1682,7 @@ const entretiensController = {
                 );
             }
 
+            await svc.logAudit({ actor, action: 'crep_saisi', entretien: row, details: { statut: submit ? 'soumis' : 'brouillon', ecran: 'évaluation' } });
             res.json({ entretien: await svc.withRelations(await svc.getEntretienById(id)) });
         } catch (err) {
             console.error('[ENTRETIENS] saveEvaluation:', err.message);
@@ -1685,12 +1703,13 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Seul l’évaluateur peut renseigner le compte rendu.');
+            if (!access) return fail(res, 403, 'Vous n’avez pas accès à cet entretien.');
             if (!access.canEditEvaluation) return fail(res, 403, row.crep_statut && row.crep_statut !== 'non_envoye' ? 'Le compte rendu a été envoyé à l’agent·e : il n’est plus modifiable.' : 'Cet entretien est clôturé.');
 
             const cdef = definitionFor(await epBase.modeleOfEntretien(row));
             const crep = normalizeCrep(req.body?.crep, cdef);
             const submit = req.body?.submit === true || req.body?.submit === 'true';
+            if (submit && !access.canValidateCrep) return fail(res, 403, 'Valider le compte rendu nécessite le droit « Valider le compte rendu ».');
             if (submit) {
                 const missing = missingFields(crep, cdef);
                 // Mode manuscrit : le document papier signé fait foi, l'évaluateur peut valider en connaissance de cause
@@ -1711,6 +1730,7 @@ const entretiensController = {
             }
             params.push(id);
             await pgDb.run(`UPDATE hub_entretiens.entretiens SET ${set.join(', ')}, updated_at = NOW() WHERE id = ?`, params);
+            await svc.logAudit({ actor, action: submit ? 'crep_valide' : 'crep_saisi', entretien: row, details: { statut: submit ? 'soumis' : (keepStatus ? 'inchange' : 'brouillon') } });
             res.json({ entretien: await svc.withRelations(await svc.getEntretienById(id)) });
         } catch (err) {
             console.error('[ENTRETIENS] saveCrep:', err.message);
@@ -1728,7 +1748,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin) || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
+            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
             const ai = await svc.aiAccessFor(actor, 'draft');
             if (!ai.allowed) {
                 return fail(res, 403, ai.reason === 'disabled'
@@ -1770,7 +1790,7 @@ const entretiensController = {
             if (!current) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, current, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin || access.isPlanner)) return fail(res, 403, 'Seul l’évaluateur de cet entretien (ou son délégué) peut le planifier.');
+            if (!access || !access.canPlan) return fail(res, 403, 'Seul l’évaluateur de cet entretien (ou son délégataire) peut le planifier.');
             if (['realise', 'cloture'].includes(current.statut)) return fail(res, 409, 'Cet entretien est déjà réalisé.');
             const b = req.body || {};
             const d = svc.normalizeDateTime(b.date_entretien);
@@ -1782,6 +1802,7 @@ const entretiensController = {
             await pgDb.run(`UPDATE hub_entretiens.entretiens SET ${set.join(', ')}, updated_at = NOW() WHERE id = ?`, params);
 
             const updated = await svc.getEntretienById(id);
+            await svc.logAudit({ actor, action: 'rdv_planifie', entretien: updated, details: { date: d, avant: current.date_entretien || null } });
             const campaign = await pgDb.get('SELECT * FROM hub_entretiens.campaigns WHERE id = ?', [updated.campaign_id]);
             const outlook = await svc.syncOutlook(updated, actor, campaign);
             const dateChanged = d !== svc.normalizeDateTime(current.date_entretien);
@@ -1993,7 +2014,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
+            if (!access || !access.canValidateCrep) return fail(res, 403, 'Réservé à l’évaluateur de cet entretien.');
             const cdef = definitionFor(await epBase.modeleOfEntretien(row));
             const crep = normalizeCrep(req.body?.crep, cdef);
             // Option de la campagne : analyse de cohérence « de fond » (cohérence commentaires / évaluations + relecture IA).
@@ -2111,7 +2132,9 @@ const entretiensController = {
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
             if (!access) return fail(res, 403, 'Vous n’avez pas accès à cet entretien.');
+            if (access.isEpDelegate && !access.canPrintCrep) return fail(res, 403, 'Vous n’avez pas le droit d’imprimer les comptes rendus de cet·te évaluateur·rice.');
             if (!access.isAdmin && !access.isEvaluator && !access.isSuperieur && (!row.crep_statut || row.crep_statut === 'non_envoye')) return fail(res, 403, 'Le compte rendu ne vous a pas encore été envoyé.');
+            await svc.logAudit({ actor, action: 'crep_imprime', entretien: row, details: { format: 'complet' } });
             const campaign = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
             const pdf = await buildCrepPdf(row, campaign?.annee);
             const name = `CREP-${campaign?.annee || ''}-${svc.fullName(row.agent_prenom, row.agent_nom)}`.replace(/[^\w\-]+/g, '_');
@@ -2132,9 +2155,8 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur.');
+            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur (compte rendu modifiable).');
             if (!(await svc.offlineFormOn())) return fail(res, 403, 'Le PDF formulaire hors ligne n’est pas activé.');
-            if (!access.canEditEvaluation) return fail(res, 403, 'Le compte rendu n’est plus modifiable.');
             const campaign = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
             const pdf = await buildCrepPdf(row, campaign?.annee, { form: true });
             const name = `CREP-formulaire-${campaign?.annee || ''}-${svc.fullName(row.agent_prenom, row.agent_nom)}`.replace(/[^\w\-]+/g, '_');
@@ -2156,8 +2178,7 @@ const entretiensController = {
             if (!row) return fail(res, 404, 'Entretien introuvable.');
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
-            if (!access || !(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Réservé à l’évaluateur.');
-            if (!access.canEditEvaluation) return fail(res, 403, 'Le compte rendu n’est plus modifiable.');
+            if (!access || !access.canEditEvaluation) return fail(res, 403, 'Réservé à l’évaluateur (compte rendu modifiable).');
             if (!(await svc.offlineFormOn())) return fail(res, 403, 'Le PDF formulaire hors ligne n’est pas activé.');
             if (!access.isAdmin && (await pgDb.get('SELECT mode_simple FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]))?.mode_simple) return fail(res, 403, 'Mode simple : l’évaluateur ne téléverse plus rien ; le formulaire rempli est importé par un administrateur.');
             const f = req.file;
@@ -2215,7 +2236,7 @@ const entretiensController = {
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
             if (!access) return fail(res, 403, 'Vous n’avez pas accès à cet entretien.');
-            if (!(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Seul l’évaluateur peut téléverser le compte rendu signé.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Seul l’évaluateur peut téléverser le compte rendu signé.');
             if (!access.isAdmin && (await pgDb.get('SELECT mode_simple FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]))?.mode_simple) return fail(res, 403, 'Mode simple : le CREP signé n’est pas téléversé par l’évaluateur. Envoyez-le à la DRH puis signalez-le dans l’outil.');
             if (row.statut !== 'realise' || row.evaluation_statut !== 'soumis') return fail(res, 400, 'Validez d’abord le compte rendu : l’entretien doit être marqué « réalisé ».');
             const f = req.file;
@@ -2329,7 +2350,7 @@ const entretiensController = {
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
             if (!access) return fail(res, 403, 'Vous n’avez pas accès à cet entretien.');
-            if (!(access.isEvaluator || access.isAdmin)) return fail(res, 403, 'Seul l’évaluateur peut téléverser le CREP manuscrit.');
+            if (!access || !access.canHandleCrep) return fail(res, 403, 'Seul l’évaluateur peut téléverser le CREP manuscrit.');
             if (!access.isAdmin && (await pgDb.get('SELECT mode_simple FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]))?.mode_simple) return fail(res, 403, 'Mode simple : le CREP signé n’est pas téléversé par l’évaluateur. Envoyez-le à la DRH puis signalez-le dans l’outil.');
             if (row.statut !== 'realise' || row.evaluation_statut !== 'soumis') return fail(res, 400, 'Validez d’abord le compte rendu : l’entretien doit être marqué « réalisé ».');
             if (row.crep_statut === 'en_signature') {
@@ -2445,6 +2466,7 @@ const entretiensController = {
                 if (!row) continue;
                 const access = await svc.buildAccess(actor, row, role.isAdmin);
                 if (!access) return fail(res, 403, `Vous n’avez pas accès à l’entretien de ${svc.fullName(row.agent_prenom, row.agent_nom)}.`);
+                if (access.isEpDelegate && !access.canPrintCrep) return fail(res, 403, `Vous n’avez pas le droit d’imprimer le compte rendu de ${svc.fullName(row.agent_prenom, row.agent_nom)}.`);
                 const campaign = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
                 buffers.push(await buildCrepPdf(blank ? { ...row, crep: null, crep_sent_at: null, crep_agent_validated_at: null } : row, campaign?.annee));
                 await svc.logAudit({ actor, action: blank ? 'impression_crep_vierge' : 'impression_crep', entretien: row, details: { mode: blank ? 'blank' : 'filled' } });
@@ -2625,6 +2647,53 @@ const entretiensController = {
             console.error('[ENTRETIENS] linkAgentAd:', err.message);
             fail(res, 500, err.message);
         }
+    },
+
+    // ─── Délégations d'actions entre pairs ─────────────────────────────────
+
+    // GET /api/entretiens/delegations/search?q= — recherche AD des agents à qui déléguer
+    delegationSearch: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            const role = await svc.resolveRole(actor);
+            if (!role.isEvaluator && !role.isAdmin) return fail(res, 403, 'Réservé aux évaluateurs.');
+            res.json({ users: await require('./ep-delegations.service').search(actor, req.query.q) });
+        } catch (err) { fail(res, err.status || 500, err.message); }
+    },
+
+    // GET /api/entretiens/delegations — mes délégations, celles que j'ai reçues et l'activité de mes délégataires
+    delegationList: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            const deleg = require('./ep-delegations.service');
+            res.json({
+                droits: deleg.DROITS_LABELS,
+                items: await deleg.myDelegations(actor),
+                recues: (await deleg.activeForDelegate(actor)).map(d => ({
+                    id: d.id, delegant: d.delegant_nom, droits: d.droits,
+                })),
+                activity: await deleg.activity(actor).catch(() => []),
+            });
+        } catch (err) { fail(res, err.status || 500, err.message); }
+    },
+
+    // POST /api/entretiens/delegations { login, droits: { rdv, cr_saisie, cr_impression, cr_validation } }
+    delegationCreate: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            if (!(await svc.resolveRole(actor)).isEvaluator) return fail(res, 403, 'Seul un·e évaluateur·rice peut déléguer ses entretiens.');
+            const out = await require('./ep-delegations.service').create(actor, { login: req.body?.login, droits: req.body?.droits });
+            res.status(201).json({ ok: true, ...out });
+        } catch (err) { fail(res, err.status || 500, err.message); }
+    },
+
+    // DELETE /api/entretiens/delegations/:id
+    delegationRevoke: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            await require('./ep-delegations.service').revoke(actor, req.params.id);
+            res.json({ ok: true });
+        } catch (err) { fail(res, err.status || 500, err.message); }
     },
 
     // GET /api/entretiens/audit-logs?limit=300
