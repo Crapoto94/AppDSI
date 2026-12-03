@@ -3670,7 +3670,9 @@ const getUserServices = async (req, res) => {
     try {
         const rows = await pgDb.all(`
             SELECT DISTINCT "SERVICE" as code, "SERVICE_L" as label
-            FROM oracle.rh_siim_organigramme WHERE "SERVICE" IS NOT NULL AND "SERVICE" != ''
+            FROM oracle.rh_siim_organigramme
+            WHERE "SERVICE" IS NOT NULL AND "SERVICE" != ''
+              AND "DIRECTION" IN (SELECT "DIRECTION" FROM oracle.rh_siim_organigramme WHERE "SERVICE" = 'BF1')
             ORDER BY "SERVICE_L"
         `);
         res.json(rows);

@@ -29,6 +29,8 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
   const [erreur, setErreur] = useState('');
   const [servicesAssocies, setServicesAssocies] = useState<string[]>(() => (projet?.services || []).map((s: any) => s.service_code));
   const [nouveauService, setNouveauService] = useState('');
+  // Directions et services de la collectivité, pour les services associés
+  const [unites, setUnites] = useState<{ code: string; label: string; type: string }[]>([]);
   const [equipe, setEquipe] = useState<{username: string; displayName: string}[]>(() => (projet?.roles || []).filter((r: any) => r.role === 'equipe_projet').map((r: any) => ({ username: r.username, displayName: r.display_name || r.username })));
   const ad = useADSearch(token);
   const [isCreating, setIsCreating] = useState(false);
@@ -52,6 +54,12 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
         if (Array.isArray(data)) {
           setUserServices(data);
           if (data.length === 1 && !projet) setForm(f => ({ ...f, service_pilote: data[0].code }));
+          // Ancien service pilote hors DSI : il devient service associé, un service DSI est à choisir
+          const ancien = projet?.service_pilote;
+          if (ancien && data.length && !data.some((s: any) => s.code === ancien)) {
+            setForm(f => ({ ...f, service_pilote: '' }));
+            setServicesAssocies(l => (l.includes(ancien) ? l : [...l, ancien]));
+          }
         }
       })
       .catch(() => {})
@@ -75,11 +83,25 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
 
   const retirerEquipe = (u: string) => setEquipe(equipe.filter(e => e.username !== u));
 
-  const ajouterService = () => {
-    if (nouveauService && !servicesAssocies.includes(nouveauService)) {
-      setServicesAssocies([...servicesAssocies, nouveauService]);
-      setNouveauService('');
-    }
+  useEffect(() => {
+    if (!isOpen || !token) return;
+    fetch('/api/projets/pmo/org-units', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json())
+      .then(d => setUnites([
+        ...(d.directions || []).map((u: any) => ({ code: u.code, label: u.label, type: 'Direction' })),
+        ...(d.services || []).map((u: any) => ({ code: u.code, label: u.label, type: 'Service' })),
+      ]))
+      .catch(() => {});
+  }, [isOpen, token]);
+
+  const sansAccent = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const libelleUnite = (code: string) => unites.find(u => u.code === code)?.label || code;
+  const unitesTrouvees = nouveauService.trim().length < 2 ? [] : unites
+    .filter(u => !servicesAssocies.includes(u.code) && sansAccent(`${u.label} ${u.code}`).includes(sansAccent(nouveauService.trim())))
+    .slice(0, 15);
+  const ajouterService = (code: string) => {
+    if (!servicesAssocies.includes(code)) setServicesAssocies([...servicesAssocies, code]);
+    setNouveauService('');
   };
 
   const appeler = async (url: string, method: string, corps?: unknown) => {
@@ -204,7 +226,7 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
               </select>
             </div>
             <div>
-              <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '4px', display: 'block' }}>Service pilote *</label>
+              <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '4px', display: 'block' }}>Service pilote (DSI) *</label>
               {loadingServices ? (
                 <div style={{ padding: '9px 12px', fontSize: '13px', color: '#94a3b8' }}>Chargement des services...</div>
               ) : userServices.length === 0 && !form.service_pilote ? (
@@ -214,7 +236,7 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
               ) : (
                 <select value={form.service_pilote} onChange={e => setForm({ ...form, service_pilote: e.target.value })} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '14px', background: 'white' }}>
                   <option value="">Sélectionner...</option>
-                  {(form.service_pilote && !userServices.some(s => s.code === form.service_pilote) ? [{ code: form.service_pilote, label: form.service_pilote }, ...userServices] : userServices).map(s => (
+                  {userServices.map(s => (
                     <option key={s.code} value={s.code}>{s.label || s.code}</option>
                   ))}
                 </select>
@@ -226,14 +248,23 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
               {servicesAssocies.map(s => (
                 <span key={s} style={{ padding: '3px 10px', background: '#eff6ff', color: '#2563eb', borderRadius: '6px', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  {s} <button onClick={() => setServicesAssocies(servicesAssocies.filter(x => x !== s))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#2563eb', padding: 0, fontSize: '14px' }}>×</button>
+                  {libelleUnite(s)} <button onClick={() => setServicesAssocies(servicesAssocies.filter(x => x !== s))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#2563eb', padding: 0, fontSize: '14px' }}>×</button>
                 </span>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <input value={nouveauService} onChange={e => setNouveauService(e.target.value)} placeholder="Ajouter un service" style={{ flex: 1, padding: '7px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
-              <button onClick={ajouterService} style={{ padding: '7px 14px', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px' }}>Ajouter</button>
-            </div>
+            <input value={nouveauService} onChange={e => setNouveauService(e.target.value)} placeholder="Rechercher une direction ou un service…" style={{ width: '100%', padding: '7px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
+            {unitesTrouvees.length > 0 && (
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', marginTop: '4px', maxHeight: '200px', overflow: 'auto' }}>
+                {unitesTrouvees.map(u => (
+                  <div key={`${u.type}-${u.code}`} onClick={() => ajouterService(u.code)}
+                    style={{ padding: '7px 12px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}
+                    onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
+                    <span>{u.label}</span>
+                    <span style={{ color: '#94a3b8', fontSize: '11px', whiteSpace: 'nowrap' }}>{u.type} · {u.code}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '4px', display: 'block' }}>Équipe projet</label>

@@ -294,7 +294,7 @@ const ProjetDetail: React.FC = () => {
               <InfoRow label="Niveau" value={projet.niveau_projet} />
               <InfoRow label="Service pilote" value={projet.service_pilote} />
               <InfoRow label="Services associés" value={projet.services?.map(s => s.service_code).join(', ') || '—'} />
-              <InfoRow label="Priorité" value={projet.priorite > 0 ? '★'.repeat(Math.min(projet.priorite, 5)) + '☆'.repeat(Math.max(0, 5 - Math.min(projet.priorite, 5))) : '—'} />
+              <InfoRow label="Priorité" value={projet.priorite > 0 ? '★'.repeat(Math.min(projet.priorite, 5)) : '—'} />
               <InfoRow label="Avancement" value={projet.est_regroupement ? `${projet.avancement}% (moyenne des ${projet.nb_sous_projets || 0} projets)` : `${projet.avancement}%`} />
               <InfoRow label="Début prévu" value={projet.date_debut_prevue ? new Date(projet.date_debut_prevue).toLocaleDateString('fr-FR') : '—'} />
               <InfoRow label="Fin prévue" value={projet.date_fin_prevue ? new Date(projet.date_fin_prevue).toLocaleDateString('fr-FR') : '—'} />

@@ -247,6 +247,27 @@ const PortefeuilleProjets: React.FC = () => {
     }
   }
 
+  // Implication dans un lot (projet + sous-projets) : la plus forte de ses membres. Un parent dont
+  // je ne pilote qu'un sous-projet se classe ainsi dans « mes projets », et non dans « Autres ».
+  const implicationDuLot = (p: Projet, vus: Set<number> = new Set()): number => {
+    if (vus.has(p.id)) return 3;
+    vus.add(p.id);
+    return (childrenMap[p.id] || []).reduce((min, c) => Math.min(min, implicationDuLot(c, vus)), niveauImplication(p));
+  };
+  // Dans un tel lot, les sous-projets qui ne me concernent pas sont affichés en retrait.
+  const sousProjetsEnRetrait = (roots: Projet[]) => {
+    const vue: Record<number, Projet[]> = { ...childrenMap };
+    const parcourir = (parent: Projet, vus: Set<number>) => {
+      if (vus.has(parent.id)) return;
+      vus.add(parent.id);
+      const enfants = childrenMap[parent.id] || [];
+      vue[parent.id] = enfants.map(c => (implicationDuLot(c) === 3 ? { ...c, vue_discrete: true } : c));
+      enfants.forEach(c => parcourir(c, vus));
+    };
+    roots.filter(r => niveauImplication(r) === 3 && implicationDuLot(r) < 3).forEach(r => parcourir(r, new Set()));
+    return vue;
+  };
+
   const projetsTries = [...projets].sort((a, b) => {
     // Ordre par défaut (aucune colonne explicitement choisie) : favoris d'abord,
     // puis niveau d'implication, puis date. Dès qu'une colonne est sélectionnée
@@ -622,6 +643,7 @@ const PortefeuilleProjets: React.FC = () => {
                 const { label, projets: grpProjets } = grouped[key];
                 // Sous-projets affichés dans la cellule du parent (nestChildren) → on ne liste que les parents
                 const items = grpProjets.filter(p => !(p.projet_parent_id && projetMap[p.projet_parent_id])).map(p => ({ projet: p, isChild: false } as const));
+                if (items.length === 0) return null;
                 return (
                   <div key={key}>
                     <div style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '700', color: '#475569', background: '#f1f5f9', borderBottom: '2px solid #cbd5e1', borderRadius: '8px 8px 0 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -641,7 +663,7 @@ const PortefeuilleProjets: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {([[-1, '⭐ Mes projets favoris'], [0, '🏆 En tant que commanditaire'], [1, '👨‍💼 En tant que chef de projet'], [2, '📋 Projets dans lesquels j\'ai un rôle'], [3, '📁 Autres projets']] as [number, string][]).map(([niveau, label]) => {
               const rootItems = projetsTries.filter(p => {
-                const imp = niveauImplication(p);
+                const imp = implicationDuLot(p);
                 if (niveau === -1) {
                   if (!favoris.includes(p.id)) return false;
                   if (p.projet_parent_id && favoris.includes(p.projet_parent_id)) return false;
@@ -659,7 +681,7 @@ const PortefeuilleProjets: React.FC = () => {
                     {label} ({items.length})
                   </div>
                   <div style={{ background: 'white', borderRadius: niveau > 0 ? '0 0 8px 8px' : '0', overflow: 'hidden', border: '1px solid #e2e8f0', borderTop: 'none' }}>
-                    <ProjetTable onArchive={archiverProjet} items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
+                    <ProjetTable onArchive={archiverProjet} items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={sousProjetsEnRetrait(rootItems)} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
                   </div>
                 </div>
               );
@@ -716,10 +738,13 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
     if (nestChildren) (childrenMap[projet.id] || []).forEach(c => ajouter(c, niveau + 1, vus));
   };
   items.forEach(({ projet, isChild }) => ajouter(projet, isChild ? 1 : 0, new Set<number>()));
+  // Bandes alternées façon tableur : une couleur par projet, partagée avec ses sous-projets.
+  let bande = -1;
+  const bandes = lignes.map(l => (l.niveau === 0 || bande < 0 ? ++bande : bande) % 2);
   return (
   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
     <thead>
-      <tr style={{ background: '#f8fafc' }}>
+      <tr style={{ background: '#e2e8f0', borderBottom: '2px solid #94a3b8' }}>
         <th style={thStyle('titre')} onClick={() => handleSort('titre')}>Projet <SortIcon column="titre" /></th>
         <th style={thStyle('chef_projet')} onClick={() => handleSort('chef_projet')}>Chef de projet <SortIcon column="chef_projet" /></th>
         <th style={thStyle('meteo')} onClick={() => handleSort('meteo')}>Météo <SortIcon column="meteo" /></th>
@@ -733,18 +758,18 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
       </tr>
     </thead>
     <tbody>
-      {lignes.map(({ projet: p, niveau }) => {
+      {lignes.map(({ projet: p, niveau }, index) => {
         // Sous-projet : ligne allégée, on n'affiche que ce qui est renseigné.
         const sous = niveau > 0;
         const cellule: React.CSSProperties = { padding: sous ? '5px 16px' : '12px 16px' };
         const termine = Number(p.avancement) >= 100;
-        // Fond vert à 100 % d'avancement (prioritaire sur le jaune des favoris)
+        // Fond vert à 100 %, violet en pause, sinon la bande du projet (les favoris gardent leur étoile)
         const enPause = p.statut === 'en_pause';
-        const fond = termine ? '#dcfce7' : enPause ? '#f5f3ff' : favoris.includes(p.id) ? '#fffbeb' : 'transparent';
-        const fondSurvol = termine ? '#bbf7d0' : enPause ? '#ede9fe' : favoris.includes(p.id) ? '#fef3c7' : '#f8fafc';
+        const fond = termine ? '#dcfce7' : enPause ? '#f5f3ff' : bandes[index] ? '#dbe7f6' : '#f4f8fd';
+        const fondSurvol = termine ? '#bbf7d0' : enPause ? '#ede9fe' : '#c7dbf2';
         return (
         <tr key={p.id} onClick={() => navigate(`/projets/${p.id}`)} title={p.vue_discrete ? 'Autre sous-projet du même projet parent' : undefined}
-          style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', background: fond, opacity: p.vue_discrete ? 0.55 : 1 }}
+          style={{ borderBottom: '1px solid #b9cde8', cursor: 'pointer', background: fond, opacity: p.vue_discrete ? 0.55 : 1 }}
           onMouseEnter={e => (e.currentTarget.style.background = fondSurvol)}
           onMouseLeave={e => (e.currentTarget.style.background = fond)}>
           <td style={cellule}>
@@ -774,9 +799,7 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
           <td style={{ ...cellule, color: '#475569', fontSize: '13px' }}>{sous ? null : p.service_pilote}</td>
           <td style={{ ...cellule, textAlign: 'center' }}>
             {p.priorite > 0 ? (
-              <span style={{ fontWeight: '700', color: p.priorite >= 4 ? '#dc2626' : p.priorite >= 3 ? '#d97706' : '#16a34a', fontSize: '13px' }}>
-                {'★'.repeat(Math.max(1, Math.min(p.priorite, 5)))}{'☆'.repeat(Math.max(0, 5 - Math.max(1, Math.min(p.priorite, 5))))}
-              </span>
+              <span style={{ color: '#334155', fontSize: '13px', whiteSpace: 'nowrap' }} title={`Priorité ${Math.min(p.priorite, 5)} sur 5`}>{'★'.repeat(Math.min(p.priorite, 5))}</span>
             ) : sous ? null : <span style={{ color: '#cbd5e1' }}>—</span>}
           </td>
           {/* Les mini-projets ne sont pas notés */}

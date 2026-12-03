@@ -475,7 +475,8 @@ module.exports = {
             const chef = String(req.body.chef_projet_username || d.cp_presenti || '').trim() || null;
             const parentId = req.body.projet_parent_id ? parseInt(req.body.projet_parent_id, 10) : null;
 
-            // Service pilote : celui du projet maître, sinon un service du chef de projet, sinon celui de la demande
+            // Service pilote (toujours un service DSI) : celui du projet maître, sinon un service du chef de
+            // projet, sinon le bureau des projets. La direction demandeuse devient service associé.
             let servicePilote = null;
             if (parentId) {
                 const parent = await pgDb.get('SELECT service_pilote FROM projets.projets WHERE id = $1', [parentId]);
@@ -486,14 +487,16 @@ module.exports = {
                 const svc = await pgDb.get('SELECT service_code FROM projets.chef_projet_services WHERE LOWER(chef_projet_username) = LOWER($1) AND service_code IS NOT NULL ORDER BY id LIMIT 1', [chef]);
                 servicePilote = svc && svc.service_code;
             }
-            if (!servicePilote) servicePilote = d.service || d.direction;
-            if (!servicePilote) return res.status(400).json({ error: 'Service pilote introuvable : renseignez la direction/le service de la demande' });
+            const servicesDsi = (await pgDb.all(`SELECT DISTINCT "SERVICE" AS code FROM oracle.rh_siim_organigramme
+                WHERE "DIRECTION" IN (SELECT "DIRECTION" FROM oracle.rh_siim_organigramme WHERE "SERVICE" = 'BF1')`)).map(r => r.code);
+            if (!servicesDsi.includes(servicePilote)) servicePilote = 'BF8';
+            const demandeur = String(d.service || d.direction || '').trim();
 
             // Réutilise la création standard du module Projets (code, journal…)
             const out = { code: 200, body: null };
             const fakeRes = { status(c) { out.code = c; return this; }, json(b) { out.body = b; return this; } };
             await require('../projets/projets.controller').create({
-                body: { titre, description, niveau_projet: 'mineur', is_mini_projet: true, service_pilote: servicePilote, chef_projet_username: chef, projet_parent_id: parentId },
+                body: { titre, description, niveau_projet: 'mineur', is_mini_projet: true, service_pilote: servicePilote, services_associes: demandeur ? [demandeur] : [], chef_projet_username: chef, projet_parent_id: parentId },
                 user: req.user,
             }, fakeRes);
             if (out.code >= 400 || !out.body || !out.body.id) return res.status(out.code >= 400 ? out.code : 500).json({ error: (out.body && out.body.error) || 'Création du projet impossible' });
