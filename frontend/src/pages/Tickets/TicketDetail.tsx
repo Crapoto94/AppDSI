@@ -21,6 +21,7 @@ import { formatDateTime, formatDate as formatDateParis } from '../../utils/datet
 import UserHoverCard from '../../components/tickets/UserHoverCard';
 import AgentPresenceBadge from '../../components/AgentPresenceBadge';
 import TicketOnboardingPanel from './TicketOnboardingPanel';
+import { useClosureCheck } from './ClosureTasks';
 import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
@@ -225,7 +226,9 @@ function PaneDivider({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => vo
 // (une par membre) : on affiche le statut le plus avancé du groupe. Le rang
 // rend le fusionnement indépendant de l'ordre des lignes (ordre DB aléatoire).
 function taskStatutRank(statut?: string) {
-  if (statut === 'terminé' || statut === 'abandonnee' || statut === 'refuse') return 2;
+  if (statut === 'abandonnee') return 4;
+  if (statut === 'terminé') return 3;
+  if (statut === 'sans_objet' || statut === 'refuse') return 2;
   if (statut === 'en_cours') return 1;
   return 0;
 }
@@ -458,6 +461,7 @@ export default function TicketDetail() {
   const [showWaitingModal, setShowWaitingModal] = useState(false);
   const [waitingComment, setWaitingComment] = useState('');
   const [showSolutionModal, setShowSolutionModal] = useState(false);
+  const { ensureClosable, closureModal } = useClosureCheck();
   const [solutionText, setSolutionText] = useState('');
   const [solutionSubmitting, setSolutionSubmitting] = useState(false);
   // Destinataires cochés depuis la modale de résolution (demandeur inclus par défaut).
@@ -1175,6 +1179,10 @@ export default function TicketDetail() {
       setShowSolutionModal(true);
       return;
     }
+    if (newStatus === 6 && !(await ensureClosable(id!))) {
+      loadTicket();
+      return;
+    }
     try {
       await doChangeStatus(newStatus);
       loadTicket();
@@ -1237,6 +1245,7 @@ export default function TicketDetail() {
 
   async function handleSolutionSubmit() {
     if (isCommentEmpty(solutionText) || solutionSubmitting) return;
+    if (!(await ensureClosable(id!))) return;
     setSolutionSubmitting(true);
     try {
       const content = await submitSolution(solutionText, [], {
@@ -1450,6 +1459,7 @@ export default function TicketDetail() {
   // (affichage distinct) et passe le statut à Résolu. Seul le mail de résolution est envoyé.
   async function handleSolutionner() {
     if (isCommentEmpty(newComment)) return;
+    if (!(await ensureClosable(id!))) return;
     setSolutionning(true);
     try {
       const attachment_ids = await buildAttachmentIds();
@@ -2178,11 +2188,12 @@ export default function TicketDetail() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {displayTasks.map((task: any) => {
                     const statut = task.statut || 'a_faire';
-                    const done = statut === 'terminé';
+                    const dismissed = statut === 'sans_objet';
+                    const done = statut === 'terminé' || dismissed;
                     const inprog = statut === 'en_cours';
                     // Tolérance aux tâches abandonnées avec l'ancien backend : le motif
                     // reste présent alors que le statut agrégé est retombé en a_faire.
-                    const abandoned = statut === 'abandonnee' || (!!task.refus_raison && !['refuse', 'terminé', 'en_cours'].includes(statut));
+                    const abandoned = statut === 'abandonnee' || (!!task.refus_raison && !['refuse', 'terminé', 'en_cours', 'sans_objet'].includes(statut));
                     const refused = statut === 'refuse';
                     const closed = done || abandoned || refused;
                     const hasReason = !!task.refus_raison;
@@ -2215,12 +2226,12 @@ export default function TicketDetail() {
                           <button onClick={() => handleTaskStatusCycle(task.id, statut, task._isTeam ? task.team_group_id : undefined)}
                             style={{
                               flexShrink: 0, width: 18, height: 18, borderRadius: '50%',
-                              border: `2px solid ${done ? '#22c55e' : inprog ? '#3b82f6' : abandoned ? '#94a3b8' : refused ? '#ef4444' : '#d4d4d8'}`,
-                              background: done ? '#22c55e' : inprog ? '#dbeafe' : abandoned ? '#e2e8f0' : refused ? '#fee2e2' : 'transparent',
+                              border: `2px solid ${dismissed ? '#94a3b8' : done ? '#22c55e' : inprog ? '#3b82f6' : abandoned ? '#94a3b8' : refused ? '#ef4444' : '#d4d4d8'}`,
+                              background: dismissed ? '#94a3b8' : done ? '#22c55e' : inprog ? '#dbeafe' : abandoned ? '#e2e8f0' : refused ? '#fee2e2' : 'transparent',
                               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                               padding: 0, color: done || inprog ? '#fff' : abandoned ? '#475569' : '#dc2626', fontSize: 9
                             }}>
-                            {done ? '✓' : inprog ? '⟳' : abandoned ? '⊘' : refused ? '✕' : ''}
+                            {dismissed ? '–' : done ? '✓' : inprog ? '⟳' : abandoned ? '⊘' : refused ? '✕' : ''}
                           </button>
                         )}
                         {editingTaskId === task.id ? (
@@ -2259,9 +2270,14 @@ export default function TicketDetail() {
                               cursor: 'pointer', lineHeight: 1.4,
                             }}
                           >
-                            {abandoned ? 'abandonée' : 'refusée'}
+                            {abandoned ? 'abandonnée' : 'refusée'}
                             <ChevronDown size={11} style={{ transform: reasonOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
                           </button>
+                        )}
+                        {dismissed && (
+                          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 4, flexShrink: 0, color: '#475569', background: '#f1f5f9' }}>
+                            SANS OBJET
+                          </span>
                         )}
                         {arbitrated && (
                           <span style={{
@@ -2631,8 +2647,8 @@ export default function TicketDetail() {
                   }
                   if (item.kind === 'task') {
                     const task = item.t;
-                    const taskIcon = task.statut === 'terminé' ? '✅' : task.statut === 'en_cours' ? '🔄' : '📋';
-                    const taskDone = task.statut === 'terminé';
+                    const taskIcon = task.statut === 'abandonnee' ? '🚫' : task.statut === 'refuse' ? '❌' : task.statut === 'sans_objet' ? '🚫' : task.statut === 'terminé' ? '✅' : task.statut === 'en_cours' ? '🔄' : '📋';
+                    const taskDone = ['terminé', 'sans_objet', 'abandonnee', 'refuse'].includes(task.statut);
                     const desc = (task.description || '').slice(0, 80);
                     const creatorLabel = task.creator_name || task.created_by || null;
                     const groupName = task._isTeam ? (task.team_group_name || null) : null;
@@ -3866,6 +3882,7 @@ export default function TicketDetail() {
           </div>
         </div>
       )}
+      {closureModal}
 
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (

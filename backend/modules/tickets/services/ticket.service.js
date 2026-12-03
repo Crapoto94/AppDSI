@@ -1,5 +1,6 @@
 const { pgDb } = require('../../../shared/database');
 const ticketRepo = require('../repositories/ticket.repository');
+const closureService = require('./closure.service');
 const historyRepo = require('../repositories/history.repository');
 const slaRepo = require('../repositories/sla.repository');
 const groupRepo = require('../repositories/ticket-group.repository');
@@ -293,6 +294,7 @@ module.exports = {
         // Avant, date_solved recevait un ISO UTC brut interprété comme heure de
         // Paris → ticket #45884 affiché résolu 1 h trop tôt par rapport au
         // commentaire/historique de résolution.
+        await closureService.assertNoPendingArbitrage(id);
         const solvedAt = new Date();
         // Résolu = statut 5 (sémantique GLPI). La clôture (6) se fait séparément.
         await ticketRepo.update(id, { solution, status: 5, date_solved: solvedAt });

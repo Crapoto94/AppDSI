@@ -154,6 +154,8 @@ function setupSocket(server) {
                     [sessionId]
                 );
                 if (session?.ticket_id) {
+                    // Arbitrage en attente : la session se ferme mais le ticket reste ouvert.
+                    await require('../tickets/services/closure.service').assertNoPendingArbitrage(session.ticket_id);
                     await pgDb.run(
                         `UPDATE hub_tickets.tickets SET status = 6, date_mod = $2 WHERE glpi_id = $1`,
                         [session.ticket_id, toParisSql()]

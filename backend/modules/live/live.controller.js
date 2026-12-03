@@ -388,6 +388,8 @@ async function closeSession(req, res) {
                 if (!ticket?.type) {
                     return res.status(400).json({ message: 'Veuillez classer le ticket (Incident ou Demande) avant de le clôturer.' });
                 }
+                try { await require('../tickets/services/closure.service').assertNoPendingArbitrage(session.ticket_id); }
+                catch (e) { return res.status(400).json({ message: e.message }); }
             }
 
             const safeTitle = newTitle?.trim() || null;

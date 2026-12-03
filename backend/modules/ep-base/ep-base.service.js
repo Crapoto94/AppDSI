@@ -180,12 +180,11 @@ function buildDefinition(name, boxes, colA) {
         let h = null; for (const x of headers) if (x.row <= b.row) h = x;
         if (h) push(h.key, h.title, b.text); else push('competences', 'Compétences professionnelles et techniques', b.text);
     }
-    const hasObjService = [...colA.values()].some(v => /rappel des objectifs du service/i.test(v));
     // Intitulé du modèle (cellule A6 : « CATEGORIE A ET B » / « CATEGORIE C ») ; la catégorie en découle, à défaut le nom de l'onglet.
     const titre = text(colA.get(6)).replace(/\s+/g, ' ');
     const categorie = titre ? (/\bC$/i.test(titre) ? 'C' : 'A&B') : (/\bC\b/.test(name.replace(/^Template_cat\s*/i, '').split(' ')[0] || '') ? 'C' : 'A&B');
     const organisme = /CCAS/i.test(name) ? 'CCAS' : /ATSL/i.test(name) ? 'ATSL' : 'Ville';
-    return { name, categorie, titre: titre || (categorie === 'C' ? 'CATEGORIE C' : 'CATEGORIE A ET B'), organisme, criteria_groups: groups, levels: LEVELS_DEFAULT, flags: { objectifs_service: hasObjService } };
+    return { name, categorie, titre: titre || (categorie === 'C' ? 'CATEGORIE C' : 'CATEGORIE A ET B'), organisme, criteria_groups: groups, levels: LEVELS_DEFAULT, flags: { objectifs_service: true } };
 }
 
 /** Lit les onglets de modèles du classeur. Retourne { name: definition }. */
@@ -203,7 +202,7 @@ async function parseTemplates(buffer) {
     }
     const tplSheets = sheets.filter(s => /^template/i.test(s.name));
     if (!tplSheets.length) return {};
-    // Colonne A (libellés de groupes, rappel des objectifs du service) : lecture limitée aux 260 premières lignes.
+    // Colonne A (libellés de groupes, intitulé du modèle) : lecture limitée aux 260 premières lignes.
     const wb = XLSX.read(buffer, { type: 'buffer', sheets: tplSheets.map(s => s.name), sheetRows: 260, bookVBA: false });
     const out = {};
     for (const s of tplSheets) {

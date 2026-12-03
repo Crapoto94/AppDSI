@@ -354,6 +354,11 @@ module.exports = {
 
             const cleaned = rows.map(row => {
                 const budgetCode = String(row.BUDGET_ROO_IMA_REF || '').trim();
+                const etat = String(row.FACETAT_LIBELLE || '').trim();
+                const suspendue = /SUSPEND/i.test(etat);
+                // « À traiter » = la DSI doit encore valider le service fait : ni mandatée/payée,
+                // ni refusée, ni suspendue, ni déjà au-delà du service fait.
+                const aTraiter = etat !== '' && !suspendue && !/MANDAT|REFUS|SUSPEND|SERVICE FAIT/i.test(etat);
                 const parseNum = (val) => {
                     if (!val || val === null || val === undefined) return 0;
                     const num = parseFloat(String(val).trim().replace(',', '.').replace(/[^\d.\-]/g, ''));
@@ -369,6 +374,8 @@ module.exports = {
                     'Montant TTC': parseNum(row.FACTURE_MONTANTTC_E),
                     'Budget': require('./sedit-budget-synthese.service').budgetLabel(row.FACTURE_POBJ_EXTRACT_1, row.BUDGET_LIBELLE),
                     'Etat': row.FACETAT_LIBELLE,
+                    A_TRAITER: aTraiter,
+                    SUSPENDUE: suspendue,
                     'Arrivée': row.FACTURE_DATENTREE,
                     'Échéance': row.FACTURE_DATPAIPREV,
                     'Exercice': row.FACTURE_DATENTREE ? String(row.FACTURE_DATENTREE).substring(0, 4) : '',

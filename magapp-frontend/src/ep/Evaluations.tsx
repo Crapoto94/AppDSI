@@ -6,6 +6,7 @@ import type { Campaign, Entretien, Stats } from './types';
 import { STATUTS, formatDateCourte, nomComplet, personneNom, repairText } from './types';
 import EntretienDetailModal from './EntretienDetailModal';
 import PlanningModal from './PlanningModal';
+import Delegations from './Delegations';
 import { Avatar, Badge, COLORS, EmptyState, KpiCard, Td, Th, btnDanger, btnGhost, btnPrimary, card, input, useConfirm } from './ui';
 import { useDocViewer } from './DocViewerModal';
 import { RappelToggle } from './RappelsDialog';
@@ -131,7 +132,7 @@ function crepEtat(e: Entretien): { label: string; hint?: string; color: string; 
     : { label: 'À envoyer', hint: 'Cliquer sur « Envoyer à l’agent·e » (ou passer au papier)', color: '#1e40af', bg: '#dbeafe' };
 }
 
-export default function Evaluations({ onChanged, endpoint = '/api/entretiens/evaluateur', readOnly = false, pilotage = false, canReset = false, noActions = false }: { onChanged?: () => void; endpoint?: string; readOnly?: boolean; pilotage?: boolean; canReset?: boolean; noActions?: boolean }) {
+export default function Evaluations({ onChanged, endpoint = '/api/entretiens/evaluateur', readOnly = false, pilotage = false, canReset = false, noActions = false, canDelegate = false }: { onChanged?: () => void; endpoint?: string; readOnly?: boolean; pilotage?: boolean; canReset?: boolean; noActions?: boolean; canDelegate?: boolean }) {
   const { token } = useAuth();
   const [confirm, confirmDialog] = useConfirm();
   const [openViewer, viewerElement, openViews] = useDocViewer();
@@ -575,6 +576,7 @@ Motif (obligatoire) :`, '');
           ))}
         </div>
         <button style={btnGhost} onClick={load} disabled={loading}>Actualiser</button>
+        {canDelegate && !readOnly && !pilotage && !noActions && <Delegations onChanged={load} />}
       </div>
 
       <div style={{ ...card, padding: 12, marginBottom: 14, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -741,6 +743,9 @@ Motif (obligatoire) :`, '');
                             {item.child && <span style={{ fontSize: 11, fontWeight: 700, color: COLORS.primary, background: '#eef2ff', borderRadius: 999, padding: '1px 8px' }}>
                               évalue {item.child.items.length} agent·e{item.child.items.length > 1 ? '·s' : ''}{totalOf(item.child) > item.child.items.length ? ` · ${totalOf(item.child)} au total` : ''}
                             </span>}
+                            {e.delegue && <span title={`Cet entretien vous est délégué par ${e.delegue.nom} : vous n’agissez que dans le périmètre de droits accordé.`} style={{ fontSize: 11, fontWeight: 800, color: '#92400e', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 999, padding: '1px 8px' }}>
+                              délégué par {e.delegue.nom}
+                            </span>}
                           </div>
                           {e.poste && <div style={{ fontSize: 12, color: '#475569', lineHeight: 1.35 }}>{repairText(e.poste)}</div>}
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
@@ -790,12 +795,12 @@ Motif (obligatoire) :`, '');
                     </Td>
                     <Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
-                        {(!readOnly || (!pilotage && sansMailValideur(e))) && !['realise', 'cloture'].includes(e.statut) && (
+                        {(!readOnly || (!pilotage && sansMailValideur(e))) && !['realise', 'cloture'].includes(e.statut) && (!e.delegue || e.delegue.droits.rdv) && (
                           <button style={e.date_entretien ? btnGhost : btnPrimary} onClick={() => setPlanning(e)}>
                             <CalendarClock size={13} /> {e.date_entretien ? 'Modifier le RDV' : 'Planifier'}
                           </button>
                         )}
-                        {!noActions && e.statut !== 'cloture' && <button style={btnGhost} onClick={() => printCrep('filled', [e.id])} disabled={printBusy !== null} title="Imprimer le CREP">
+                        {!noActions && e.statut !== 'cloture' && (!e.delegue || e.delegue.droits.cr_impression) && <button style={btnGhost} onClick={() => printCrep('filled', [e.id])} disabled={printBusy !== null} title="Imprimer le CREP">
                           <Printer size={13} />
                         </button>}
                         {canReset && e.statut !== 'cloture' && (e.crep_signed_at || (e.crep_scans || []).length > 0 || e.evaluation_statut === 'soumis') && (

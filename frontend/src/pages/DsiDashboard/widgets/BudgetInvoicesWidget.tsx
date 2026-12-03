@@ -13,11 +13,14 @@ export default function BudgetInvoicesWidget() {
     axios.get('/api/budget/invoices', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => {
         const invoices: any[] = Array.isArray(r.data) ? r.data : r.data?.invoices || [];
-        const pending = invoices.filter((i: any) => i.status !== 'payée' && !i.validated);
+        const pending = invoices.filter((i: any) => typeof i.A_TRAITER === 'boolean'
+          ? i.A_TRAITER
+          : !/mandat|pay|refus|service fait/i.test(String(i['Etat'] ?? i.FACETAT_LIBELLE ?? '')));
         const now = Date.now();
         const counts = { '+30j': 0, '+20j': 0, '+10j': 0, 'Récentes': 0 };
         for (const inv of pending) {
-          const arrivee = new Date(inv.date_arrivee || inv.created_at).getTime();
+          const arrivee = new Date(String(inv['Arrivée'] || inv.FACTURE_DATENTREE || '')).getTime();
+          if (!arrivee) { counts['Récentes']++; continue; }
           const days = Math.floor((now - arrivee) / 86400000);
           if (days >= 30) counts['+30j']++;
           else if (days >= 20) counts['+20j']++;

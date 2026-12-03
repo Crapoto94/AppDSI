@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../../contexts/AuthContext';
 import AgentPresenceBadge from '../../components/AgentPresenceBadge';
+import { useClosureCheck } from './ClosureTasks';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
 
@@ -64,6 +65,7 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
 
   // Solution modal
   const [showSolutionModal, setShowSolutionModal] = useState(false);
+  const { ensureClosable, closureModal } = useClosureCheck();
   const [pendingSolutionTicket, setPendingSolutionTicket] = useState<number | null>(null);
   const [solutionText, setSolutionText] = useState('');
 
@@ -142,6 +144,8 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
       return;
     }
 
+    if (newStatus === 5 && !(await ensureClosable(ticketId))) return;
+
     setMoving(true);
     try {
       await doChangeStatus(ticketId, newStatus);
@@ -212,6 +216,7 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
 
   async function handleSolutionSubmit() {
     if (!pendingSolutionTicket) return;
+    if (!(await ensureClosable(pendingSolutionTicket))) return;
     setMoving(true);
     setShowSolutionModal(false);
     try {
@@ -587,6 +592,8 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
           </div>
         </div>
       )}
+
+      {closureModal}
 
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (

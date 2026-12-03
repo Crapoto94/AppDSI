@@ -70,7 +70,7 @@ const isoDay = (v?: string | null): string => {
   return d && !isNaN(d.getTime()) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
 };
 
-export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, isAdminUser = false, mode = 'evaluateur', aiEnabled = true, aiReviewEnabled = true, eSignEnabled = true, eSignGloballyEnabled = true, prepEnabled = true }: {
+export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, isAdminUser = false, mode = 'evaluateur', aiEnabled = true, aiReviewEnabled = true, eSignEnabled = true, eSignGloballyEnabled = true, prepEnabled = true, canValidate = true, canPrint = true, canHandle = true }: {
   /** CREP numérique (lecture seule) : origine de chaque champ (lu par l'IA / saisi), pour afficher des badges. */
   fieldOrigins?: Record<string, FieldOrigin>;
   entretien: Entretien;
@@ -88,6 +88,12 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   eSignGloballyEnabled?: boolean;
   /** « Mon entretien » est ouvert : les agents préparent leur entretien (le compte rendu est pré-rempli avec leur saisie). */
   prepEnabled?: boolean;
+  /** Droit de valider le compte rendu (délégation : « Valider le CR »). */
+  canValidate?: boolean;
+  /** Droit d'imprimer / télécharger le compte rendu rempli. */
+  canPrint?: boolean;
+  /** Droit de gérer le compte rendu (scan, formulaire, CREP signé). */
+  canHandle?: boolean;
   /** « agent » : relecture du compte rendu envoyé par l'évaluateur, saisie des 2 champs réservés, validation → parapheur. */
   mode?: 'evaluateur' | 'agent';
 }) {
@@ -115,10 +121,10 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   const crepStatut = entretien.crep_statut || 'non_envoye';
   // Agent ou évaluateur sans adresse e-mail : pas de circuit parapheur, on imprime, on fait signer puis on téléverse le PDF signé.
   const noMail = !(entretien.agent_email || '').trim() || !(entretien.evaluator_email || '').trim();
-  const canSend = !isAgent && canEdit && eSignEnabled && !noMail && entretien.statut === 'realise' && entretien.evaluation_statut === 'soumis' && crepStatut === 'non_envoye';
+  const canSend = !isAgent && canEdit && canValidate && eSignEnabled && !noMail && entretien.statut === 'realise' && entretien.evaluation_statut === 'soumis' && crepStatut === 'non_envoye';
   const hasSigned = !!entretien.crep_signed_at || (crepStatut === 'en_signature' && entretien.crep_parapheur_status === 'termine');
   const simpleMode = entretien.campaign_simple === true;   // mode simple : aucun téléversement de CREP signé côté évaluateur
-  const canUploadSigned = !simpleMode && !isAgent && entretien.statut === 'realise' && entretien.evaluation_statut === 'soumis'
+  const canUploadSigned = canHandle && !simpleMode && !isAgent && entretien.statut === 'realise' && entretien.evaluation_statut === 'soumis'
     && (crepStatut === 'non_envoye' || crepStatut === 'signe_papier' || (crepStatut === 'en_signature' && ['refuse', 'annule'].includes(entretien.crep_parapheur_status || '')));
   const agentCanValidate = isAgent && eSignEnabled && crepStatut === 'envoye_agent';
 
@@ -133,6 +139,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
 
   const save = async (submit: boolean, allowIncomplete = false) => {
     setMsg(null); setMissing([]);
+    if (submit && !canValidate) { setMsg({ ok: false, text: 'Votre délégation ne comprend pas le droit de valider le compte rendu.' }); return; }
     if (submit) {
       const m = missingFields(crep, entretien.crep_definition);
       if (m.length && !allowIncomplete) { await showMissing(m); return; }
@@ -205,6 +212,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   };
 
   const sendToAgent = async () => {
+    if (!canValidate) { setMsg({ ok: false, text: 'Votre délégation ne comprend pas le droit de valider le compte rendu.' }); return; }
     if (!(await confirm('Envoyer le compte rendu à l’agent·e ? Il pourra le relire, renseigner ses observations puis le valider pour signature. Vous ne pourrez plus le modifier.', { title: 'Envoyer à l’agent·e', confirmLabel: 'Envoyer' }))) return;
     setBusy('send'); setMsg(null);
     try {
@@ -500,7 +508,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         </div>
       )}
       {!isAgent && (canEdit || entretien.statut === 'cloture') && (
-        <CrepParcours entretien={entretien} headers={headers} busy={busy !== null} onChanged={onSaved} onPrint={openPdf} offlineForm={entretien.offline_form === true} onOfflineDownload={downloadOfflineForm} onOfflineImport={importOfflineForm}
+        <CrepParcours entretien={entretien} headers={headers} busy={busy !== null} onChanged={onSaved} onPrint={canPrint ? openPdf : () => setMsg({ ok: false, text: 'Votre délégation ne comprend pas le droit d’imprimer le compte rendu.' })} offlineForm={entretien.offline_form === true} onOfflineDownload={downloadOfflineForm} onOfflineImport={importOfflineForm}
           onValidate={() => save(true)} onClose={closeEntretien} formVisible={formVisible} setFormVisible={setFormVisible}
           uploadSlot={canEdit && showImport && guided ? importEl : null} incomplete={incompleteAfterImport} onStep={setStep} scanReading={scanOn} isAdminUser={isAdminUser}
           onViewOriginal={() => { if (hasSigned) openSignedPdf(); else openScan(Math.max(0, (entretien.crep_scans || []).length - 1)); }} onViewDigital={openDigital} />

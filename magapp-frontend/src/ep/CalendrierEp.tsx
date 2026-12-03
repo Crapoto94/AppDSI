@@ -14,6 +14,8 @@ const GAP = 3;
 const p2 = (n: number) => String(n).padStart(2, '0');
 const iso = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+// Une date « AAAA-MM-JJ » plausible : une année à 4 chiffres, entre 2000 et 2100
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number(s.slice(0, 4)) >= 2000 && Number(s.slice(0, 4)) <= 2100;
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const monday = (d: Date) => addDays(d, -((d.getDay() + 6) % 7));
 const long = (s: string) => parse(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -45,30 +47,53 @@ export default function CalendrierEp() {
       .catch(e => { setError(e?.response?.data?.message || 'Chargement impossible.'); setRows([]); });
   }, [campaignId, headers]);
 
+  const campaign = useMemo(() => campaigns.find(c => c.id === campaignId) || null, [campaigns, campaignId]);
   const directions = useMemo(() => [...new Set((rows || []).map(r => r.direction).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')), [rows]);
   const byDay = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of rows || []) {
       const d = String(r.date_entretien || '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || (dir && r.direction !== dir)) continue;
+      if (!isDay(d) || (dir && r.direction !== dir)) continue;
       if (!m.has(d)) m.set(d, []);
       m.get(d)!.push(r);
     }
     return m;
   }, [rows, dir]);
+  // Dates programmées aberrantes (année 0026, 2202…) : signalées, jamais prises en compte dans le calendrier
+  const invalides = useMemo(() => (rows || []).filter(r => {
+    const d = String(r.date_entretien || '').slice(0, 10);
+    return !!d && !isDay(d) && (!dir || r.direction === dir);
+  }).length, [rows, dir]);
 
-  // Du mois du premier entretien (ou du mois en cours) jusqu’à la fin du mois de mai suivant
+  // Fenêtre du calendrier : les dates de la campagne, étendues aux entretiens réellement programmés
   const { weeks, fin } = useMemo(() => {
+    const annee = campaign?.annee || new Date().getFullYear();
     const dates = [...byDay.keys()].sort();
-    const today = new Date();
-    const first = dates.length && parse(dates[0]) < today ? parse(dates[0]) : today;
-    const start = monday(new Date(first.getFullYear(), first.getMonth(), 1));
-    const end = new Date(first.getFullYear() + (first.getMonth() > 4 ? 1 : 0), 4, 31);
+    const debut = (campaign?.date_ouverture ? String(campaign.date_ouverture).slice(0, 10) : '') || '';
+    const term = (campaign?.date_limite_ep ? String(campaign.date_limite_ep).slice(0, 10) : '') || '';
+    let startRef = isDay(debut) ? parse(debut) : new Date(annee, 6, 1);
+    let endRef = isDay(term) ? parse(term) : new Date(annee + 1, 5, 30);
+    if (dates.length) {
+      const first = parse(dates[0]);
+      const last = parse(dates[dates.length - 1]);
+      if (first < startRef) startRef = first;
+      if (last > endRef) endRef = last;
+    }
+    const start = monday(new Date(startRef.getFullYear(), startRef.getMonth(), 1));
+    const end = new Date(endRef.getFullYear(), endRef.getMonth() + 1, 0);
     const out: string[][] = [];
     for (let w = start; w <= end; w = addDays(w, 7)) out.push(Array.from({ length: 7 }, (_, i) => iso(addDays(w, i))));
     return { weeks: out, fin: iso(end) };
-  }, [byDay]);
-  const apres = [...byDay.entries()].filter(([d]) => d > fin).reduce((s, [, l]) => s + l.length, 0);
+  }, [byDay, campaign]);
+  // Entretiens programmés en dehors des dates de la campagne
+  const horsPeriode = useMemo(() => {
+    const debut = campaign?.date_ouverture ? String(campaign.date_ouverture).slice(0, 10) : '';
+    const term = campaign?.date_limite_ep ? String(campaign.date_limite_ep).slice(0, 10) : '';
+    if (!isDay(debut) && !isDay(term)) return { n: 0, debut: '', term: '' };
+    let n = 0;
+    for (const [d, l] of byDay) if ((isDay(debut) && d < debut) || (isDay(term) && d > term)) n += l.length;
+    return { n, debut: isDay(debut) ? debut : '', term: isDay(term) ? term : '' };
+  }, [byDay, campaign]);
   const max = Math.max(1, ...[...byDay.values()].map(l => l.length));
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((n / max) * 4))));
   const total = [...byDay.values()].reduce((s, l) => s + l.length, 0);
@@ -116,7 +141,8 @@ export default function CalendrierEp() {
               })}
             </div>
           </div>
-          {apres > 0 && <div style={{ fontSize: 12, fontWeight: 700, color: '#b45309', marginTop: 6 }}>{apres} entretien{apres > 1 ? 's' : ''} programmé{apres > 1 ? 's' : ''} après le 31 mai, hors du calendrier.</div>}
+          {invalides > 0 && <div style={{ fontSize: 12, fontWeight: 700, color: COLORS.danger, marginTop: 6 }}>{invalides} entretien{invalides > 1 ? 's' : ''} avec une date invalide (année hors 2000–2100), non affiché{invalides > 1 ? 's' : ''} : corrigez la date de rendez-vous de cet entretien.</div>}
+          {horsPeriode.n > 0 && <div style={{ fontSize: 12, fontWeight: 700, color: '#b45309', marginTop: 6 }}>{horsPeriode.n} entretien{horsPeriode.n > 1 ? 's' : ''} programmé{horsPeriode.n > 1 ? 's' : ''} hors de la période de campagne{horsPeriode.debut || horsPeriode.term ? ` (${[horsPeriode.debut, horsPeriode.term].filter(Boolean).map(d => d.split('-').reverse().join('/')).join(' → ')})` : ''}.</div>}
           <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', alignItems: 'center', fontSize: 11, color: COLORS.muted, marginTop: 8 }}>
             <span style={{ marginRight: 'auto' }}>Cliquez sur un jour pour voir ses entretiens. Le jour même est entouré en orange.</span>
             Moins {SCALE.map(c => <span key={c} style={{ width: CELL, height: CELL, borderRadius: 3, background: c, display: 'inline-block' }} />)} Plus (jusqu’à {max} par jour)

@@ -105,7 +105,7 @@ const SOURCE_META: Record<Task['source'], {
 };
 
 const STATUT_CYCLE = ['a_faire', 'en_cours', 'terminé'] as const;
-const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse', 'abandonnee'];
+const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse', 'abandonnee', 'sans_objet'];
 
 function daysUntil(d: string | null): number | null {
   if (!d) return null;
@@ -153,6 +153,7 @@ function statusBadge(statut: string) {
     terminee: { bg: '#dcfce7', color: '#16a34a', label: 'Terminé' },
     refuse:   { bg: '#fee2e2', color: '#dc2626', label: 'Refusé' },
     abandonnee: { bg: '#e2e8f0', color: '#475569', label: 'Abandonnée' },
+    sans_objet: { bg: '#f1f5f9', color: '#94a3b8', label: 'Sans objet' },
   };
   const c = cfg[statut] || cfg.a_faire;
   return (
@@ -980,7 +981,7 @@ const MesTaches: React.FC = () => {
   // Texte indexé : tous les champs d'une tâche (bruts + libellés affichés).
   const haystack = useCallback((t: Task): string => {
     const cls = classById.get(classLinks[`${t.source}:${t.id}`]);
-    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', refuse: 'refuse', abandonnee: 'abandonnee abandonnée' };
+    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', refuse: 'refuse', abandonnee: 'abandonnee abandonnée', sans_objet: 'sans objet' };
     const fr = (d: string | null) => d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }) : '';
     return norm([
       t.description, t.source, SOURCE_META[t.source]?.label, t.source_title, t.responsable, t.created_by, t.taken_by,
@@ -1208,7 +1209,7 @@ const MesTaches: React.FC = () => {
                 <tbody>
                   {assignedTasks.map(t => {
                     const reasonKey = `assigned:${t.id}`;
-                    const isAbandoned = t.statut === 'abandonnee' || (!!t.refus_raison && t.statut !== 'refuse' && t.statut !== 'terminé' && t.statut !== 'en_cours');
+                    const isAbandoned = t.statut === 'abandonnee' || (!!t.refus_raison && !['refuse', 'terminé', 'terminee', 'en_cours', 'sans_objet'].includes(t.statut));
                     const hasReason = !!t.refus_raison;
                     const reasonOpen = expandedReasonIds.has(reasonKey);
                     return (
@@ -1252,7 +1253,7 @@ const MesTaches: React.FC = () => {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                               {(t.assignees || []).map(a => (
                                 <span key={a.username} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                                  <span style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0, background: ['terminé', 'terminee'].includes(a.statut) ? '#22c55e' : a.statut === 'en_cours' ? '#f59e0b' : a.statut === 'refuse' ? '#ef4444' : '#cbd5e1' }} />
+                                  <span style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0, background: ['terminé', 'terminee'].includes(a.statut) ? '#22c55e' : a.statut === 'en_cours' ? '#f59e0b' : a.statut === 'refuse' ? '#ef4444' : ['abandonnee', 'sans_objet'].includes(a.statut) ? '#94a3b8' : '#cbd5e1' }} />
                                   {a.name}
                                 </span>
                               ))}
@@ -1413,7 +1414,7 @@ const MesTaches: React.FC = () => {
                   const isDone = TERMINAL_STATUTS.includes(task.statut);
                   const isRefused = task.statut === 'refuse';
                   // Tolérance aux anciennes tâches abandonnées dont le statut était retombé en a_faire.
-                  const isAbandoned = task.statut === 'abandonnee' || (!!task.refus_raison && !isRefused && !isDone && task.statut !== 'en_cours');
+                  const isAbandoned = task.statut === 'abandonnee' || (!!task.refus_raison && !isRefused && !isDone && task.statut !== 'en_cours' && task.statut !== 'sans_objet');
                   const hasReason = !!task.refus_raison;
                   const reasonOpen = expandedReasonIds.has(key);
                   const isOverdue = !isDone && (daysUntil(task.echeance) ?? 1) < 0;

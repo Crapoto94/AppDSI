@@ -104,10 +104,15 @@ function splitBudget(label) {
 }
 
 function factureState(r) {
-    if (r.date_rejet) return 'FACTURE REFUSEE';
-    const st = String(r.statut || '').toUpperCase();
-    if (st.includes('MANDAT')) return 'FACTURE MANDATEE';
-    if (r.service_fait === 'valide') return 'SERVICE FAIT';
+    // EF_STATUT (r.statut) reste souvent « C » même sur une facture payée : l'étape réelle du
+    // circuit est FAC_AVANCEMENT (1 rapprochement, 3 service fait à valider, 8/10/13 service fait
+    // validé puis préliquidation, 14 liquidée-payée) et FACSUIVI.SERVICE_FAIT (r.service_fait).
+    // « À traiter » pour la DSI = service fait non encore validé, hors rejet et suspension.
+    const sf = String(r.service_fait || '').toLowerCase();
+    if (r.date_rejet || sf === 'rejete') return 'FACTURE REFUSEE';
+    if (String(r.statut || '').toUpperCase().includes('MANDAT')) return 'FACTURE MANDATEE';
+    if (sf === 'valide') return String(r.avancement || '').trim() === '14' ? 'FACTURE MANDATEE' : 'SERVICE FAIT';
+    if (r.date_suspension) return 'FACTURE SUSPENDUE';
     return 'FACTURE RECUE';
 }
 
@@ -250,12 +255,31 @@ async function readEngagementRows(year, opts = {}) {
     return { rows: await seditEngagements.readEngagementRows(year), source: 'sedit-live' };
 }
 
+/**
+ * L'API Sedit filtre les lignes et engagements sur le LIBELLÉ du budget (« PRINCIPAL »), alors que
+ * les écrans manipulent le CODE (« 00 ») : sans cette conversion, un filtre « 00 » ne ramène rien.
+ * Une valeur déjà libellé est renvoyée telle quelle.
+ */
+async function resolveBudgetParam(year, budget, actor, clientApp) {
+    const v = String(budget || '').trim();
+    if (!v) return undefined;
+    if (!/^\d{1,4}[A-Z]?$/i.test(v)) return v;
+    try {
+        const list = await api.budgets(year, { actor, clientApp });
+        const hit = (list || []).find(b => String(b.code || '').trim().toUpperCase() === v.toUpperCase()
+            && (!b.exercice || String(b.exercice) === String(year)));
+        return hit?.libelle ? String(hit.libelle).trim() : v;
+    } catch {
+        return v;
+    }
+}
+
 async function readBudgetLines({ exercice, scope, budget, actor, clientApp } = {}) {
     const y = parseInt(exercice, 10) || new Date().getFullYear();
     const source = await getSource();
     if (source === 'api') {
         const rows = await api.lignesBudgetaires(y, {
-            budget: scope === 'Ville' ? 'PRINCIPAL' : budget,
+            budget: scope === 'Ville' ? 'PRINCIPAL' : await resolveBudgetParam(y, budget, actor, clientApp),
             actor, clientApp,
         });
         return { rows: rows.map(mapBudgetLine), source: 'sedit-api' };
@@ -333,7 +357,7 @@ async function readBudgetSynthese({ exercice, scope, budget, actor, clientApp } 
     if (source !== 'api') return seditSynthese.getBudgetSynthese({ exercice: y, scope, budget });
     {
         const lines = (await api.lignesBudgetaires(y, {
-            budget: scope === 'Ville' ? 'PRINCIPAL' : budget, actor, clientApp,
+            budget: scope === 'Ville' ? 'PRINCIPAL' : await resolveBudgetParam(y, budget, actor, clientApp), actor, clientApp,
         })).map(mapBudgetLine);
         const groups = new Map();
         for (const l of lines) {

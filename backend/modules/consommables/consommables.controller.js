@@ -2,9 +2,28 @@ const { pgDb, getSqlite } = require('../../shared/database');
 const XLSX = require('xlsx');
 const path = require('path');
 const fs = require('fs');
+const stockService = require('./consommables_stock.service');
+const recapService = require('./consommables_recap.service');
 
 let sendMailFn = null;
-const setSendMail = (fn) => { sendMailFn = fn; };
+const setSendMail = (fn) => { sendMailFn = fn; recapService.setSendMail(fn); };
+
+function sendStockError(res, error, fallback) {
+  if (error instanceof stockService.StockError) return res.status(error.status).json({ error: error.message });
+  console.error(`[Consommables] ${fallback}:`, error);
+  return res.status(500).json({ error: fallback, details: error.message });
+}
+
+/** Stock saisi dans le catalogue : entier positif, null si non fourni. */
+function parseStock(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : NaN;
+}
+
+const quantityCell = (a) => a.quantite_stock > 0
+  ? `${a.quantite} (dont ${a.quantite_stock} fourni(s) depuis le stock)`
+  : a.quantite;
 
 // Détermine la table organigramme à utiliser : v2 en priorité, repli sur v1 si vide.
 // Aligné sur /api/admin/rh/organisation-chart (page Organigramme & Hiérarchie).
@@ -355,6 +374,8 @@ const controller = {
               'designation', cc.designation,
               'code_fabricant', cc.code_fabricant,
               'quantite', ra.quantite,
+              'quantite_stock', ra.quantite_stock,
+              'stock', cc.stock,
               'ref_commande', cc.ref_commande
             )
             ORDER BY ra.id
@@ -454,23 +475,10 @@ const controller = {
       const { requestId } = req.params;
       const { status, order_number, tier, total_amount_ttc, is_school, articles } = req.body;
 
-      // Si des articles sont fournis (cas d'une commande avec modification de quantité)
+      // Si des articles sont fournis (cas d'une commande avec modification de quantité),
+      // ce sont les quantités à commander : la part servie par le stock est conservée.
       if (articles && Array.isArray(articles)) {
-        await pgDb.run('DELETE FROM request_articles WHERE request_id = $1', [requestId]);
-        for (const article of articles) {
-          // Si l'article a une quantité > 0, on l'ajoute
-          if (article.quantite > 0) {
-            // On a besoin du catalog_id. Si le frontend envoie 'catalog_id', on l'utilise.
-            // Sinon on essaie de le retrouver via l'article name (moins fiable)
-            const catId = article.catalog_id || article.id;
-            if (catId) {
-              await pgDb.run(
-                'INSERT INTO request_articles (request_id, catalog_id, quantite) VALUES ($1, $2, $3)',
-                [requestId, catId, article.quantite]
-              );
-            }
-          }
-        }
+        await stockService.replaceRequestLines(requestId, articles, status === 'ordered' ? 'toOrder' : 'total');
       }
 
       const query = `
@@ -499,13 +507,13 @@ const controller = {
           );
 
           const updatedArticles = await pgDb.all(`
-            SELECT cc.article, ra.quantite FROM request_articles ra
+            SELECT cc.article, ra.quantite, ra.quantite_stock FROM request_articles ra
             JOIN consumable_catalog cc ON ra.catalog_id = cc.id
             WHERE ra.request_id = $1
           `, [requestId]);
           
           const articlesHtml = updatedArticles.map(a =>
-            `<tr><td style="padding:8px;border:1px solid #e2e8f0">${a.article}</td><td style="padding:8px;border:1px solid #e2e8f0;text-align:center">${a.quantite}</td></tr>`
+            `<tr><td style="padding:8px;border:1px solid #e2e8f0">${a.article}</td><td style="padding:8px;border:1px solid #e2e8f0;text-align:center">${quantityCell(a)}</td></tr>`
           ).join('');
 
           const vars = {
@@ -558,8 +566,7 @@ const controller = {
 
       res.json(updated);
     } catch (error) {
-      console.error('[Consommables] Error updating request status:', error);
-      res.status(500).json({ error: 'Erreur lors de la mise à jour', details: error.message });
+      sendStockError(res, error, 'Erreur lors de la mise à jour');
     }
   },
 
@@ -567,12 +574,71 @@ const controller = {
   async deleteRequest(req, res) {
     try {
       const { requestId } = req.params;
-      await pgDb.run('DELETE FROM request_articles WHERE request_id = $1', [requestId]);
-      await pgDb.run('DELETE FROM consumable_requests WHERE id = $1', [requestId]);
+      await stockService.deleteRequestWithStock(requestId);
       res.json({ message: 'Demande supprimée' });
     } catch (error) {
-      console.error('[Consommables] Error deleting request:', error);
-      res.status(500).json({ error: 'Erreur lors de la suppression', details: error.message });
+      sendStockError(res, error, 'Erreur lors de la suppression');
+    }
+  },
+
+  // Prélever (ou remettre) dans le stock tout ou partie d'une demande
+  async setRequestStock(req, res) {
+    try {
+      const requestId = parseInt(req.params.requestId, 10);
+      const lines = req.body?.lines;
+      if (!requestId || !Array.isArray(lines)) return res.status(400).json({ error: 'Données invalides' });
+      res.json(await stockService.setStockForRequest(requestId, lines));
+    } catch (error) {
+      sendStockError(res, error, 'Erreur lors du prélèvement dans le stock');
+    }
+  },
+
+  // ===== RESPONSABLES DES CONSOMMABLES =====
+
+  async getManagers(req, res) {
+    try {
+      res.json(await recapService.listManagers());
+    } catch (error) {
+      sendStockError(res, error, 'Erreur lors de la récupération des responsables');
+    }
+  },
+
+  async addManager(req, res) {
+    try {
+      const username = String(req.body?.username || '').trim();
+      const displayName = String(req.body?.displayName || '').trim();
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      if (!/^[^\s@,;]+@[^\s@,;]+$/.test(email)) {
+        return res.status(400).json({ error: "Cet agent n'a pas d'adresse e-mail exploitable" });
+      }
+      const existing = await pgDb.get('SELECT id FROM hub_consommables.managers WHERE LOWER(email) = $1', [email]);
+      if (existing) return res.status(409).json({ error: 'Cet agent est déjà responsable des consommables' });
+      await pgDb.run(
+        'INSERT INTO hub_consommables.managers (username, display_name, email, added_by) VALUES ($1, $2, $3, $4)',
+        [username || null, displayName || username || email, email, req.user?.username || null]
+      );
+      res.status(201).json({ message: 'Responsable ajouté' });
+    } catch (error) {
+      sendStockError(res, error, "Erreur lors de l'ajout du responsable");
+    }
+  },
+
+  async deleteManager(req, res) {
+    try {
+      await pgDb.run('DELETE FROM hub_consommables.managers WHERE id = $1', [parseInt(req.params.managerId, 10) || 0]);
+      res.json({ message: 'Responsable retiré' });
+    } catch (error) {
+      sendStockError(res, error, 'Erreur lors du retrait du responsable');
+    }
+  },
+
+  async sendRecapNow(req, res) {
+    try {
+      const result = await recapService.sendRecap();
+      if (!result.sent) return res.status(400).json({ error: result.reason || 'Aucun envoi' });
+      res.json(result);
+    } catch (error) {
+      sendStockError(res, error, "Erreur lors de l'envoi du récap");
     }
   },
 
@@ -611,19 +677,11 @@ const controller = {
       }
 
       if (Array.isArray(b.articles)) {
-        for (const a of b.articles) {
-          const raId = Number(a.id);
-          const qty = Number(a.quantite);
-          if (!raId || Number.isNaN(qty)) continue;
-          if (qty <= 0) await pgDb.run('DELETE FROM request_articles WHERE id = $1 AND request_id = $2', [raId, requestId]);
-          else await pgDb.run('UPDATE request_articles SET quantite = $1 WHERE id = $2 AND request_id = $3', [qty, raId, requestId]);
-        }
-        await pgDb.run('UPDATE consumable_requests SET updated_at = NOW() WHERE id = $1', [requestId]);
+        await stockService.updateLineQuantities(requestId, b.articles);
       }
       res.json({ message: 'Demande mise à jour' });
     } catch (error) {
-      console.error('[Consommables] Error updating request info:', error);
-      res.status(500).json({ error: 'Erreur lors de la mise à jour', details: error.message });
+      sendStockError(res, error, 'Erreur lors de la mise à jour');
     }
   },
 
@@ -632,13 +690,7 @@ const controller = {
       const { requestId } = req.params;
       const { articles } = req.body;
 
-      await pgDb.run('DELETE FROM request_articles WHERE request_id = $1', [requestId]);
-      for (const article of articles) {
-        await pgDb.run(
-          'INSERT INTO request_articles (request_id, catalog_id, quantite) VALUES ($1, $2, $3)',
-          [requestId, article.id, article.quantite]
-        );
-      }
+      await stockService.replaceRequestLines(requestId, articles || []);
       await pgDb.run('UPDATE consumable_requests SET updated_at = NOW() WHERE id = $1', [requestId]);
 
       // Récupérer la demande mise à jour
@@ -684,8 +736,7 @@ const controller = {
 
       res.json({ message: 'Demande mise à jour' });
     } catch (error) {
-      console.error('[Consommables] Error updating request:', error);
-      res.status(500).json({ error: 'Erreur lors de la mise à jour', details: error.message });
+      sendStockError(res, error, 'Erreur lors de la mise à jour');
     }
   },
 
@@ -725,7 +776,10 @@ const controller = {
               'designation', cc.designation,
               'code_fabricant', cc.code_fabricant,
               'ref_commande', cc.ref_commande,
-              'quantite', ra.quantite
+              'quantite', ra.quantite,
+              'quantite_stock', ra.quantite_stock,
+              'stock', cc.stock,
+              'line_id', ra.id
             )
             ORDER BY cc.article
           ) FILTER (WHERE ra.id IS NOT NULL) as articles
@@ -840,6 +894,7 @@ const controller = {
           cc.article,
           cc.code_fabricant,
           cc.ref_commande,
+          cc.stock,
           cc.created_at,
           (SELECT COUNT(*) FROM consumable_requests cr WHERE cr.type_id = cc.type_id) as type_request_count
         FROM consumable_catalog cc
@@ -866,6 +921,7 @@ const controller = {
           cc.article,
           cc.code_fabricant,
           cc.ref_commande,
+          cc.stock,
           cc.created_at
         FROM consumable_catalog cc
         WHERE cc.type_id = $1
@@ -890,13 +946,15 @@ const controller = {
       if (!type_id || (!article && !designation)) {
         return res.status(400).json({ error: 'type_id et (désignation ou article) sont requis' });
       }
+      const stock = parseStock(req.body.stock);
+      if (Number.isNaN(stock)) return res.status(400).json({ error: 'Le stock doit être un entier positif' });
 
       const query = `
-        INSERT INTO consumable_catalog (type_id, designation, article, code_fabricant, ref_commande)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO consumable_catalog (type_id, designation, article, code_fabricant, ref_commande, stock)
+        VALUES ($1, $2, $3, $4, $5, $6)
       `;
 
-      const result = await pgDb.run(query, [type_id, designation || '', article, code_fabricant || '', ref_commande || '']);
+      const result = await pgDb.run(query, [type_id, designation || '', article, code_fabricant || '', ref_commande || '', stock ?? 0]);
 
       res.status(201).json({
         id: result.lastID,
@@ -924,15 +982,18 @@ const controller = {
       if (!article && !designation) {
         return res.status(400).json({ error: 'Désignation ou article requis' });
       }
+      // Stock absent = inchangé (évite d'écraser un prélèvement fait entre-temps).
+      const stock = parseStock(req.body.stock);
+      if (Number.isNaN(stock)) return res.status(400).json({ error: 'Le stock doit être un entier positif' });
 
       const query = `
         UPDATE consumable_catalog
-        SET designation = $1, article = $2, code_fabricant = $3, ref_commande = $4
+        SET designation = $1, article = $2, code_fabricant = $3, ref_commande = $4, stock = COALESCE($6, stock)
         WHERE id = $5
         RETURNING *
       `;
 
-      const result = await pgDb.all(query, [designation || '', article, code_fabricant || '', ref_commande || '', articleId]);
+      const result = await pgDb.all(query, [designation || '', article, code_fabricant || '', ref_commande || '', articleId, stock]);
 
       if (result.length === 0) {
         return res.status(404).json({ error: 'Article non trouvé' });
@@ -1088,7 +1149,7 @@ const controller = {
     if (request.ar_sent_at && !force) return { sent: false, already: true, code: request.ar_code };
 
     const articles = await pgDb.all(
-      `SELECT ra.quantite, cc.article, cc.designation, cc.ref_commande, cc.code_fabricant, cc.prix_ttc
+      `SELECT ra.quantite, ra.quantite_stock, cc.article, cc.designation, cc.ref_commande, cc.code_fabricant, cc.prix_ttc
        FROM hub_consommables.request_articles ra
        JOIN hub_consommables.consumable_catalog cc ON cc.id = ra.catalog_id
        WHERE ra.request_id = $1 ORDER BY ra.id`,
@@ -1102,7 +1163,7 @@ const controller = {
       ? articles.map(a => `<tr>
           <td style="padding:8px;border:1px solid #e2e8f0">${esc(a.article)}</td>
           <td style="padding:8px;border:1px solid #e2e8f0">${esc(a.designation || '')}</td>
-          <td style="padding:8px;border:1px solid #e2e8f0;text-align:center">${Number(a.quantite) || 0}</td>
+          <td style="padding:8px;border:1px solid #e2e8f0;text-align:center">${quantityCell(a)}</td>
           <td style="padding:8px;border:1px solid #e2e8f0;text-align:right">${a.prix_ttc != null ? Number(a.prix_ttc).toFixed(2) + ' €' : '—'}</td>
         </tr>`).join('')
       : '<tr><td colspan="4" style="padding:8px;border:1px solid #e2e8f0;color:#64748b">Aucun article détaillé.</td></tr>';
@@ -1338,7 +1399,7 @@ async function buildTicketDraft(requestId, existingRequest = null) {
     request.type_name = t?.name || 'demande';
   }
   const articles = await pgDb.all(
-    `SELECT ra.quantite, cc.article, cc.designation, cc.ref_commande, cc.code_fabricant
+    `SELECT ra.quantite, ra.quantite_stock, cc.article, cc.designation, cc.ref_commande, cc.code_fabricant
      FROM hub_consommables.request_articles ra
      JOIN hub_consommables.consumable_catalog cc ON cc.id = ra.catalog_id
      WHERE ra.request_id = $1 ORDER BY ra.id`,
@@ -1360,7 +1421,7 @@ async function buildTicketDraft(requestId, existingRequest = null) {
   if (articles.length) {
     for (const a of articles) {
       const ref = a.ref_commande || a.code_fabricant || '—';
-      lines.push(`- ${a.article || '—'}${a.designation ? ` — ${a.designation}` : ''} — réf. ${ref} — qté ${Number(a.quantite) || 0}`);
+      lines.push(`- ${a.article || '—'}${a.designation ? ` — ${a.designation}` : ''} — réf. ${ref} — qté ${quantityCell(a)}`);
     }
   } else {
     lines.push('- Aucun article détaillé : demande reçue par mail, à qualifier depuis la pièce jointe.');

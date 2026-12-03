@@ -130,7 +130,7 @@ chat/logs/
 chat/dist/
 
 # EP de l annee precedente (donnees RH nominatives, jamais versionnees)
-EP/
+/EP/
 
 # Deploiement DMZ (local uniquement)
 pulldmz.ini

@@ -21,7 +21,7 @@ const SOURCE_LABELS: Record<string, string> = {
   rencontre: 'Réunion BUD', revue: 'Revue', transcript: 'Transcript', todo: 'Microsoft Todo',
 };
 const SOURCE_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#dc2626', '#db2777', '#64748b'];
-const TERMINAL = ['terminé', 'terminee', 'refuse', 'abandonnee'];
+const TERMINAL = ['terminé', 'terminee', 'refuse', 'abandonnee', 'sans_objet'];
 
 const PERIODS = [
   { v: 7, l: '7 jours', gran: 'day' },

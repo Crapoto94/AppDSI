@@ -230,6 +230,11 @@ router.get('/:id/assignees', authenticateJWT, async (req, res) => {
         res.json(rows);
     } catch (e) { res.status(500).json({ message: e.message }); }
 });
+router.get('/:id/closure-check', authenticateJWT, async (req, res) => {
+    try {
+        res.json(await require('./services/closure.service').getClosureCheck(req.params.id));
+    } catch (e) { res.status(500).json({ message: e.message }); }
+});
 router.post('/:id/status', authenticateJWT, (req, res) => controller.changeStatus(req, res));
 router.post('/:id/solution', authenticateJWT, (req, res) => controller.setSolution(req, res));
 router.post('/:id/reopen', authenticateJWT, (req, res) => controller.reopen(req, res));

@@ -26,7 +26,8 @@ export interface KpiSnapshot {
     value?: number;
     text?: string | null;
     sub?: string;
-    items?: { label: string; value?: number; text?: string; sub?: string }[];
+    items?: { label: string; value?: number; text?: string; text2?: string; sub?: string }[];
+    columns?: string[];
     series?: Record<string, any>[];
     seriesKeys?: KpiSeriesKey[];
   };
@@ -164,11 +165,14 @@ export default function KpiSnapshots({
         {snapshots!.map(s => {
           const isChart = s.display === 'chart' || s.kind === 'chart' || !!(s.current as any)?.series;
           const items = s.current?.items || [];
+          // Charge par groupe / service : carte élargie, toutes les lignes visibles.
+          const isWorkload = /^(tickets\.ouverts|taches\.a_faire)_par_/.test(s.key);
+          const columns = s.current?.columns;
           return (
           <div key={s.key + (s.name || '')} title={s.error || ''} style={{
             background: '#fff', border: `1px solid ${s.error ? '#fecaca' : '#e2e8f0'}`, borderRadius: 10,
             padding: '.55rem .7rem', minWidth: 0,
-            ...(isChart ? { gridColumn: '1 / -1' } : {}),
+            ...(isChart ? { gridColumn: '1 / -1' } : isWorkload ? { gridColumn: 'span 2' } : {}),
           }}>
             <div style={{ fontSize: '.74rem', fontWeight: 800, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.name}>{s.name}</div>
             <div style={{ fontSize: '.66rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4, marginTop: 1 }}>
@@ -190,14 +194,21 @@ export default function KpiSnapshots({
             ) : isChart ? (
               <KpiChart snapshot={s} />
             ) : items.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 6, maxHeight: 190, overflowY: 'auto' }}>
-                {items.slice(0, 15).map((it, idx) => (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 6, maxHeight: isWorkload ? 640 : 190, overflowY: 'auto' }}>
+                {columns && (
+                  <div style={{ display: 'flex', gap: 8, fontSize: '.66rem', fontWeight: 800, color: '#64748b', borderBottom: '1px solid #e2e8f0', paddingBottom: 2 }}>
+                    <div style={{ flex: 1 }}>Groupe</div>
+                    {columns.map(c => <div key={c} style={{ width: 72, textAlign: 'right' }}>{c}</div>)}
+                  </div>
+                )}
+                {(isWorkload ? items : items.slice(0, 15)).map((it, idx) => (
                   <div key={`${it.label}-${idx}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '.73rem', lineHeight: 1.25 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={it.label}>{it.label}</div>
                       {it.sub && <div style={{ color: '#94a3b8', fontSize: '.66rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={it.sub}>{it.sub}</div>}
                     </div>
-                    <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>{it.text || (it.value != null ? fmt(it.value) : '')}</b>
+                    <b style={{ color: '#0f172a', whiteSpace: 'nowrap', ...(columns ? { width: 72, textAlign: 'right' as const } : {}) }}>{it.text || (it.value != null ? fmt(it.value) : '')}</b>
+                    {columns && <b style={{ color: '#0f172a', whiteSpace: 'nowrap', width: 72, textAlign: 'right' }}>{it.text2}</b>}
                   </div>
                 ))}
               </div>

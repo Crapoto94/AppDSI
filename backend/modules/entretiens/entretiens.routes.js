@@ -30,6 +30,13 @@ router.post('/evaluateur/agents/:id/claim', authenticateJWT, ctrl.claimAgent);
 router.post('/print/crep', authenticateJWT, ctrl.printCrep);
 router.get('/audit-logs', authenticateJWT, ctrl.auditLogs);
 
+// Délégations d'actions entre pairs (évaluateur → agent choisi dans l'AD)
+router.get('/delegations', authenticateJWT, ctrl.delegationList);
+router.get('/delegations/search', authenticateJWT, ctrl.delegationSearch);
+router.get('/delegations/activity', authenticateJWT, ctrl.delegationList);
+router.post('/delegations', authenticateJWT, ctrl.delegationCreate);
+router.delete('/delegations/:id', authenticateJWT, ctrl.delegationRevoke);
+
 // Campagnes
 router.get('/campaigns', authenticateJWT, ctrl.listCampaigns);
 router.post('/campaigns', authenticateJWT, ctrl.createCampaign);

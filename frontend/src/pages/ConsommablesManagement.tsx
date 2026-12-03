@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import DesignationImagesManager from './DesignationImagesManager';
+import { ConsommablesManagers, StockBadge, StockModal, canUseStock, hasStockAction } from './ConsommablesStock';
+import type { StockLine } from './ConsommablesStock';
 import AgentPresenceBadge from '../components/AgentPresenceBadge';
 import DocumentViewer from '../components/DocumentViewer';
 import { openAttachmentViewer } from '../components/AttachmentViewer';
@@ -28,6 +30,7 @@ interface ConsumableArticle {
   article: string;
   code_fabricant?: string;
   ref_commande: string;
+  stock?: number;
   type_id?: number;
   type_name?: string;
   type_display_name?: string;
@@ -44,9 +47,9 @@ interface ConsumableRequest {
   nom_referent: string;
   tel_complet: string;
   type_consommable: string;
-  articles: { id: number; catalog_id?: number; article: string; designation?: string; code_fabricant?: string; quantite: number; ref_commande: string }[];
+  articles: { id: number; catalog_id?: number; article: string; designation?: string; code_fabricant?: string; quantite: number; ref_commande: string; quantite_stock?: number; stock?: number }[];
   created_at: string;
-  status: 'pending' | 'approved' | 'rejected' | 'ordered' | 'closed';
+  status: 'pending' | 'approved' | 'rejected' | 'ordered' | 'closed' | 'served';
   order_number?: string;
   tier?: string;
   total_amount_ttc?: number;
@@ -124,7 +127,8 @@ const ConsommablesManagement: React.FC = () => {
   console.log('[Consommables] Authorized URLs:', user?.authorized_urls);
   console.log('[Consommables] isAdminForConsommables:', isAdminForConsommables);
 
-  const [activeTab, setActiveTab] = useState<'requests' | 'catalog' | 'images' | 'recap'>('requests');
+  const [activeTab, setActiveTab] = useState<'requests' | 'catalog' | 'images' | 'recap' | 'managers'>('requests');
+  const [stockRequest, setStockRequest] = useState<{ id: number; lines: StockLine[] } | null>(null);
   const [requests, setRequests] = useState<ConsumableRequest[]>([]);
   // Visionneuse du fichier original (.eml) des demandes reçues par mail.
   const [viewerDocId, setViewerDocId] = useState<number | null>(null);
@@ -200,7 +204,8 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
     designation: '',
     article: '',
     code_fabricant: '',
-    ref_commande: ''
+    ref_commande: '',
+    stock: ''
   });
 
   useEffect(() => {
@@ -534,7 +539,12 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
   };
 
   const handleDeleteRequest = async (requestId: number) => {
-    if (!window.confirm('Êtes-vous sûr de vouloir supprimer cette demande ?')) return;
+    const request = requests.find(r => r.id === requestId);
+    const reserved = request && !request.archived && ['pending', 'approved'].includes(request.status)
+      ? (request.articles || []).reduce((sum, a) => sum + (a.quantite_stock || 0), 0)
+      : 0;
+    const note = reserved ? `\n${reserved} unité(s) prise(s) dans le stock y seront remises.` : '';
+    if (!window.confirm(`Êtes-vous sûr de vouloir supprimer cette demande ?${note}`)) return;
     try {
       await axios.delete(`/api/consumable/admin/${requestId}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -706,7 +716,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
 
   const handleAddCatalogArticle = () => {
     setEditingArticle(null);
-    setCatalogFormData({ type_id: selectedType || 0, designation: '', article: '', code_fabricant: '', ref_commande: '' });
+    setCatalogFormData({ type_id: selectedType || 0, designation: '', article: '', code_fabricant: '', ref_commande: '', stock: '0' });
     setShowCatalogForm(true);
   };
 
@@ -717,7 +727,8 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
       designation: article.designation || '',
       article: article.article,
       code_fabricant: article.code_fabricant || '',
-      ref_commande: article.ref_commande || ''
+      ref_commande: article.ref_commande || '',
+      stock: String(article.stock ?? 0)
     });
     setShowCatalogForm(true);
   };
@@ -734,7 +745,11 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
     try {
       setError('');
       if (editingArticle) {
-        await axios.put(`/api/consumable/admin/catalog/${editingArticle.id}`, catalogFormData, {
+        // Le stock n'est envoyé que s'il a été modifié, pour ne pas écraser un prélèvement.
+        const payload = catalogFormData.stock === String(editingArticle.stock ?? 0)
+          ? { ...catalogFormData, stock: undefined }
+          : catalogFormData;
+        await axios.put(`/api/consumable/admin/catalog/${editingArticle.id}`, payload, {
           headers: { Authorization: `Bearer ${token}` }
         });
         alert('Article mis à jour');
@@ -746,7 +761,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
       }
       setShowCatalogForm(false);
       setEditingArticle(null);
-      setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '' });
+      setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '', stock: '' });
       loadCatalogArticles();
     } catch (err: any) {
       const errorMsg = err.response?.data?.error || 'Erreur lors de la sauvegarde';
@@ -809,6 +824,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
       case 'ordered': return { background: '#dbeafe', color: '#1e40af', border: '1px solid #93c5fd' };
       case 'rejected': return { background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5' };
       case 'closed': return { background: '#e2e8f0', color: '#334155', border: '1px solid #cbd5e1' };
+      case 'served': return { background: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe' };
       default: return { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' };
     }
   };
@@ -819,6 +835,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
       case 'ordered': return 'Commandé';
       case 'rejected': return 'Rejeté';
       case 'closed': return 'Clôturée (ticket)';
+      case 'served': return 'Servie par le stock';
       default: return 'En attente';
     }
   };
@@ -870,6 +887,18 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                 }}
               >
                 <ListChecks size={16} /> Récap
+              </button>
+              <button
+                onClick={() => { setActiveTab('managers'); }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 8,
+                  padding: '10px 20px', borderRadius: 8, fontWeight: 600, fontSize: 14,
+                  border: 'none', cursor: 'pointer', transition: 'all 0.2s',
+                  background: activeTab === 'managers' ? 'var(--secondary-color)' : 'transparent',
+                  color: activeTab === 'managers' ? 'white' : '#64748b',
+                }}
+              >
+                <User size={16} /> Responsables
               </button>
             </div>
           )}
@@ -1658,7 +1687,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
 
             {/* Requests list */}
             {!loading && adminTab === 'commander' && isAdminForConsommables ? (
-              <ConsommablesACommander token={token!} />
+              <ConsommablesACommander token={token!} onChanged={loadRequests} />
             ) : (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
@@ -1809,6 +1838,9 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                               <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Désignation</th>
                               <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Réf.</th>
                               <th style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Qté</th>
+                              {isAdminForConsommables && (
+                                <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Stock dispo</th>
+                              )}
                             </tr>
                           </thead>
                           <tbody>
@@ -1818,6 +1850,9 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                                 <td style={{ padding: '8px 12px', color: '#64748b' }}>{a.designation || '—'}</td>
                                 <td style={{ padding: '8px 12px', color: '#64748b' }}>{a.ref_commande || '—'}</td>
                                 <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: 'var(--primary-color)' }}>{a.quantite}</td>
+                                {isAdminForConsommables && (
+                                  <td style={{ padding: '8px 12px' }}><StockBadge line={a} /></td>
+                                )}
                               </tr>
                             ))}
                           </tbody>
@@ -1861,6 +1896,12 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                                     title="Prévisualiser le ticket, modifier son corps puis le créer"
                                     style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: '#0f766e', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
                                     <Ticket size={14} /> Créer un ticket
+                                  </button>
+                                )}
+                                {canUseStock(request.status, request.archived) && hasStockAction(request.articles) && (
+                                  <button onClick={() => setStockRequest({ id: request.id, lines: request.articles })}
+                                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: 6, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                                    <Package size={14} /> Prendre dans le stock
                                   </button>
                                 )}
                                 {request.status === 'pending' && (
@@ -2029,7 +2070,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                       {editingArticle ? 'Modifier un Article' : 'Ajouter un Article'}
                     </h2>
                     <button
-                      onClick={() => { setShowCatalogForm(false); setEditingArticle(null); setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '' }); }}
+                      onClick={() => { setShowCatalogForm(false); setEditingArticle(null); setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '', stock: '' }); }}
                       style={{ background: 'none', border: 'none', fontSize: 24, cursor: 'pointer', color: '#64748b', padding: 0 }}
                     >
                       ×
@@ -2111,9 +2152,16 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                         style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #e2e8f0', borderRadius: 8, fontSize: 14, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
                       />
                     </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Stock disponible</label>
+                      <input type="number" min={0} step={1} value={catalogFormData.stock}
+                        onChange={e => setCatalogFormData({ ...catalogFormData, stock: e.target.value })}
+                        style={{ width: '100%', padding: '10px 12px', border: '1.5px solid #e2e8f0', borderRadius: 8, fontSize: 14, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
+                      />
+                    </div>
                   </div>
                   <div style={{ display: 'flex', gap: 12, marginTop: 24 }}>
-                    <button onClick={() => { setShowCatalogForm(false); setEditingArticle(null); setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '' }); }}
+                    <button onClick={() => { setShowCatalogForm(false); setEditingArticle(null); setCatalogFormData({ type_id: 0, designation: '', article: '', code_fabricant: '', ref_commande: '', stock: '' }); }}
                       style={{ flex: 1, padding: '12px', border: '1.5px solid #e2e8f0', borderRadius: 8, background: 'white', color: '#64748b', cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
                       Annuler
                     </button>
@@ -2136,13 +2184,14 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                     <th style={{ padding: '14px 20px', textAlign: 'left', fontWeight: 700, color: 'white', fontSize: 13 }}>Désignation</th>
                     <th style={{ padding: '14px 20px', textAlign: 'left', fontWeight: 700, color: 'white', fontSize: 13 }}>Article</th>
                     <th style={{ padding: '14px 20px', textAlign: 'left', fontWeight: 700, color: 'white', fontSize: 13 }}>Code Fabricant</th>
+                    <th style={{ padding: '14px 20px', textAlign: 'center', fontWeight: 700, color: 'white', fontSize: 13 }}>Stock</th>
                     <th style={{ padding: '14px 20px', textAlign: 'right', fontWeight: 700, color: 'white', fontSize: 13 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredCatalogArticles.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ padding: '50px 20px', textAlign: 'center', color: '#94a3b8' }}>
+                      <td colSpan={7} style={{ padding: '50px 20px', textAlign: 'center', color: '#94a3b8' }}>
                         <Package size={40} style={{ display: 'block', margin: '0 auto 10px', opacity: 0.3 }} />
                         <p style={{ margin: 0, fontWeight: 600 }}>Aucun article trouvé</p>
                       </td>
@@ -2170,6 +2219,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                         <td style={{ padding: '12px 20px', color: '#64748b', fontSize: 13 }}>{article.designation || '—'}</td>
                         <td style={{ padding: '12px 20px', fontWeight: 700, color: '#1e293b' }}>{article.article}</td>
                         <td style={{ padding: '12px 20px', color: '#64748b' }}>{article.code_fabricant || '—'}</td>
+                        <td style={{ padding: '12px 20px', textAlign: 'center', fontWeight: 700, color: article.stock ? '#15803d' : '#94a3b8' }}>{article.stock ?? 0}</td>
                         <td style={{ padding: '12px 20px', textAlign: 'right' }}>
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                             <button onClick={() => handleEditCatalogArticle(article)}
@@ -2203,6 +2253,20 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
         {/* =================== RECAP TAB =================== */}
         {activeTab === 'recap' && isAdminForConsommables && (
           <ConsommablesRecap token={token!} />
+        )}
+
+        {activeTab === 'managers' && isAdminForConsommables && (
+          <ConsommablesManagers token={token!} />
+        )}
+
+        {stockRequest && (
+          <StockModal
+            token={token!}
+            requestId={stockRequest.id}
+            lines={stockRequest.lines}
+            onClose={() => setStockRequest(null)}
+            onSaved={() => { setStockRequest(null); loadRequests(); }}
+          />
         )}
       </div>
 
@@ -2329,10 +2393,10 @@ interface ToOrderItem {
   created_at: string;
   type_consommable: string;
   user_comment?: string;
-  articles: { catalog_id: number; article: string; designation: string; code_fabricant: string; ref_commande: string; quantite: number }[];
+  articles: { line_id: number; catalog_id: number; article: string; designation: string; code_fabricant: string; ref_commande: string; quantite: number; quantite_stock: number; stock: number }[];
 }
 
-const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
+const ConsommablesACommander: React.FC<{ token: string; onChanged?: () => void }> = ({ token, onChanged }) => {
   const [items, setItems] = useState<ToOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [orderingItem, setOrderingItem] = useState<ToOrderItem | null>(null);
@@ -2343,6 +2407,7 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
     is_school: false
   });
   const [modifiedArticles, setModifiedArticles] = useState<{ catalog_id: number; quantite: number }[]>([]);
+  const [stockItem, setStockItem] = useState<ToOrderItem | null>(null);
 
   useEffect(() => {
     loadItems();
@@ -2365,7 +2430,8 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
   const startOrdering = (item: ToOrderItem) => {
     setOrderingItem(item);
     setOrderData({ order_number: '', tier: 'UGAP', total_amount_ttc: '', is_school: false });
-    setModifiedArticles(item.articles.map(a => ({ catalog_id: a.catalog_id, quantite: a.quantite })));
+    // Quantités à commander : ce que le stock n'a pas déjà couvert.
+    setModifiedArticles((item.articles || []).map(a => ({ catalog_id: a.catalog_id, quantite: a.quantite - (a.quantite_stock || 0) })));
   };
 
   const handleUpdateQty = (catalog_id: number, newQty: number) => {
@@ -2396,6 +2462,7 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
       alert('Commande validée avec succès');
       setOrderingItem(null);
       loadItems();
+      onChanged?.();
     } catch (error: any) {
       alert(error.response?.data?.error || 'Erreur lors de la validation de la commande');
     }
@@ -2504,6 +2571,7 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={{ fontSize: 12, color: '#64748b' }}>Demandé: {article.quantite}</span>
+                    <StockBadge line={article} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <button onClick={() => handleUpdateQty(article.catalog_id, (modified?.quantite || 0) - 1)} 
                         style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid #cbd5e1', background: 'white', cursor: 'pointer', fontWeight: 700 }}>-</button>
@@ -2557,7 +2625,14 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
                 {new Date(item.created_at).toLocaleDateString('fr-FR')}
               </span>
               <div style={{ marginTop: 8 }}>
-                <button 
+                {hasStockAction(item.articles?.map(a => ({ ...a, id: a.line_id }))) && (
+                  <button
+                    onClick={() => setStockItem(item)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 14px', marginRight: 8, background: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', borderRadius: 6, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                    <Package size={14} /> Prendre dans le stock
+                  </button>
+                )}
+                <button
                   onClick={() => startOrdering(item)}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--secondary-color)', color: 'white', border: 'none', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                   <ShoppingCart size={14} /> Passer la commande
@@ -2573,6 +2648,7 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
                 <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Désignation</th>
                 <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Réf.</th>
                 <th style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Qté</th>
+                <th style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#475569', borderBottom: '2px solid #e2e8f0' }}>Stock dispo</th>
               </tr>
             </thead>
             <tbody>
@@ -2582,6 +2658,7 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
                   <td style={{ padding: '8px 12px', color: '#64748b' }}>{a.designation || '—'}</td>
                   <td style={{ padding: '8px 12px', color: '#64748b' }}>{a.code_fabricant || a.ref_commande || '—'}</td>
                   <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 700, color: 'var(--primary-color)' }}>{a.quantite}</td>
+                  <td style={{ padding: '8px 12px' }}><StockBadge line={a} /></td>
                 </tr>
               ))}
             </tbody>
@@ -2598,6 +2675,16 @@ const ConsommablesACommander: React.FC<{ token: string }> = ({ token }) => {
           )}
         </div>
       ))}
+
+      {stockItem && (
+        <StockModal
+          token={token}
+          requestId={stockItem.request_id}
+          lines={stockItem.articles.map(a => ({ ...a, id: a.line_id }))}
+          onClose={() => setStockItem(null)}
+          onSaved={() => { setStockItem(null); loadItems(); onChanged?.(); }}
+        />
+      )}
     </div>
   );
 };

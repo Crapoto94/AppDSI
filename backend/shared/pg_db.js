@@ -1908,6 +1908,31 @@ async function setupPgDbFull() {
       await client.query(`INSERT INTO magapp.promotion (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
     } catch (e) { console.error('[MAGAPP] promotion schema:', e.message); }
 
+    // Guide de survie du numérique : fichier PDF courant (une seule ligne).
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS magapp.guide (
+          id INTEGER PRIMARY KEY,
+          file_path TEXT NOT NULL,
+          file_name TEXT,
+          size INTEGER,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_by TEXT
+        )
+      `);
+    } catch (e) { console.error('[MAGAPP] guide schema:', e.message); }
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS magapp.guide_ratings (
+          username TEXT PRIMARY KEY,
+          rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 4),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      // L'application ouvre désormais la visionneuse (sommaire fixe) au lieu du PDF brut.
+      await client.query("UPDATE magapp.apps SET url = '/api/magapp/guide/viewer' WHERE url = '/api/magapp/guide/pdf'");
+    } catch (e) { console.error('[MAGAPP] guide ratings schema:', e.message); }
+
     // Bandeau d'actualité permanent du magasin (/admin/magapp > Paramètres)
     try {
       await client.query(`
@@ -4406,6 +4431,26 @@ async function setupPgDbFull() {
       await client.query('CREATE INDEX IF NOT EXISTS idx_consumable_requests_ar_code ON hub_consommables.consumable_requests(ar_code)');
     } catch (e) {
       console.log('[PG DB] Migration prix_ttc / ar_code skipped:', e.message);
+    }
+
+    // Stock par référence, part de chaque ligne de demande servie par le stock,
+    // et responsables des consommables (destinataires du récap matinal).
+    try {
+      await client.query('ALTER TABLE hub_consommables.consumable_catalog ADD COLUMN IF NOT EXISTS stock INTEGER NOT NULL DEFAULT 0');
+      await client.query('ALTER TABLE hub_consommables.request_articles ADD COLUMN IF NOT EXISTS quantite_stock INTEGER NOT NULL DEFAULT 0');
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS hub_consommables.managers (
+          id SERIAL PRIMARY KEY,
+          username TEXT,
+          display_name TEXT NOT NULL,
+          email TEXT NOT NULL,
+          added_by TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      await client.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_consumable_managers_email ON hub_consommables.managers (LOWER(email))');
+    } catch (e) {
+      console.log('[PG DB] Migration stock / responsables consommables skipped:', e.message);
     }
     await client.query(`
       CREATE TABLE IF NOT EXISTS hub_consommables.request_email_mapping (

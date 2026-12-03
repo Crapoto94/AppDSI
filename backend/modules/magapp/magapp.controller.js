@@ -382,6 +382,11 @@ const MagAppController = {
             const results = {};
 
             const checkApp = async (app) => {
+                // Guide de survie : document servi par DSI Hub lui-même (adresse relative).
+                if (app.url === require('./guide.controller').APP_URL) {
+                    results[app.id] = 'ok';
+                    return;
+                }
                 if (!app.url || !app.url.startsWith('http')) {
                     results[app.id] = 'fail';
                     return;

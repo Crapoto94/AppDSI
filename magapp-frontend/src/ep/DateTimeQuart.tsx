@@ -12,10 +12,12 @@ export default function DateTimeQuart({ value, onChange }: { value: string; onCh
   const current = time || pending;
   // un rendez-vous déjà enregistré hors de cette grille reste affiché tel quel
   const options = TIMES.includes(current) ? TIMES : [...TIMES, current].sort();
+  // Taper « 08/12/26 » dans le champ date donne l'année 0026 : on la replace au XXIe siècle
+  const fixYear = (v: string) => v.replace(/^(\d{4})/, y => (Number(y) < 100 ? String(2000 + Number(y)).padStart(4, '0') : y));
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <input style={{ ...input, flex: 1, minWidth: 0 }} type="date" aria-label="Date" value={date}
-        onChange={e => onChange(e.target.value ? `${e.target.value}T${current}` : '')} />
+      <input style={{ ...input, flex: 1, minWidth: 0 }} type="date" aria-label="Date" min="2000-01-01" max="2100-12-31" value={date}
+        onChange={e => onChange(e.target.value ? `${fixYear(e.target.value)}T${current}` : '')} />
       <select style={{ ...input, width: 'auto' }} aria-label="Heure" value={current}
         onChange={e => { setPending(e.target.value); if (date) onChange(`${date}T${e.target.value}`); }}>
         {options.map(t => <option key={t} value={t}>{t}</option>)}

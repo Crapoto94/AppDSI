@@ -135,6 +135,13 @@ async function lignesBudgetaires(year, { budget, service = 'BF*', sens = 'D', ac
     return listAll('/lignes-budgetaires', params, opts);
 }
 
+/** Référentiel des budgets d'un exercice (code ↔ libellé). L'API filtre les lignes/engagements sur le LIBELLÉ. */
+async function budgets(exercice, { actor, clientApp } = {}) {
+    const params = {};
+    if (exercice) params.exercice = Number(exercice);
+    return listAll('/budgets', params, { actor, clientApp });
+}
+
 async function droits({ email, username, code } = {}, opts = {}) {
     const data = await request('/utilisateurs/droits', { email, username, code }, opts);
     return data?.data || { user: null, services: [] };
@@ -144,6 +151,6 @@ async function tiers(params = {}, { actor, clientApp } = {}) { return listAll('/
 
 module.exports = {
     getConfig, normalizeUrl, request, listAll, moi, droits,
-    factures, commandes, engagements, lignesBudgetaires, tiers,
+    factures, commandes, engagements, lignesBudgetaires, budgets, tiers,
     SETTING_URL, SETTING_KEY, SETTING_TIMEOUT,
 };

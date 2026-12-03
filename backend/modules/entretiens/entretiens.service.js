@@ -34,6 +34,9 @@ function normalizeDateTime(value) {
     const s = String(value).trim().replace(' ', 'T');
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     if (!m) return null;
+    // Année aberrante (saisie « 0026 » dans un champ date, par exemple) : refusée
+    const y = Number(m[1]);
+    if (y < 2000 || y > 2100) return null;
     return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
 }
 
@@ -42,6 +45,8 @@ function normalizeDate(value) {
     if (!value) return null;
     const m = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (!m) return null;
+    const y = Number(m[1]);
+    if (y < 2000 || y > 2100) return null;
     return `${m[1]}-${m[2]}-${m[3]}`;
 }
 
@@ -282,7 +287,12 @@ async function resolveRole(actor) {
         const row = await pgDb.get(`SELECT 1 FROM hub_entretiens.entretiens WHERE deleted_at IS NULL AND ${clause.sql} LIMIT 1`, clause.params);
         evaluator = !!row;
     }
-    return { role: admin ? 'admin' : (evaluator ? 'evaluator' : 'agent'), isAdmin: admin, isEvaluator: evaluator };
+    // Délégataire d'au moins un évaluateur : il voit les EP de son ou sa délégante dans « EP que je réalise ».
+    let isDelegated = false;
+    try {
+        isDelegated = (await require('./ep-delegations.service').activeForDelegate(actor)).length > 0;
+    } catch { /* table des délégations absente : sans conséquence */ }
+    return { role: admin ? 'admin' : ((evaluator || isDelegated) ? 'evaluator' : 'agent'), isAdmin: admin, isEvaluator: evaluator || isDelegated, isOwnEvaluator: evaluator, isDelegated };
 }
 
 /**
@@ -291,7 +301,7 @@ async function resolveRole(actor) {
  */
 function forViewer(entretien, access) {
     if (!entretien || !access) return entretien;
-    if (access.isAdmin || access.isEvaluator || access.isSuperieur) return entretien;
+    if (access.isAdmin || access.isEvaluator || access.isSuperieur || (access.isEpDelegate && access.canReadCrep)) return entretien;
     const out = { ...entretien };
     delete out.notes_admin;
     if (!out.crep_statut || out.crep_statut === 'non_envoye') {
@@ -320,6 +330,13 @@ async function buildAccess(actor, entretien, adminFlag) {
         (norm(entretien.evaluator_email) && identity.emails.includes(norm(entretien.evaluator_email))) ||
         (norm(entretien.evaluator_username) && identity.usernames.includes(norm(entretien.evaluator_username)))
     );
+    // Délégation consentie par l'évaluateur à un pair : droits limités au périmètre choisi (RDV, saisie, impression, validation).
+    let delegation = null;
+    // Jamais sur son propre entretien : un délégataire qui est aussi l’agent évalué reste simple agent.
+    if (!admin && !isEvaluator && !isAgent) {
+        try { delegation = await require('./ep-delegations.service').matchFor(actor, entretien); } catch { delegation = null; }
+    }
+    const delegated = delegation ? delegation.droits : null;
     // Groupe DG (DGS et secrétaires de DG) : planification des rendez-vous au nom de tous les DG.
     let isPlanner = false;
     if (!isEvaluator) {
@@ -333,7 +350,7 @@ async function buildAccess(actor, entretien, adminFlag) {
     let isSuperieur = (!admin && !isAgent && !isEvaluator) ? await require('../ep-ville/ep-ville.hierarchy').isSuperieur(actor, entretien).catch(() => false) : false;
     // Valideur placé au-dessus de l'agent dans la base des agents à évaluer (classeur RH), à n'importe quel niveau.
     if (!admin && !isAgent && !isEvaluator && !isSuperieur) isSuperieur = await require('../ep-base/ep-base.service').isAboveInBase(actor, entretien).catch(() => false);
-    if (!admin && !isAgent && !isEvaluator && !isSuperieur && !isPlanner) return null;
+    if (!admin && !isAgent && !isEvaluator && !isSuperieur && !isPlanner && !delegation) return null;
 
     // Valideur SANS adresse e-mail (donc sans accès à l'outil) : son N+1 (valideur placé au-dessus de lui) agit à sa place —
     // planifier, saisir/importer le compte rendu papier, imprimer, téléverser le CREP manuscrit signé. Les autres N+1 restent en lecture seule.
@@ -367,10 +384,18 @@ async function buildAccess(actor, entretien, adminFlag) {
         isDelegate,
         isSuperieur,
         isPlanner,
-        canPlan: isEvaluator || isDelegate || admin || isPlanner,
+        isEpDelegate: !!delegation,
+        delegant: delegation ? { id: delegation.id, nom: delegation.delegant_nom, droits: delegated } : null,
+        canPlan: isEvaluator || isDelegate || admin || isPlanner || !!(delegated && delegated.rdv),
         canEditPreparation,
         // Une fois le compte rendu envoyé à l'agent, l'évaluateur ne peut plus le modifier.
-        canEditEvaluation: (isEvaluator || isDelegate || admin) && entretien.statut !== 'cloture' && (!entretien.crep_statut || entretien.crep_statut === 'non_envoye'),
+        canEditEvaluation: (isEvaluator || isDelegate || admin || !!(delegated && delegated.cr_saisie)) && entretien.statut !== 'cloture' && (!entretien.crep_statut || entretien.crep_statut === 'non_envoye'),
+        // Contenu du compte rendu : un délégataire limité au rendez-vous n’y accède pas.
+        canReadCrep: isEvaluator || isDelegate || admin || !!(delegated && (delegated.cr_saisie || delegated.cr_impression || delegated.cr_validation)),
+        canPrintCrep: isEvaluator || isDelegate || admin || !!(delegated && delegated.cr_impression),
+        canValidateCrep: isEvaluator || isDelegate || admin || !!(delegated && delegated.cr_validation),
+        // Gestion du compte rendu (scan, formulaire, CREP signé) : possible même après envoi à l'agent.
+        canHandleCrep: isEvaluator || isDelegate || admin || !!(delegated && delegated.cr_saisie),
     };
 }
 
@@ -822,17 +847,37 @@ async function logAudit({ actor, action, entretien, details } = {}) {
     try {
         await ensureAuditSchema();
         const a = actor || {};
+        // Action faite sous délégation : journalisée « Délégataire pour Délégant ».
+        let deleg = null;
+        if (entretien && !a.impersonatedBy) {
+            try { deleg = await require('./ep-delegations.service').matchFor(a, entretien); } catch { deleg = null; }
+        }
+        // L'enregistrement automatique du brouillon ne doit pas remplir le journal : une ligne par quart d'heure.
+        if (action === 'crep_saisi' && entretien) {
+            const recent = await pgDb.get(
+                `SELECT 1 FROM hub_entretiens.audit_logs
+                  WHERE action = 'crep_saisi' AND entretien_id = ? AND actor_username = ?
+                    AND created_at > NOW() - INTERVAL '15 minutes' LIMIT 1`,
+                [entretien.id, a.impersonatedBy || a.username || '']
+            );
+            if (recent) return;
+        }
+        const extra = deleg ? { ...(details || {}), delegation: { id: deleg.id, pour: deleg.delegant_nom } } : (details || {});
+        const ownName = a.impersonatedBy
+            ? `${a.impersonatorName || a.impersonatedBy} (en tant que ${a.displayName || a.username || a.email})`
+            : (a.displayName || '');
+        const actorName = deleg && !a.impersonatedBy ? `${ownName || a.username || a.email} pour ${deleg.delegant_nom}` : ownName;
         await pgDb.run(
             `INSERT INTO hub_entretiens.audit_logs
                 (actor_username, actor_email, actor_name, action, entretien_id, agent_nom, details)
              VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb))`,
             [
                 a.impersonatedBy || a.username || '', a.impersonatedBy ? '' : a.email || '',
-                a.impersonatedBy ? `${a.impersonatorName || a.impersonatedBy} (en tant que ${a.displayName || a.username || a.email})` : a.displayName || '',
+                actorName,
                 String(action || '').slice(0, 80),
                 entretien?.id || null,
                 entretien ? fullName(entretien.agent_prenom, entretien.agent_nom) : '',
-                JSON.stringify(details || {}),
+                JSON.stringify(extra),
             ]
         );
     } catch (e) {

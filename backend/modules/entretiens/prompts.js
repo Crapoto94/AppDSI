@@ -99,7 +99,7 @@ const DEFS = [
         id: 'crep.page.volet2', group: 'Lecture des CREP manuscrits', label: 'Page « Volet 2 – perspectives, objectifs, formations »',
         description: 'ATTENTION : ne changez pas les noms de champs JSON.', vars: ['regles'],
         text: INTRO + 'Page « Volet 2 – échanges sur les perspectives de l’année à venir ». Extrais :\n'
-            + '{"objectifs_service": "texte éventuel du cadre « rappel des objectifs du service » (souvent vide)",\n'
+            + '{"objectifs_service": "texte du grand cadre « Rappel des objectifs du service/de la direction », en haut de la page : par exception, recopie-le EN ENTIER, qu’il soit écrit à la main OU tapé et imprimé (sans le titre du cadre) ; \"\" si le cadre est vide",\n'
             + ' "objectifs_futurs": [{"descriptif": "MANUSCRIT colonne Descriptif", "moyens": "MANUSCRIT colonne Moyens et échéances"}] (une entrée par ligne numérotée, 4 au plus),\n'
             + ' "formations": {"obligatoires": "MANUSCRIT « Formations obligatoires »", "metiers": "MANUSCRIT « Autres formations métiers »", "parcours": "MANUSCRIT « Formations liées à l’accompagnement des parcours… »"}}' + FIN,
     },
