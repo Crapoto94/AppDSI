@@ -767,7 +767,7 @@ module.exports = {
                     prevision_2026, prevision_2027, prevision_2028, prevision_2029, commentaires,
                     gti, gtr, penalite, indice_revision, formule_revision, sla_niveaux, numero_facture, contrat_renouvellement_id,
                     renouvellement_actuel, dates_verifiees
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
                 [
                     toStr(b.svc), toStr(b.objet), toStr(b.budget), toStr(b.raison_sociale), toStr(b.tiers), toInt(b.app_id), toStr(b.type_contrat), toStr(b.type_bien || 'logiciel'), toStr(b.numero),
                     toInt(b.annee_initiale), toStr(b.direction), toStr(b.service), toStr(b.perimetre),
