@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { input } from './ui';
 
+// Premier jour où un rendez-vous d'entretien peut être fixé (contrôlé aussi côté serveur)
+export const DATE_MIN_RDV = '2026-10-01';
+
 // Heures proposées au quart d'heure, de 7 h à 20 h 45
 const TIMES = Array.from({ length: 14 * 4 }, (_, i) => `${String(7 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
@@ -16,9 +19,9 @@ export default function DateTimeQuart({ value, onChange }: { value: string; onCh
   const fixYear = (v: string) => v.replace(/^(\d{4})/, y => (Number(y) < 100 ? String(2000 + Number(y)).padStart(4, '0') : y));
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <input style={{ ...input, flex: 1, minWidth: 0 }} type="date" aria-label="Date" min="2000-01-01" max="2100-12-31" value={date}
+      <input style={{ ...input, flex: 1, minWidth: 200, fontSize: 18, fontWeight: 700, padding: '10px 12px' }} type="date" aria-label="Date" min={DATE_MIN_RDV} max="2100-12-31" value={date}
         onChange={e => onChange(e.target.value ? `${fixYear(e.target.value)}T${current}` : '')} />
-      <select style={{ ...input, width: 'auto' }} aria-label="Heure" value={current}
+      <select style={{ ...input, width: 'auto', fontSize: 18, fontWeight: 700 }} aria-label="Heure" value={current}
         onChange={e => { setPending(e.target.value); if (date) onChange(`${date}T${e.target.value}`); }}>
         {options.map(t => <option key={t} value={t}>{t}</option>)}
       </select>

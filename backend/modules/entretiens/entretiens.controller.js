@@ -1427,6 +1427,7 @@ const entretiensController = {
             if (evaluatorEmail && !svc.isEmail(evaluatorEmail)) return fail(res, 400, 'Adresse email de l’évaluateur invalide.');
             const dateEntretien = svc.normalizeDateTime(b.date_entretien);
             if (text(b.date_entretien).trim() && !dateEntretien) return fail(res, 400, 'Date et heure de l’entretien invalides (attendu AAAA-MM-JJTHH:mm, année entre 2000 et 2100).');
+            if (svc.rdvTropTot(dateEntretien)) return fail(res, 400, svc.MESSAGE_DATE_MIN_RDV);
             const statut = dateEntretien ? 'planifie' : 'a_planifier';
 
             const r = await pgDb.run(
@@ -1510,6 +1511,8 @@ const entretiensController = {
             if (b.date_entretien !== undefined) {
                 const d = svc.normalizeDateTime(b.date_entretien);
                 if (text(b.date_entretien).trim() && !d) return fail(res, 400, 'Date et heure de l’entretien invalides (attendu AAAA-MM-JJTHH:mm, année entre 2000 et 2100).');
+                // un rendez-vous ancien déjà enregistré ne bloque pas les autres modifications
+                if (svc.rdvTropTot(d) && d !== svc.normalizeDateTime(current.date_entretien)) return fail(res, 400, svc.MESSAGE_DATE_MIN_RDV);
                 add('date_entretien', d);
                 if (d && ['a_planifier'].includes(current.statut)) add('statut', 'planifie');
                 if (!d && !['realise', 'cloture'].includes(current.statut)) add('statut', 'a_planifier');
@@ -1803,6 +1806,7 @@ const entretiensController = {
             const b = req.body || {};
             const d = svc.normalizeDateTime(b.date_entretien);
             if (!d) return fail(res, 400, 'La date et l’heure de l’entretien sont requises (attendu AAAA-MM-JJTHH:mm, année entre 2000 et 2100).');
+            if (svc.rdvTropTot(d)) return fail(res, 400, svc.MESSAGE_DATE_MIN_RDV);
 
             const set = ['date_entretien = ?', 'statut = ?', 'duree_minutes = ?', 'lieu = ?'];
             const params = [d, current.statut === 'a_planifier' ? 'planifie' : current.statut, svc.dureeEp(b.duree_minutes, current.duree_minutes), b.lieu !== undefined ? text(b.lieu).trim() : (current.lieu || '')];

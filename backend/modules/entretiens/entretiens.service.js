@@ -29,6 +29,11 @@ function localNow() {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+// Aucun rendez-vous d'entretien ne peut être fixé avant cette date (évite les fautes d'année)
+const DATE_MIN_RDV = '2026-10-01';
+const MESSAGE_DATE_MIN_RDV = 'Aucun rendez-vous ne peut être fixé avant le 1er octobre 2026. Vérifiez l’année.';
+const rdvTropTot = d => !!d && d.slice(0, 10) < DATE_MIN_RDV;
+
 function normalizeDateTime(value) {
     if (!value) return null;
     const s = String(value).trim().replace(' ', 'T');
@@ -1089,7 +1094,7 @@ module.exports = {
     norm,
     isEmail,
     localNow,
-    normalizeDateTime,
+    rdvTropTot, MESSAGE_DATE_MIN_RDV, normalizeDateTime,
     normalizeDate,
     formatDateTimeFr,
     fullName,

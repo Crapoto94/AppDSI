@@ -5,7 +5,7 @@ import { useAuth } from './useAuth';
 import type { Entretien } from './types';
 import { nomComplet } from './types';
 import FreeSlots from './FreeSlots';
-import DateTimeQuart from './DateTimeQuart';
+import DateTimeQuart, { DATE_MIN_RDV } from './DateTimeQuart';
 import { COLORS, Field, btnGhost, btnPrimary, card, input } from './ui';
 
 /** L'évaluateur fixe lui-même le rendez-vous de l'entretien : créneaux libres communs, invitation Outlook et e-mail à l'agent. */
@@ -24,6 +24,7 @@ export default function PlanningModal({ entretien, onClose, onSaved }: {
 
   const save = async () => {
     if (!date) { setError('Choisissez la date et l’heure de l’entretien.'); return; }
+    if (date.slice(0, 10) < DATE_MIN_RDV) { setError('Aucun rendez-vous ne peut être fixé avant le 1er octobre 2026. Vérifiez l’année.'); return; }
     setSaving(true); setError(null);
     try {
       const r = await axios.put(`/api/entretiens/${entretien.id}/planning`, { date_entretien: date, duree_minutes: Number(duree), lieu },
@@ -59,9 +60,11 @@ export default function PlanningModal({ entretien, onClose, onSaved }: {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 14 }}>
-                <Field label="Date et heure" required>
-                  <DateTimeQuart value={date} onChange={setDate} />
-                </Field>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <Field label="Date et heure" required>
+                    <DateTimeQuart value={date} onChange={setDate} />
+                  </Field>
+                </div>
                 {date && (new Date(date).getTime() - Date.now()) < 8 * 86400000 && (
                   <div style={{ gridColumn: '1 / -1', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '8px 11px', fontSize: 12.5 }}>
                     ⚠ Ce rendez-vous est à moins de 8 jours : le délai de prévenance de l’agent·e est court. Vous pouvez néanmoins le planifier.
@@ -72,8 +75,8 @@ export default function PlanningModal({ entretien, onClose, onSaved }: {
                     {[60, 90, 120, 150].map(m => <option key={m} value={m}>{m} minutes</option>)}
                   </select>
                 </Field>
-                <Field label="Lieu / visioconférence">
-                  <input style={input} placeholder="Bureau, salle, Teams…" value={lieu} onChange={e => setLieu(e.target.value)} />
+                <Field label="Lieu (en présentiel)">
+                  <input style={input} placeholder="Bureau, salle…" value={lieu} onChange={e => setLieu(e.target.value)} />
                 </Field>
               </div>
               <FreeSlots
