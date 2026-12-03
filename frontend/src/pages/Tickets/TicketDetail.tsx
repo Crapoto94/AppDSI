@@ -15,7 +15,7 @@ import ReplyRecipients from './ReplyRecipients';
 import DocumentSuggestions from './DocumentSuggestions';
 import type { AttachDoc } from './DocumentSuggestions';
 import PasswordChangeModal, { looksLikePasswordTicket } from './PasswordChangeAction';
-import { Phone, MessageSquare, Upload, X, Edit3, Columns, Send, Ban, ChevronDown } from 'lucide-react';
+import { Phone, MessageSquare, Upload, X, Edit3, Columns, Send, Ban, ChevronDown, AlertTriangle } from 'lucide-react';
 import SiteSelectField from '../../components/SiteSelectField';
 import { formatDateTime, formatDate as formatDateParis } from '../../utils/datetime';
 import UserHoverCard from '../../components/tickets/UserHoverCard';
@@ -231,6 +231,43 @@ function taskStatutRank(statut?: string) {
   if (statut === 'sans_objet' || statut === 'refuse') return 2;
   if (statut === 'en_cours') return 1;
   return 0;
+}
+
+const TASK_DONE_STATUTS = new Set([
+  'terminé', 'terminee', 'terminée',
+  'sans_objet',
+  'refuse', 'refusee', 'refusée',
+  'abandonnee', 'abandonnée',
+]);
+
+// Même agrégation que le backend de clôture : une tâche d'équipe est jugée
+// sur le statut le plus « avancé » de ses lignes.
+const TASK_STATUS_PRIORITY = new Map<string, number>([
+  ['a_faire', 0],
+  ['refuse', 1], ['refusee', 1], ['refusée', 1],
+  ['en_cours', 2],
+  ['sans_objet', 3],
+  ['terminé', 4], ['terminee', 4], ['terminée', 4],
+  ['abandonnee', 5], ['abandonnée', 5],
+]);
+
+function hasBlockingTicketTasks(tasks: any[]): boolean {
+  const groups = new Map<string, { statut: string; isArbitrage: boolean; pendingArbitrage: boolean }>();
+  for (const task of tasks) {
+    const key = task.team_group_id ? `team:${task.team_group_id}` : `id:${task.id}`;
+    const group = groups.get(key) || { statut: 'a_faire', isArbitrage: false, pendingArbitrage: false };
+    const statut = task.statut || 'a_faire';
+    if ((TASK_STATUS_PRIORITY.get(statut) ?? 0) > (TASK_STATUS_PRIORITY.get(group.statut) ?? 0)) group.statut = statut;
+    if (task.is_arbitrage) {
+      group.isArbitrage = true;
+      if (!task.arbitrage_decision) group.pendingArbitrage = true;
+    }
+    groups.set(key, group);
+  }
+  return [...groups.values()].some(group => {
+    const terminal = TASK_DONE_STATUTS.has(group.statut);
+    return group.isArbitrage ? group.pendingArbitrage && !terminal : !terminal;
+  });
 }
 
 export default function TicketDetail() {
@@ -884,17 +921,27 @@ export default function TicketDetail() {
     finally { setGroupActionLoading(false); }
   }
 
-  async function handleTaskStatusCycle(taskId: number, currentStatut: string, teamGroupId?: string) {
+  async function handleTaskStatusCycle(taskId: number, currentStatut: string, teamGroupId?: string, hasReason = false) {
     // Un seul changement à la fois par tâche : évite qu'un 2e clic (pendant que le serveur répond)
     // refasse avancer le cycle et annule/décale le premier.
     if (taskPendingRef.current.has(taskId)) return;
     taskPendingRef.current.add(taskId);
     taskMutationRef.current++;
-    const next = currentStatut === 'a_faire' ? 'en_cours' : currentStatut === 'en_cours' ? 'terminé' : 'a_faire';
+    // Une tâche refusée/abandonnée repart en « à faire » (pas en « en cours »).
+    // Le motif éventuel est alors effacé (voir mise à jour optimiste ci-dessous).
+    const next = (currentStatut === 'a_faire' && !hasReason)
+      ? 'en_cours'
+      : currentStatut === 'en_cours'
+        ? 'terminé'
+        : 'a_faire';
     const applies = (t: any) => t.id === taskId || (!!teamGroupId && t.team_group_id === teamGroupId);
     // Mise à jour immédiate de l'affichage (le serveur propage le statut à tout le groupe d'équipe).
+    // Rouvrir une tâche refusée/abandonnée repart en « à faire » : le motif doit
+    // aussi être effacé localement, sinon la pastille refusée/abandonnée reste visible.
     const before = ticketTasks;
-    setTicketTasks(prev => prev.map(t => applies(t) ? { ...t, statut: next, taken_by: next === 'a_faire' ? null : t.taken_by } : t));
+    setTicketTasks(prev => prev.map(t => applies(t)
+      ? { ...t, statut: next, taken_by: next === 'a_faire' ? null : (next === 'en_cours' ? (t.taken_by || user?.username) : t.taken_by), refus_raison: null }
+      : t));
     try {
       const token = localStorage.getItem('token');
       await axios.patch(`/api/tasks/ticket/${taskId}`, { statut: next }, {
@@ -905,7 +952,7 @@ export default function TicketDetail() {
       setTicketTasks(prev => prev.map(t => {
         if (!applies(t)) return t;
         const old = before.find((b: any) => b.id === t.id);
-        return old ? { ...t, statut: old.statut, taken_by: old.taken_by } : t;
+        return old ? { ...t, statut: old.statut, taken_by: old.taken_by, refus_raison: old.refus_raison } : t;
       }));
       alert(e.response?.data?.message || 'Erreur lors de la mise à jour de la tâche');
     } finally {
@@ -1028,6 +1075,8 @@ export default function TicketDetail() {
     }
     return result;
   }, [ticketTasks]);
+
+  const hasBlockingTasks = useMemo(() => hasBlockingTicketTasks(ticketTasks), [ticketTasks]);
 
   async function loadTaskNotes(taskId: number) {
     const t = ticketTasks.find(t => t.id === taskId);
@@ -1172,11 +1221,15 @@ export default function TicketDetail() {
       return;
     }
     if (newStatus === 5) {
+      // Le blocage éventuel doit être traité AVANT d'ouvrir la modale de résolution.
+      if (!(await ensureClosable(id!))) return;
       setSolutionText('');
       setSolutionCcRequester(true);
       setSolutionCcObservers(false);
       setSolutionCcTechnicians(false);
       setShowSolutionModal(true);
+      // Rafraîchit les tâches après un éventuel arbitrage/abandon depuis la modale de blocage.
+      loadTicket();
       return;
     }
     if (newStatus === 6 && !(await ensureClosable(id!))) {
@@ -1245,7 +1298,7 @@ export default function TicketDetail() {
 
   async function handleSolutionSubmit() {
     if (isCommentEmpty(solutionText) || solutionSubmitting) return;
-    if (!(await ensureClosable(id!))) return;
+    // Le contrôle de blocage a déjà été effectué avant l'ouverture de cette modale.
     setSolutionSubmitting(true);
     try {
       const content = await submitSolution(solutionText, [], {
@@ -1862,6 +1915,15 @@ export default function TicketDetail() {
                 }} />
                 <span style={{ fontSize: 13, lineHeight: 1 }}>{m.icon}</span>
                 {!isMobile && !compactReplyModes && <span style={{ lineHeight: 1 }}>{m.label}</span>}
+                {m.key === 'resolution' && hasBlockingTasks && (
+                  <span
+                    title="Il y a des tâches en cours dans ce ticket"
+                    aria-label="Il y a des tâches en cours dans ce ticket"
+                    style={{ display: 'inline-flex', alignItems: 'center', color: '#dc2626', flexShrink: 0, marginLeft: 2 }}
+                  >
+                    <AlertTriangle size={12} />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -2223,7 +2285,7 @@ export default function TicketDetail() {
                             {arbitrated ? (task.arbitrage_decision === 'positif' ? '✅' : '❌') : '⚖️'}
                           </span>
                         ) : (
-                          <button onClick={() => handleTaskStatusCycle(task.id, statut, task._isTeam ? task.team_group_id : undefined)}
+                          <button onClick={() => handleTaskStatusCycle(task.id, statut, task._isTeam ? task.team_group_id : undefined, !!task.refus_raison)}
                             style={{
                               flexShrink: 0, width: 18, height: 18, borderRadius: '50%',
                               border: `2px solid ${dismissed ? '#94a3b8' : done ? '#22c55e' : inprog ? '#3b82f6' : abandoned ? '#94a3b8' : refused ? '#ef4444' : '#d4d4d8'}`,
