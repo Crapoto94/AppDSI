@@ -4,7 +4,9 @@ import axios from 'axios';
 /**
  * Contrôle avant résolution / clôture d'un ticket :
  *  - arbitrage sans décision → clôture refusée ;
- *  - tâches encore ouvertes → pour chacune : valider, conserver ou « sans objet ».
+ *  - tâches encore ouvertes → pour chacune : valider, conserver ou abandonner.
+ *
+ * Un abandon exige un motif, comme depuis « Mes tâches ».
  *
  * `await ensureClosable(ticketId)` renvoie false si la clôture doit être abandonnée.
  * `closureModal` doit être rendu dans la page.
@@ -18,17 +20,18 @@ interface ClosureTask {
   assignees: string[];
 }
 
-type Choice = 'terminé' | 'conserver' | 'sans_objet';
+type Choice = 'terminé' | 'conserver' | 'abandonnee';
 
 const CHOICES: { value: Choice; label: string; color: string }[] = [
   { value: 'terminé', label: 'Valider', color: '#16a34a' },
   { value: 'conserver', label: 'Conserver', color: '#2563eb' },
-  { value: 'sans_objet', label: 'Sans objet', color: '#64748b' },
+  { value: 'abandonnee', label: 'Abandonner cette tâche', color: '#64748b' },
 ];
 
 export function useClosureCheck() {
   const [tasks, setTasks] = useState<ClosureTask[] | null>(null);
   const [choices, setChoices] = useState<Record<number, Choice>>({});
+  const [reasons, setReasons] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const resolver = useRef<(ok: boolean) => void>(() => {});
@@ -52,6 +55,7 @@ export function useClosureCheck() {
     if (!data.openTasks.length) return true;
     busy.current = true;
     setChoices(Object.fromEntries(data.openTasks.map(t => [t.id, 'conserver' as Choice])));
+    setReasons({});
     setError('');
     setTasks(data.openTasks);
     return new Promise<boolean>(resolve => { resolver.current = resolve; });
@@ -60,19 +64,31 @@ export function useClosureCheck() {
   function finish(ok: boolean) {
     busy.current = false;
     setTasks(null);
+    setChoices({});
+    setReasons({});
     setSaving(false);
     resolver.current(ok);
   }
 
   async function confirm() {
     if (!tasks) return;
+
+    const missingReason = tasks.filter(t => choices[t.id] === 'abandonnee' && !reasons[t.id]?.trim());
+    if (missingReason.length) {
+      setError(`Le motif d’abandon est obligatoire pour : ${missingReason.map(t => `« ${t.description} »`).join(', ')}`);
+      return;
+    }
+
     setSaving(true);
     setError('');
     try {
       for (const t of tasks) {
         const choice = choices[t.id];
         if (choice === 'conserver') continue;
-        await axios.patch(`/api/tasks/personal/${t.id}`, { statut: choice }, { headers: headers() });
+        const payload = choice === 'abandonnee'
+          ? { statut: choice, refus_raison: reasons[t.id].trim() }
+          : { statut: choice };
+        await axios.patch(`/api/tasks/personal/${t.id}`, payload, { headers: headers() });
       }
       finish(true);
     } catch (e: any) {
@@ -89,27 +105,45 @@ export function useClosureCheck() {
         </h3>
         <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>Que faire de chacune avant de clore le ticket ?</p>
 
-        {tasks.map(t => (
-          <div key={t.id} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, marginBottom: 8 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#18181b', wordBreak: 'break-word' }}>{t.description}</div>
-            <div style={{ fontSize: 11, color: '#94a3b8', margin: '2px 0 8px' }}>
-              {t.team_group_name || t.assignees.join(', ')}
-              {t.statut === 'en_cours' ? ' · en cours' : ''}
-              {t.echeance ? ` · échéance ${new Date(t.echeance).toLocaleDateString('fr-FR')}` : ''}
+        {tasks.map(t => {
+          const choice = choices[t.id];
+          return (
+            <div key={t.id} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, marginBottom: 8 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#18181b', wordBreak: 'break-word' }}>{t.description}</div>
+              <div style={{ fontSize: 11, color: '#94a3b8', margin: '2px 0 8px' }}>
+                {t.team_group_name || t.assignees.join(', ')}
+                {t.statut === 'en_cours' ? ' · en cours' : ''}
+                {t.echeance ? ` · échéance ${new Date(t.echeance).toLocaleDateString('fr-FR')}` : ''}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {CHOICES.map(c => {
+                  const active = choice === c.value;
+                  return (
+                    <button key={c.value} type="button" aria-pressed={active} onClick={() => setChoices(prev => ({ ...prev, [t.id]: c.value }))}
+                      style={{ padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1px solid ${active ? c.color : '#e2e8f0'}`, background: active ? c.color : '#fff', color: active ? '#fff' : '#475569' }}>
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {choice === 'abandonnee' && (
+                <div style={{ marginTop: 10 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 5 }}>
+                    Motif de l’abandon (obligatoire)
+                  </label>
+                  <textarea
+                    value={reasons[t.id] || ''}
+                    onChange={e => setReasons(prev => ({ ...prev, [t.id]: e.target.value }))}
+                    placeholder="Expliquez pourquoi vous abandonnez cette tâche..."
+                    autoFocus
+                    rows={2}
+                    style={{ width: '100%', borderRadius: 8, border: '1px solid #e2e8f0', padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box', outline: 'none' }}
+                  />
+                </div>
+              )}
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {CHOICES.map(c => {
-                const active = choices[t.id] === c.value;
-                return (
-                  <button key={c.value} type="button" aria-pressed={active} onClick={() => setChoices(prev => ({ ...prev, [t.id]: c.value }))}
-                    style={{ padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1px solid ${active ? c.color : '#e2e8f0'}`, background: active ? c.color : '#fff', color: active ? '#fff' : '#475569' }}>
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+          );
+        })}
 
         {error && <p style={{ fontSize: 13, color: '#dc2626' }}>{error}</p>}
 

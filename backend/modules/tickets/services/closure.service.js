@@ -3,11 +3,44 @@
  *
  *  - une tâche d'arbitrage sans décision (positive ou négative) bloque la clôture ;
  *  - les autres tâches encore ouvertes sont proposées à l'agent, qui les valide,
- *    les conserve ou les déclare sans objet.
+ *    les conserve ou les abandonne avec un motif.
+ *
+ * Les tâches déjà terminées, abandonnées ou refusées ne bloquent pas la clôture.
  */
 const { pool } = require('../../../shared/database');
 
-const DONE_STATUTS = ['terminé', 'terminee', 'terminée', 'sans_objet', 'refuse'];
+const DONE_STATUTS = new Set([
+    'terminé', 'terminee', 'terminée',
+    'sans_objet',
+    'refuse', 'refusee', 'refusée',
+    'abandonnee', 'abandonnée',
+]);
+
+// Statut affiché d'une tâche d'équipe (une ligne par membre), aligné sur
+// l'agrégation de tasks.controller : abandon > terminé > sans objet >
+// en cours > refusé > à faire.
+const STATUS_RANK = new Map([
+    ['a_faire', 0],
+    ['refuse', 1],
+    ['refusee', 1],
+    ['refusée', 1],
+    ['en_cours', 2],
+    ['sans_objet', 3],
+    ['terminé', 4],
+    ['terminee', 4],
+    ['terminée', 4],
+    ['abandonnee', 5],
+    ['abandonnée', 5],
+]);
+
+const normalizedStatus = (statut) => statut || 'a_faire';
+const mergeStatus = (current, next) => {
+    const currentStatus = normalizedStatus(current);
+    const nextStatus = normalizedStatus(next);
+    return (STATUS_RANK.get(nextStatus) ?? 0) > (STATUS_RANK.get(currentStatus) ?? 0)
+        ? nextStatus
+        : currentStatus;
+};
 
 /** Une tâche d'équipe (une ligne par membre) ne compte qu'une fois. */
 function groupTeamTasks(rows) {
@@ -19,15 +52,18 @@ function groupTeamTasks(rows) {
                 id: r.id,
                 description: r.description,
                 echeance: r.echeance,
-                statut: r.statut || 'a_faire',
-                is_arbitrage: !!r.is_arbitrage,
+                statut: normalizedStatus(r.statut),
+                is_arbitrage: false,
+                pending_arbitrage: false,
                 team_group_name: r.team_group_name,
                 assignees: [],
             });
         }
         const task = byKey.get(key);
         if (r.username) task.assignees.push(r.username);
-        if (r.statut === 'en_cours') task.statut = 'en_cours';
+        task.statut = mergeStatus(task.statut, r.statut);
+        task.is_arbitrage = task.is_arbitrage || !!r.is_arbitrage;
+        task.pending_arbitrage = task.pending_arbitrage || (!!r.is_arbitrage && !r.arbitrage_decision);
     }
     return [...byKey.values()];
 }
@@ -41,8 +77,11 @@ async function getClosureCheck(ticketId) {
           ORDER BY created_at, id`,
         [parseInt(ticketId, 10)]
     );
-    const pendingArbitrages = groupTeamTasks(rows.filter(r => r.is_arbitrage && !r.arbitrage_decision));
-    const openTasks = groupTeamTasks(rows.filter(r => !r.is_arbitrage && !DONE_STATUTS.includes(r.statut)));
+    const grouped = groupTeamTasks(rows);
+    const pendingArbitrages = grouped.filter(
+        t => t.is_arbitrage && t.pending_arbitrage && !DONE_STATUTS.has(t.statut)
+    );
+    const openTasks = grouped.filter(t => !t.is_arbitrage && !DONE_STATUTS.has(t.statut));
     return { pendingArbitrages, openTasks };
 }
 
