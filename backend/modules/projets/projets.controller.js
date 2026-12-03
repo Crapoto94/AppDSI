@@ -209,7 +209,7 @@ async function getControlesCompletude(projetId, statutCible) {
     for (const type of typesEffectifs) {
         if (type.obligatoire === 0) continue;
         // Ne vérifier que si la phase correspond
-        if (type.phase_concernee && type.phase_concernee !== statutCible) continue;
+        if (statutCible && type.phase_concernee && type.phase_concernee !== statutCible) continue;
         const docs = await pgDb.all(
             `SELECT d.id, d.type_documentaire, COUNT(v.id) as nb_versions,
                     BOOL_OR(v.est_version_courante = 1) as a_version_active
@@ -231,25 +231,6 @@ async function getControlesCompletude(projetId, statutCible) {
     return controles;
 }
 
-function getStatutsSuivants(statutActuel) {
-    const transitions = {
-        'idee': ['demande_initiale'],
-        'demande_initiale': ['idee', 'etude_dsi', 'refuse', 'en_pause'],
-        'etude_dsi': ['demande_initiale', 'arbitrage', 'refuse', 'en_pause'],
-        'arbitrage': ['etude_dsi', 'demande_initiale', 'planification', 'refuse', 'suspendu', 'en_pause'],
-        'planification': ['arbitrage', 'en_cours', 'suspendu', 'refuse', 'en_pause'],
-        'en_cours': ['planification', 'en_recette', 'suspendu', 'refuse', 'en_pause'],
-        'en_recette': ['en_cours', 'en_cloture', 'suspendu', 'refuse', 'en_pause'],
-        'en_cloture': ['en_recette', 'cloture', 'suspendu', 'refuse', 'en_pause'],
-        'en_pause': ['demande_initiale', 'etude_dsi', 'arbitrage', 'planification', 'en_cours', 'en_recette', 'en_cloture', 'abandonne'],
-        'suspendu': ['demande_initiale', 'etude_dsi', 'arbitrage', 'planification', 'en_cours', 'en_recette', 'en_cloture', 'abandonne'],
-        'refuse': ['arbitrage', 'demande_initiale'],
-        'abandonne': ['suspendu'],
-        'cloture': ['en_cloture']
-    };
-    return transitions[statutActuel] || [];
-}
-
 function getStatutLabel(statut) {
     const labels = {
         'idee': 'Idée',
@@ -263,7 +244,7 @@ function getStatutLabel(statut) {
         'cloture': 'Clôturé',
         'refuse': 'Refusé',
         'suspendu': 'Suspendu',
-        'abandonne': 'Abandonné',
+        'abandonne': 'Annulé',
         'en_pause': 'En pause'
     };
     return labels[statut] || statut;
@@ -304,6 +285,157 @@ async function resolveChefDisplayNames(projets) {
     } catch (e) {
         console.error('[Projets] resolveChefDisplayNames:', e.message);
     }
+    return projets;
+}
+
+// ---- Phases et avancement ----
+// Phases du fil d'Ariane, dans l'ordre. Les autres statuts (pause, suspendu, refusé, abandonné) sont « hors phase ».
+const PHASES = ['idee', 'demande_initiale', 'etude_dsi', 'arbitrage', 'planification', 'en_cours', 'en_recette', 'en_cloture', 'cloture'];
+const HORS_PHASE = ['en_pause', 'suspendu', 'refuse', 'abandonne'];
+
+// Phases activées pour un projet (« Clôturé » l'est toujours)
+const phasesActives = (etapesDesactivees) => PHASES.filter(p => p === 'cloture' || !etapesDesactivees?.has(p));
+
+// Phase où se trouve le projet ; hors phase, celle qu'il a quittée
+const phaseDe = (p) => PHASES.includes(p.statut) ? p.statut : (PHASES.includes(p.statut_precedent) ? p.statut_precedent : null);
+
+// Phases voisines de celle du projet parmi les phases activées
+function voisines(phase, actives) {
+    const rang = PHASES.indexOf(phase);
+    return {
+        precedente: [...actives].reverse().find(p => PHASES.indexOf(p) < rang) || null,
+        suivante: actives.find(p => PHASES.indexOf(p) > rang) || null,
+    };
+}
+
+// Avancement = position de la phase dans le fil d'Ariane (première = 0 %, « Clôturé » = 100 %)
+function avancementDePhase(phase, actives) {
+    if (phase === 'cloture') return 100;
+    const rang = PHASES.indexOf(phase);
+    return Math.round(actives.filter(p => PHASES.indexOf(p) < rang).length * 100 / (actives.length - 1 || 1));
+}
+
+async function etapesDesactiveesParProjet() {
+    const lignes = await pgDb.all('SELECT projet_id, etape FROM projet_etapes WHERE actif = 0');
+    const parProjet = new Map();
+    for (const l of lignes) {
+        if (!parProjet.has(l.projet_id)) parProjet.set(l.projet_id, new Set());
+        parProjet.get(l.projet_id).add(l.etape);
+    }
+    return parProjet;
+}
+
+// Calcule à la lecture, pour chaque projet :
+//  - avancement : d'après la phase (saisi à la main pour un mini-projet, qui n'a pas de fil d'Ariane), même s'il a
+//    des sous-projets ; seul un regroupement prend la moyenne des siens (récursivement, visibles ou non) ;
+//  - pret_cloture : le projet et ses sous-projets sont arrivés à la dernière étape avant « Clôturé ».
+async function appliquerAvancementSousProjets(projets) {
+    const tous = await pgDb.all('SELECT id, projet_parent_id, avancement, statut, statut_precedent, is_mini_projet, est_regroupement, date_archivage FROM projets');
+    const desactivees = await etapesDesactiveesParProjet();
+    const enfants = new Map();
+    const parId = new Map(tous.map(p => [p.id, p]));
+    for (const p of tous) {
+        if (!p.projet_parent_id) continue;
+        if (!enfants.has(p.projet_parent_id)) enfants.set(p.projet_parent_id, []);
+        enfants.get(p.projet_parent_id).push(p.id);
+    }
+    const propre = (p) => {
+        const phase = p && !p.is_mini_projet ? phaseDe(p) : null;
+        return phase ? avancementDePhase(phase, phasesActives(desactivees.get(p.id))) : Number(p?.avancement) || 0;
+    };
+    const calculer = (id, vus) => {
+        const fils = (enfants.get(id) || []).filter(f => !vus.has(f));
+        const p = parId.get(id);
+        if (!p?.est_regroupement) return propre(p);
+        if (fils.length === 0) return 0; // pas de vie propre : seuls ses projets comptent
+        const suivants = new Set([...vus, id]);
+        return fils.reduce((somme, f) => somme + calculer(f, suivants), 0) / fils.length;
+    };
+    const auBout = (p) => {
+        if (p.est_regroupement) return true;
+        if (p.is_mini_projet) return (Number(p.avancement) || 0) >= 100;
+        if (!PHASES.includes(p.statut)) return false;
+        return p.statut === 'cloture' || voisines(p.statut, phasesActives(desactivees.get(p.id))).suivante === 'cloture';
+    };
+    const pret = (id, vus) => {
+        const p = parId.get(id);
+        if (!p || !auBout(p)) return false;
+        const suivants = new Set([...vus, id]);
+        // Un sous-projet archivé, refusé ou abandonné ne retient pas la clôture
+        const fils = (enfants.get(id) || []).filter(f => !suivants.has(f));
+        // Un regroupement se clôture quand chacun de ses projets l'a été
+        if (p.est_regroupement && !fils.length) return false;
+        return fils.every(f => {
+            const s = parId.get(f);
+            return s.date_archivage || ['refuse', 'abandonne'].includes(s.statut) || (!p.est_regroupement && pret(f, suivants));
+        });
+    };
+    for (const p of projets) {
+        const nb = (enfants.get(p.id) || []).length;
+        p.nb_sous_projets = nb;
+        if (parId.has(p.id)) {
+            p.avancement = Math.round(calculer(p.id, new Set()));
+            p.pret_cloture = pret(p.id, new Set());
+        }
+    }
+    return projets;
+}
+
+// Le chef de projet voit aussi les autres sous-projets d'un projet parent (regroupement ou non) où il en a au moins un ;
+// ils sont marqués « vue_discrete » pour être affichés en retrait.
+async function ajouterProjetsDuMemeRegroupement(projets, username, archives) {
+    const moi = String(username).toLowerCase();
+    const tous = await pgDb.all('SELECT id, projet_parent_id, est_regroupement, date_archivage, chef_projet_username, responsable_dsi_username FROM projets');
+    const roles = await pgDb.all(`SELECT projet_id FROM projet_roles WHERE LOWER(username) = $1 AND role = 'chef_projet'`, [moi]);
+    const miensParRole = new Set(roles.map(r => r.projet_id));
+    const parId = new Map(tous.map(p => [p.id, p]));
+    const regroupements = new Set(tous
+        .filter(p => miensParRole.has(p.id) || [p.chef_projet_username, p.responsable_dsi_username].some(u => String(u || '').toLowerCase() === moi))
+        .map(p => p.projet_parent_id)
+        .filter(id => parId.has(id)));
+    const visibles = new Set(projets.map(p => p.id));
+    const ids = tous
+        .filter(p => regroupements.has(p.projet_parent_id) && !visibles.has(p.id) && (archives === null || !!p.date_archivage === archives))
+        .map(p => p.id);
+    if (!ids.length) return projets;
+    const autres = await lireProjetsParIds(ids, username);
+    projets.push(...autres.map(p => ({ ...p, vue_discrete: true })));
+    return projets;
+}
+
+// Lignes de liste pour des projets ajoutés hors du filtre de visibilité
+async function lireProjetsParIds(ids, username) {
+    return await pgDb.all(`
+        SELECT p.*,
+               (SELECT COUNT(*) FROM projet_roles pr WHERE pr.projet_id = p.id) as nb_roles,
+               (SELECT COUNT(*) FROM projet_documents pd WHERE pd.projet_id = p.id) as nb_documents,
+               (SELECT COUNT(*) FROM projet_reunions pr2 WHERE pr2.projet_id = p.id) as nb_reunions,
+               0 as nb_taches_en_retard, 0 as nb_jalons_en_retard,
+               (SELECT STRING_AGG(ma.name, ', ') FROM projet_applications pa JOIN magapp.apps ma ON ma.id = pa.app_id WHERE pa.projet_id = p.id) as app_names,
+               EXISTS (SELECT 1 FROM projet_roles pr WHERE pr.projet_id = p.id AND LOWER(pr.username) = LOWER($2)) as user_est_intervenant
+        FROM projets p
+        WHERE p.id = ANY($1)
+    `, [ids, username]);
+}
+
+// Qui voit un projet voit aussi les projets auxquels il est rattaché, même sans y avoir de rôle
+async function ajouterRegroupementsParents(projets, username, archives) {
+    const tous = await pgDb.all('SELECT id, projet_parent_id, est_regroupement, date_archivage FROM projets');
+    const parId = new Map(tous.map(p => [p.id, p]));
+    const visibles = new Set(projets.map(p => p.id));
+    const aAjouter = new Set();
+    for (const projet of projets) {
+        const vus = new Set();
+        for (let id = projet.projet_parent_id; id && !vus.has(id); id = parId.get(id)?.projet_parent_id) {
+            vus.add(id);
+            const parent = parId.get(id);
+            // archives : true ou false limite aux parents archivés ou non ; null les prend tous
+            if (parent && !visibles.has(id) && (archives === null || !!parent.date_archivage === archives)) aAjouter.add(id);
+        }
+    }
+    if (!aAjouter.size) return projets;
+    // « vue_rattachement » : présent seulement parce qu'un de ses sous-projets est visible
+    projets.push(...(await lireProjetsParIds([...aAjouter], username)).map(p => ({ ...p, vue_rattachement: true })));
     return projets;
 }
 
@@ -377,6 +509,9 @@ const getAll = async (req, res) => {
             params.push(username);
         }
 
+        // Les projets archivés ne figurent que dans la vue « Archives »
+        conditions.push(req.query.archives === '1' ? 'p.date_archivage IS NOT NULL' : 'p.date_archivage IS NULL');
+        if (req.query.vibecoding === '1') conditions.push('p.est_vibecoding = TRUE');
         if (statut) { conditions.push(`p.statut = $${paramIdx++}`); params.push(statut); }
         if (service_pilote) { conditions.push(`p.service_pilote = $${paramIdx++}`); params.push(service_pilote); }
         if (niveau) { conditions.push(`p.niveau_projet = $${paramIdx++}`); params.push(niveau); }
@@ -404,7 +539,13 @@ const getAll = async (req, res) => {
             ORDER BY ${orderBy}
         `, [...params, username]);
 
+        await ajouterRegroupementsParents(projets, username, req.query.archives === '1');
+        if (![statut, service_pilote, niveau, priorite, chef_projet, q, req.query.vibecoding].some(Boolean)) {
+            await ajouterProjetsDuMemeRegroupement(projets, username, req.query.archives === '1');
+            await ajouterRegroupementsParents(projets, username, req.query.archives === '1');
+        }
         await resolveChefDisplayNames(projets);
+        await appliquerAvancementSousProjets(projets);
         res.json(projets);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -455,7 +596,10 @@ const getMesProjets = async (req, res) => {
             params = [username];
         }
         const projets = await pgDb.all(query, params);
+        await ajouterRegroupementsParents(projets, username, null);
+        await ajouterProjetsDuMemeRegroupement(projets, username, null);
         await resolveChefDisplayNames(projets);
+        await appliquerAvancementSousProjets(projets);
         res.json(projets);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -497,6 +641,8 @@ const getById = async (req, res) => {
             [id]
         );
 
+        await appliquerAvancementSousProjets([projet]);
+
         res.json({ ...projet, services, roles, visibilite, documents, projet_parent: projetParent, applications });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -511,7 +657,7 @@ const create = async (req, res) => {
             representant_metier_username, dpo_username,
             date_debut_prevue, date_fin_prevue, priorite, meteo,
             equipe, parties_prenantes, pour_info,
-            projet_parent_id, app_ids, is_mini_projet
+            projet_parent_id, app_ids, is_mini_projet, est_regroupement, est_vibecoding
         } = req.body;
         const username = req.user.username;
 
@@ -535,9 +681,11 @@ const create = async (req, res) => {
             meteo || 'neutre',
             username,
             projet_parent_id || null,
-            is_mini_projet ? true : false]);
+            is_mini_projet && !est_regroupement ? true : false]);
 
         const projetId = result.lastID;
+        if (est_vibecoding) await pgDb.run('UPDATE projets SET est_vibecoding = TRUE WHERE id = $1', [projetId]);
+        if (est_regroupement) await pgDb.run('UPDATE projets SET est_regroupement = TRUE WHERE id = $1', [projetId]);
 
         if (Array.isArray(app_ids)) {
             for (const appId of app_ids) {
@@ -610,7 +758,7 @@ const update = async (req, res) => {
             commanditaire_username, chef_projet_username, responsable_dsi_username,
             representant_metier_username, dpo_username,
             date_debut_prevue, date_fin_prevue, date_debut_reelle, date_fin_reelle,
-            priorite, risque_global, avancement, satisfaction_metier, meteo,
+            priorite, risque_global, satisfaction_metier, meteo,
             benefices_attendus, benefices_realises, notes_internes,
             commanditaire_display_name, chef_projet_display_name, chef_projet_metier_display_name,
             dpd_requis, rssi_requis, projet_parent_id,
@@ -620,6 +768,22 @@ const update = async (req, res) => {
 
         const existant = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
         if (!existant) return res.status(404).json({ error: 'Projet non trouvé' });
+        if (statut !== undefined && statut !== null && statut !== existant.statut) {
+            return res.status(400).json({ error: 'Le statut se change par les actions de phase du projet.' });
+        }
+        // Avancement calculé d'après la phase : saisie prise en compte pour un mini-projet seulement
+        const avancement = existant.is_mini_projet ? req.body.avancement : null;
+
+        // Rattachement : la clé absente conserve le parent, null le retire.
+        const changeParent = Object.prototype.hasOwnProperty.call(req.body, 'projet_parent_id');
+        const nouveauParent = changeParent && projet_parent_id ? Number(projet_parent_id) : null;
+        if (nouveauParent) {
+            if ((await idsAvecSousProjets(id)).includes(nouveauParent)) {
+                return res.status(400).json({ error: 'Un projet ne peut pas être rattaché à lui-même ni à l’un de ses sous-projets.' });
+            }
+            const parent = await pgDb.get('SELECT id FROM projets WHERE id = $1', [nouveauParent]);
+            if (!parent) return res.status(400).json({ error: 'Projet parent introuvable.' });
+        }
 
         await pgDb.run(`
             UPDATE projets SET
@@ -650,10 +814,9 @@ const update = async (req, res) => {
                 chef_projet_metier_display_name = COALESCE($25, chef_projet_metier_display_name),
                 dpd_requis = COALESCE($26, dpd_requis),
                 rssi_requis = COALESCE($27, rssi_requis),
-                projet_parent_id = COALESCE($28, projet_parent_id),
-                modified_by_username = $29,
+                modified_by_username = $28,
                 date_modification = CURRENT_TIMESTAMP
-            WHERE id = $30
+            WHERE id = $29
         `, [titre, description, niveau_projet, statut, service_pilote,
             commanditaire_username, chef_projet_username, responsable_dsi_username,
             representant_metier_username, dpo_username,
@@ -664,8 +827,15 @@ const update = async (req, res) => {
             commanditaire_display_name || null, chef_projet_display_name || null, chef_projet_metier_display_name || null,
             dpd_requis !== undefined ? (dpd_requis ? 1 : 0) : null,
             rssi_requis !== undefined ? (rssi_requis ? 1 : 0) : null,
-            projet_parent_id || null,
             username, id]);
+
+        if (req.body.chef_projet_metier_username) {
+            await pgDb.run('UPDATE projets SET chef_projet_metier_username = $1 WHERE id = $2', [req.body.chef_projet_metier_username, id]);
+        }
+
+        if (changeParent) {
+            await pgDb.run('UPDATE projets SET projet_parent_id = $1 WHERE id = $2', [nouveauParent, id]);
+        }
 
         if (Array.isArray(services_associes)) {
             await pgDb.run('DELETE FROM projet_services WHERE projet_id = $1', [id]);
@@ -674,7 +844,7 @@ const update = async (req, res) => {
             }
         }
 
-        await ajouterJournal(projetId, 'modification', `Projet ${existant.code} modifié`, null, username);
+        await ajouterJournal(id, 'modification', `Projet ${existant.code} modifié`, null, username);
 
         res.json({ message: 'Projet mis à jour' });
     } catch (error) {
@@ -761,21 +931,40 @@ const remove = async (req, res) => {
 // WORKFLOW / TRANSITIONS
 // ============================================
 
+// Ce que l'utilisateur peut faire sur les phases d'un projet :
+//  PMO ou administrateur : n'importe quelle phase ; chef de projet : phase suivante ou précédente.
+async function droitsWorkflow(user, projet) {
+    const moi = String(user.username).toLowerCase();
+    const estPmo = isSuperAdmin(user) || user.role === 'admin' || !!(await estPMO(user.username));
+    const estCp = [projet.chef_projet_username, projet.responsable_dsi_username].some(u => String(u || '').toLowerCase() === moi)
+        || !!(await pgDb.get(`SELECT 1 AS x FROM projet_roles WHERE projet_id = $1 AND LOWER(username) = $2 AND role = 'chef_projet'`, [projet.id, moi]));
+
+    const lignes = await pgDb.all('SELECT etape FROM projet_etapes WHERE projet_id = $1 AND actif = 0', [projet.id]);
+    const phases = phasesActives(new Set(lignes.map(l => l.etape)));
+    const enPhase = PHASES.includes(projet.statut);
+    const phase = phaseDe(projet) || phases[0];
+    const { precedente, suivante } = enPhase ? voisines(phase, phases) : { precedente: null, suivante: null };
+    const reprise = enPhase ? null : phase;
+
+    let autorises = [];
+    if (!projet.date_archivage && !projet.est_regroupement) {
+        const horsPhase = HORS_PHASE.filter(s => s !== 'abandonne'); // l'annulation a sa propre action
+        if (estPmo) autorises = [...phases, ...horsPhase];
+        else if (estCp) autorises = [precedente, suivante, reprise, 'en_pause', 'refuse'];
+        autorises = [...new Set(autorises)].filter(s => s && s !== projet.statut);
+    }
+    return { est_pmo: estPmo, est_cp: estCp, phases, phase, precedente, suivante, reprise, autorises };
+}
+
 const getTransitionsPossibles = async (req, res) => {
     try {
         const { id } = req.params;
         const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
         if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
 
-        let statutsSuivants = getStatutsSuivants(projet.statut);
-        // Filtrer par étapes actives du projet
-        const etapes = await pgDb.all('SELECT * FROM projet_etapes WHERE projet_id = $1 AND actif = 1 ORDER BY ordre', [id]);
-        if (etapes.length > 0) {
-            const actives = new Set(etapes.map(e => e.etape));
-            statutsSuivants = statutsSuivants.filter(s => actives.has(s));
-        }
+        const { autorises, ...droits } = await droitsWorkflow(req.user, projet);
         const transitions = [];
-        for (const statut of statutsSuivants) {
+        for (const statut of autorises) {
             const controles = await getControlesCompletude(id, statut);
             transitions.push({
                 statut,
@@ -784,7 +973,222 @@ const getTransitionsPossibles = async (req, res) => {
                 alertes: controles.filter(c => !c.present)
             });
         }
-        res.json({ statut_actuel: projet.statut, transitions });
+        res.json({ statut_actuel: projet.statut, ...droits, transitions });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Projet et tous ses sous-projets (identifiants)
+async function idsAvecSousProjets(id) {
+    const tous = await pgDb.all('SELECT id, projet_parent_id FROM projets');
+    const ids = [Number(id)];
+    for (let i = 0; i < ids.length; i++) {
+        for (const p of tous) {
+            if (p.projet_parent_id === ids[i] && !ids.includes(p.id)) ids.push(p.id);
+        }
+    }
+    return ids;
+}
+
+async function peutArchiver(user, projet) {
+    if (isSuperAdmin(user) || user.role === 'admin') return true;
+    if ((projet.chef_projet_username || '').toLowerCase() === String(user.username).toLowerCase()) return true;
+    return !!(await estPMO(user.username));
+}
+
+// ---- Processus de clôture ----
+// Points que le chef de projet atteste avant la clôture (dans un premier temps, cochés à la main)
+const POINTS_CLOTURE = [
+    { cle: 'documentation_ok', libelle: 'Toute la documentation du projet est présente' },
+    { cle: 'reunion_ok', libelle: 'La réunion de clôture a eu lieu et son compte rendu est disponible' },
+    { cle: 'exploitation_ok', libelle: "Tous les processus d'exploitation sont rédigés et partagés" },
+];
+
+function pointsDeClotureManquants(cloture) {
+    const manquants = POINTS_CLOTURE.filter(p => !Number(cloture?.[p.cle])).map(p => `à cocher « ${p.libelle} »`);
+    if (!String(cloture?.commentaire || '').trim()) manquants.push('commentaire de clôture à renseigner');
+    return manquants;
+}
+
+async function lireCrCloture(projetId, documentId) {
+    if (!documentId) return null;
+    return await pgDb.get(
+        `SELECT d.id AS document_id, v.id AS version_id, v.version, v.fichier_original AS nom, v.depose_par_username AS depose_par
+           FROM projet_documents d JOIN projet_versions_document v ON v.document_id = d.id
+          WHERE d.id = $1 AND d.projet_id = $2 AND v.est_version_courante = 1`,
+        [documentId, projetId]
+    ) || null;
+}
+
+// État du processus : saisie en cours, compte rendu déposé et éléments d'aide à la vérification
+const getCloture = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        await appliquerAvancementSousProjets([projet]);
+        const cloture = await pgDb.get('SELECT * FROM projet_cloture WHERE projet_id = $1', [id]);
+        const documentsManquants = (await getControlesCompletude(id, null)).filter(c => !c.present).map(c => c.label);
+        const reunions = await pgDb.all(
+            `SELECT r.id, r.titre, r.date_reunion, pr.type_gouvernance FROM projet_reunions pr
+               JOIN hub_rencontres.rencontres_reunions r ON r.id = pr.reunion_id WHERE pr.projet_id = $1 ORDER BY r.date_reunion DESC`,
+            [id]
+        );
+        res.json({
+            points: POINTS_CLOTURE,
+            saisie: cloture || null,
+            cr: await lireCrCloture(id, cloture?.cr_document_id),
+            avancement: Number(projet.avancement) || 0,
+            pret: !!projet.pret_cloture,
+            archive: !!projet.date_archivage,
+            peut_modifier: !projet.date_archivage && !!(await peutArchiver(req.user, projet)),
+            aides: { documents_manquants: documentsManquants, reunions }
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Vérifie le droit et que le projet est encore ouvert ; répond et retourne null sinon
+async function projetACloturer(req, res) {
+    const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [req.params.id]);
+    if (!projet) { res.status(404).json({ error: 'Projet non trouvé' }); return null; }
+    if (!(await peutArchiver(req.user, projet))) { res.status(403).json({ error: 'Seuls le chef de projet, un PMO ou un administrateur peuvent préparer la clôture.' }); return null; }
+    if (projet.date_archivage) { res.status(400).json({ error: 'Ce projet est déjà archivé.' }); return null; }
+    return projet;
+}
+
+const enregistrerCloture = async (req, res) => {
+    try {
+        if (!(await projetACloturer(req, res))) return;
+        const { id } = req.params;
+        const b = req.body || {};
+        await pgDb.run(
+            `INSERT INTO projet_cloture (projet_id, documentation_ok, reunion_ok, exploitation_ok, commentaire, modifie_par_username)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (projet_id) DO UPDATE SET documentation_ok = $2, reunion_ok = $3, exploitation_ok = $4, commentaire = $5,
+                 modifie_par_username = $6, date_modification = CURRENT_TIMESTAMP`,
+            [id, b.documentation_ok ? 1 : 0, b.reunion_ok ? 1 : 0, b.exploitation_ok ? 1 : 0, String(b.commentaire || '').trim().slice(0, 4000), req.user.username]
+        );
+        res.json({ message: 'Préparation de la clôture enregistrée' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Compte rendu de la réunion de clôture : rangé dans les documents du projet ; un nouveau dépôt crée une nouvelle version
+const deposerCrCloture = async (req, res) => {
+    try {
+        if (!(await projetACloturer(req, res))) return;
+        if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu' });
+        const { id } = req.params;
+        const username = req.user.username;
+        if (req.file.originalname) req.file.originalname = storage.fixUploadName(req.file.originalname);
+
+        const cloture = await pgDb.get('SELECT cr_document_id FROM projet_cloture WHERE projet_id = $1', [id]);
+        let did = (await lireCrCloture(id, cloture?.cr_document_id))?.document_id;
+        if (!did) {
+            did = (await pgDb.run(
+                `INSERT INTO projet_documents (projet_id, type_documentaire, type_vrac, created_by_username) VALUES ($1, 'cr_cloture', 1, $2)`,
+                [id, username]
+            )).lastID;
+        }
+        const nb = await pgDb.get('SELECT COUNT(*) AS n FROM projet_versions_document WHERE document_id = $1', [did]);
+        const version = `v${Number(nb?.n || 0) + 1}.0`;
+        const saved = await storage.saveFile(MODULE, id, req.file);
+        await pgDb.run('UPDATE projet_versions_document SET est_version_courante = 0 WHERE document_id = $1', [did]);
+        await pgDb.run(
+            `INSERT INTO projet_versions_document (document_id, version, fichier_nom, fichier_original, fichier_taille, fichier_type, est_version_courante, depose_par_username, file_path) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8)`,
+            [did, version, saved.filename, req.file.originalname, req.file.size, req.file.mimetype, username, saved.dbPath]
+        );
+        await pgDb.run(
+            `INSERT INTO projet_cloture (projet_id, cr_document_id, modifie_par_username) VALUES ($1, $2, $3)
+             ON CONFLICT (projet_id) DO UPDATE SET cr_document_id = $2, modifie_par_username = $3, date_modification = CURRENT_TIMESTAMP`,
+            [id, did, username]
+        );
+        try {
+            const docsService = require('../../shared/documents.service');
+            await docsService.registerExternalUpload({
+                module: 'projets', entityType: 'cr_cloture', entityId: id, title: req.file.originalname, filename: saved.filename,
+                originalName: req.file.originalname, mimetype: req.file.mimetype, size: req.file.size, storageRef: saved.dbPath,
+                metadata: { projet_id: id, legacy_document_id: did }, uploadedBy: username,
+            });
+        } catch (e) { console.warn('[DOCS] register failed:', e.message); }
+        await ajouterJournal(id, 'document_depose', `Compte rendu de clôture déposé : ${req.file.originalname}`, { document_id: did, version, type: 'Compte rendu de clôture' }, username);
+        res.status(201).json({ message: 'Compte rendu déposé', cr: await lireCrCloture(id, did) });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Clôture + archivage d'un projet arrivé en phase de clôture (ses sous-projets suivent) : l'avancement passe à 100 %
+const archiver = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const username = req.user.username;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        if (!(await peutArchiver(req.user, projet))) {
+            return res.status(403).json({ error: 'Seuls le chef de projet, un PMO ou un administrateur peuvent clôturer ce projet.' });
+        }
+        if (projet.date_archivage) return res.status(400).json({ error: 'Ce projet est déjà archivé.' });
+        await appliquerAvancementSousProjets([projet]);
+        if (!projet.pret_cloture) {
+            return res.status(400).json({ error: projet.est_regroupement
+                ? 'Un regroupement se clôture une fois tous ses projets clôturés.'
+                : projet.is_mini_projet
+                ? `Clôture possible à 100 % d'avancement (actuellement ${Number(projet.avancement) || 0} %).`
+                : 'Clôture possible depuis la phase « Clôture », pour le projet et ses sous-projets.' });
+        }
+        const cloture = await pgDb.get('SELECT * FROM projet_cloture WHERE projet_id = $1', [id]);
+        const manquants = projet.est_regroupement ? [] : pointsDeClotureManquants(cloture);
+        if (manquants.length) {
+            return res.status(400).json({ error: `Processus de clôture incomplet : ${manquants.join(' ; ')}.`, manquants });
+        }
+        await pgDb.run('UPDATE projet_cloture SET valide_par_username = $1, date_validation = CURRENT_TIMESTAMP WHERE projet_id = $2', [username, id]);
+
+        for (const pid of await idsAvecSousProjets(id)) {
+            const p = await pgDb.get('SELECT id, statut, date_archivage FROM projets WHERE id = $1', [pid]);
+            if (!p || p.date_archivage) continue;
+            await pgDb.run(
+                `UPDATE projets SET statut_precedent = statut, statut = 'cloture', avancement = 100, date_archivage = CURRENT_TIMESTAMP,
+                    archive_par_username = $1, date_modification = CURRENT_TIMESTAMP, modified_by_username = $1 WHERE id = $2`,
+                [username, pid]
+            );
+            await pgDb.run(
+                `INSERT INTO projet_transitions (projet_id, statut_avant, statut_apres, username, commentaire) VALUES ($1, $2, $3, $4, $5)`,
+                [pid, p.statut, 'cloture', username, 'Clôture et archivage']
+            );
+            await ajouterJournal(pid, 'changement_statut', 'Projet clôturé et archivé', { avant: p.statut, apres: 'cloture' }, username);
+        }
+        res.json({ message: 'Projet clôturé et archivé' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Sortie des archives : le projet et ses sous-projets retrouvent leur statut d'avant clôture
+const desarchiver = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const username = req.user.username;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        if (!(await peutArchiver(req.user, projet))) {
+            return res.status(403).json({ error: 'Seuls le chef de projet, un PMO ou un administrateur peuvent désarchiver ce projet.' });
+        }
+        for (const pid of await idsAvecSousProjets(id)) {
+            const p = await pgDb.get('SELECT id, date_archivage FROM projets WHERE id = $1', [pid]);
+            if (!p || !p.date_archivage) continue;
+            await pgDb.run(
+                `UPDATE projets SET statut = COALESCE(statut_precedent, statut), date_archivage = NULL, archive_par_username = NULL,
+                    date_modification = CURRENT_TIMESTAMP, modified_by_username = $1 WHERE id = $2`,
+                [username, pid]
+            );
+            await ajouterJournal(pid, 'changement_statut', 'Projet sorti des archives', null, username);
+        }
+        res.json({ message: 'Projet désarchivé' });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -799,24 +1203,45 @@ const effectuerTransition = async (req, res) => {
         const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
         if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
 
-        const statutsSuivants = getStatutsSuivants(projet.statut);
-        if (!statutsSuivants.includes(statut_cible)) {
-            return res.status(400).json({ error: `Transition de '${projet.statut}' vers '${statut_cible}' non autorisée` });
+        if (statut_cible === 'cloture') {
+            return res.status(400).json({ error: 'La clôture se fait par le processus de clôture (bouton « Clôturer » du projet).' });
+        }
+        if (projet.est_regroupement) return res.status(400).json({ error: 'Un regroupement de projets n’a pas de phase.' });
+        if (projet.date_archivage) return res.status(400).json({ error: 'Projet archivé : désarchivez-le pour changer son statut.' });
+        const droits = await droitsWorkflow(req.user, projet);
+        if (!droits.est_pmo && !droits.est_cp) {
+            return res.status(403).json({ error: 'Seuls le chef de projet, un PMO ou un administrateur peuvent changer la phase.' });
+        }
+        if (!droits.autorises.includes(statut_cible)) {
+            return res.status(400).json({ error: `Passage de « ${getStatutLabel(projet.statut)} » à « ${getStatutLabel(statut_cible)} » non autorisé.` });
+        }
+
+        const motif = String(req.body.motif || '').trim().slice(0, 2000);
+        const conditions = String(req.body.conditions || '').trim().slice(0, 2000);
+        if (statut_cible === 'en_pause' && (!motif || !conditions)) {
+            return res.status(400).json({ error: 'La mise en pause demande un motif et des conditions de réouverture.' });
         }
 
         const ancienStatut = projet.statut;
+        // D'un état hors phase à un autre, on garde la dernière phase connue
+        const precedent = PHASES.includes(ancienStatut) || PHASES.includes(statut_cible) ? ancienStatut : projet.statut_precedent;
+        const phase = phaseDe({ statut: statut_cible, statut_precedent: precedent });
+        const avancement = !projet.is_mini_projet && phase ? avancementDePhase(phase, droits.phases) : null;
         await pgDb.run(
-            `UPDATE projets SET statut = $1, statut_precedent = $2, date_modification = CURRENT_TIMESTAMP, modified_by_username = $3 WHERE id = $4`,
-            [statut_cible, ancienStatut, username, id]
+            `UPDATE projets SET statut = $1, statut_precedent = $2, avancement = COALESCE($3, avancement), date_modification = CURRENT_TIMESTAMP, modified_by_username = $4 WHERE id = $5`,
+            [statut_cible, precedent, avancement, username, id]
         );
+        if (statut_cible === 'en_pause') {
+            await pgDb.run('UPDATE projets SET pause_motif = $1, pause_conditions = $2 WHERE id = $3', [motif, conditions, id]);
+        }
 
         await pgDb.run(
             `INSERT INTO projet_transitions (projet_id, statut_avant, statut_apres, username, commentaire) VALUES ($1, $2, $3, $4, $5)`,
-            [id, ancienStatut, statut_cible, username, commentaire || null]
+            [id, ancienStatut, statut_cible, username, statut_cible === 'en_pause' ? `Motif : ${motif} — Réouverture : ${conditions}` : commentaire || null]
         );
 
         const msg = `Changement de statut : ${getStatutLabel(ancienStatut)} → ${getStatutLabel(statut_cible)}`;
-        await ajouterJournal(id, 'changement_statut', msg, { avant: ancienStatut, apres: statut_cible }, username);
+        await ajouterJournal(id, 'changement_statut', statut_cible === 'en_pause' ? `${msg}. Motif : ${motif}. Réouverture : ${conditions}` : msg, { avant: ancienStatut, apres: statut_cible }, username);
 
         const roles = await pgDb.all('SELECT username FROM projet_roles WHERE projet_id = $1', [id]);
         for (const role of roles) {
@@ -825,6 +1250,47 @@ const effectuerTransition = async (req, res) => {
         await envoyerNotifications(id);
 
         res.json({ message: `Transition effectuée : ${getStatutLabel(ancienStatut)} → ${getStatutLabel(statut_cible)}` });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Annulation : raison obligatoire, le projet (et ses sous-projets) part aux archives
+const annuler = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const username = req.user.username;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        const droits = await droitsWorkflow(req.user, projet);
+        if (!droits.est_pmo && !droits.est_cp) {
+            return res.status(403).json({ error: 'Seuls le chef de projet, un PMO ou un administrateur peuvent annuler ce projet.' });
+        }
+        if (projet.date_archivage) return res.status(400).json({ error: 'Ce projet est déjà archivé.' });
+        const motif = String(req.body?.motif || '').trim().slice(0, 2000);
+        if (!motif) return res.status(400).json({ error: 'La raison de l’annulation est obligatoire.' });
+
+        for (const pid of await idsAvecSousProjets(id)) {
+            const p = await pgDb.get('SELECT id, statut, statut_precedent, date_archivage FROM projets WHERE id = $1', [pid]);
+            if (!p || p.date_archivage) continue;
+            // On garde la phase atteinte : c'est elle que retrouve le projet s'il sort des archives
+            await pgDb.run(
+                `UPDATE projets SET statut = 'abandonne', statut_precedent = $1, annulation_motif = $2, date_archivage = CURRENT_TIMESTAMP,
+                    archive_par_username = $3, date_modification = CURRENT_TIMESTAMP, modified_by_username = $3 WHERE id = $4`,
+                [phaseDe(p) || p.statut, motif, username, pid]
+            );
+            await pgDb.run(
+                `INSERT INTO projet_transitions (projet_id, statut_avant, statut_apres, username, commentaire) VALUES ($1, $2, 'abandonne', $3, $4)`,
+                [pid, p.statut, username, motif]
+            );
+            await ajouterJournal(pid, 'changement_statut', `Projet annulé et archivé. Raison : ${motif}`, { avant: p.statut, apres: 'abandonne' }, username);
+        }
+        const roles = await pgDb.all('SELECT username FROM projet_roles WHERE projet_id = $1', [id]);
+        for (const role of roles) {
+            await creerNotification(id, role.username, 'changement_statut', `Projet annulé — ${projet.code}`);
+        }
+        await envoyerNotifications(id);
+        res.json({ message: 'Projet annulé et archivé' });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -2426,8 +2892,7 @@ const getTaches = async (req, res) => {
         const includeChildren = req.query.include_children === '1' || req.query.include_children === 'true';
         let ids = [id];
         if (includeChildren) {
-            const kids = await pgDb.all('SELECT id FROM projets WHERE projet_parent_id = $1', [id]);
-            ids = [id, ...kids.map(k => k.id)];
+            ids = await idsAvecSousProjets(id);
         }
         const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
         const taches = await pgDb.all(
@@ -2516,8 +2981,7 @@ const getJalons = async (req, res) => {
         const includeChildren = req.query.include_children === '1' || req.query.include_children === 'true';
         let ids = [id];
         if (includeChildren) {
-            const kids = await pgDb.all('SELECT id FROM projets WHERE projet_parent_id = $1', [id]);
-            ids = [id, ...kids.map(k => k.id)];
+            ids = await idsAvecSousProjets(id);
         }
         const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
         const jalons = await pgDb.all(
@@ -3080,6 +3544,44 @@ const toggleMiniProjet = async (req, res) => {
         await pgDb.run(`UPDATE projets SET is_mini_projet = $1, date_modification = CURRENT_TIMESTAMP WHERE id = $2`, [newVal, id]);
         await ajouterJournal(id, 'modification', `Projet ${newVal ? 'converti en mini-projet' : 'reconverti en projet standard'}`, null, username);
         res.json({ is_mini_projet: newVal });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Bascule « regroupement de projets » (sans phase, avancement ni clôture propres)
+const toggleRegroupement = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const username = req.user.username;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        const autorise = isSuperAdmin(req.user) || req.user.role === 'admin' || await estPMO(username)
+            || projet.chef_projet_username === username || projet.created_by_username === username;
+        if (!autorise) return res.status(403).json({ error: 'Accès refusé' });
+        if (projet.date_archivage) return res.status(400).json({ error: 'Projet archivé : désarchivez-le d’abord.' });
+        const valeur = !projet.est_regroupement;
+        await pgDb.run(`UPDATE projets SET est_regroupement = $1, is_mini_projet = CASE WHEN $1 THEN FALSE ELSE is_mini_projet END, date_modification = CURRENT_TIMESTAMP WHERE id = $2`, [valeur, id]);
+        await ajouterJournal(id, 'modification', valeur ? 'Projet défini comme regroupement de projets' : 'Le projet n’est plus un regroupement', null, username);
+        res.json({ est_regroupement: valeur });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+// Marque « vibecoding » d'un projet
+const toggleVibecoding = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const username = req.user.username;
+        const projet = await pgDb.get('SELECT * FROM projets WHERE id = $1', [id]);
+        if (!projet) return res.status(404).json({ error: 'Projet non trouvé' });
+        const droits = await droitsWorkflow(req.user, projet);
+        if (!droits.est_pmo && !droits.est_cp && projet.created_by_username !== username) return res.status(403).json({ error: 'Accès refusé' });
+        const valeur = !projet.est_vibecoding;
+        await pgDb.run('UPDATE projets SET est_vibecoding = $1, date_modification = CURRENT_TIMESTAMP WHERE id = $2', [valeur, id]);
+        await ajouterJournal(id, 'modification', valeur ? 'Projet marqué « vibecoding »' : 'Marque « vibecoding » retirée', null, username);
+        res.json({ est_vibecoding: valeur });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -3931,6 +4433,7 @@ module.exports = {
     ajouterRole, supprimerRole,
     ajouterVisibilite, supprimerVisibilite,
     creerDocument, updateDocumentType, supprimerDocument, uploadVersion, uploadVersionsVrac, getDocuments, getDocumentDetail, telechargerVersion, getControlesDocuments,
+    archiver, desarchiver, getCloture, enregistrerCloture, deposerCrCloture,
     enregistrerScore, getScores, getScoreCalcule,
     lierReunion, delierReunion, getReunionsLiees, getRevuesLiees,
     getJournal, getJournalGlobal, getPlanningGlobal, ajouterEntreeJournal, modifierEntreeJournal, supprimerEntreeJournal,
@@ -3951,6 +4454,9 @@ module.exports = {
     getApplications, ajouterApplication, supprimerApplication, searchApps,
     getCompteurs,
     toggleMiniProjet,
+    toggleRegroupement,
+    toggleVibecoding,
+    annuler,
     getPmoAgents, addPmoAgent, removePmoAgent, getOrgUnits,
     listChefsProjets, registerChefProjet, addChefProjetService, removeChefProjetService,
     getUserServices, batchUpdateServicePilote,

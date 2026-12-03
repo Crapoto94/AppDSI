@@ -6,6 +6,12 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList } from 'lucide-react';
 import { TaskTable } from '../components/TaskTable';
 import Header from '../components/Header';
+import ClotureProjetModal from '../components/projets/ClotureProjetModal';
+import ChoixProjetParent from '../components/projets/ChoixProjetParent';
+import SousProjets from '../components/projets/SousProjets';
+import PlanningConsolide from '../components/projets/PlanningConsolide';
+import MotifProjetModal from '../components/projets/MotifProjetModal';
+import CreerProjetModal from '../components/projets/CreerProjetModal';
 import CreateReunionModal from '../components/CreateReunionModal';
 import ReunionDetailModal from '../components/ReunionDetailModal';
 import AddTaskModal from '../components/AddTaskModal';
@@ -22,7 +28,7 @@ interface Projet {
   representant_metier_username: string; dpo_username: string;
   date_debut_prevue: string; date_fin_prevue: string;
   date_debut_reelle: string; date_fin_reelle: string;
-  priorite: number; score_total: number; avancement: number;
+  priorite: number; score_total: number; avancement: number; nb_sous_projets?: number; date_archivage?: string; pret_cloture?: boolean; est_regroupement?: boolean; est_vibecoding?: boolean; pause_motif?: string; pause_conditions?: string; annulation_motif?: string;
   risque_global: string; satisfaction_metier: number;
   benefices_attendus: string; benefices_realises: string;
   notes_internes: string; date_creation: string;
@@ -47,7 +53,7 @@ const STATUT_LABELS: Record<string, string> = {
   idee: 'Idée', demande_initiale: 'Demande initiale', etude_dsi: 'Étude DSI',
   arbitrage: 'Arbitrage', planification: 'Planification', en_cours: 'En cours',
   en_recette: 'En recette', en_cloture: 'En clôture', cloture: 'Clôturé',
-  refuse: 'Refusé', suspendu: 'Suspendu', abandonne: 'Abandonné', en_pause: 'En pause'
+  refuse: 'Refusé', suspendu: 'Suspendu', abandonne: 'Annulé', en_pause: 'En pause'
 };
 
 const STATUT_COLORS: Record<string, string> = {
@@ -85,6 +91,8 @@ const ProjetDetail: React.FC = () => {
   const [projet, setProjet] = useState<Projet | null>(null);
   const [loading, setLoading] = useState(true);
   const [ongletActif, setOngletActif] = useState('infos');
+  const [showCloture, setShowCloture] = useState(false);
+  const [workflow, setWorkflow] = useState<{ est_pmo: boolean; est_cp: boolean; phases: string[]; phase: string; precedente: string | null; suivante: string | null; reprise: string | null } | null>(null);
   const [transitions, setTransitions] = useState<any[]>([]);
   const [etapesActives, setEtapesActives] = useState<string[]>([]);
   const [showTransitionPicker, setShowTransitionPicker] = useState(false);
@@ -95,8 +103,7 @@ const ProjetDetail: React.FC = () => {
   const [showCreateReunion, setShowCreateReunion] = useState(false);
   const [reunionDetailId, setReunionDetailId] = useState<number | null>(null);
   // const [editingGov, setEditingGov] = useState(false);
-  const [govForm, setGovForm] = useState({ commanditaire_username: '', commanditaire_display: '', chef_projet_username: '', chef_projet_display: '', chef_projet_metier_username: '', chef_projet_metier_display: '', dpd_requis: false, rssi_requis: false });
-  const [editingInfos, setEditingInfos] = useState(false);
+  const [showEdition, setShowEdition] = useState(false);
 
   const isAdmin = isSuperAdmin(user);
   const isPMO = user?.est_pmo || isAdminLike(user);
@@ -108,22 +115,14 @@ const ProjetDetail: React.FC = () => {
   const TABS = ALL_TABS.filter(t => {
     if (t.key === 'admin') return peutVoirAdmin;
     if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs'].includes(t.key)) return false;
+    if (projet?.est_regroupement && ['score', 'indicateurs'].includes(t.key)) return false;
     return true;
   });
-  const [infosForm, setInfosForm] = useState({ titre: '', description: '', niveau_projet: '', service_pilote: '', priorite: 0, avancement: 0, risque_global: '', satisfaction_metier: 0, date_debut_prevue: '', date_fin_prevue: '', benefices_attendus: '', benefices_realises: '', notes_internes: '' });
   const [viewerDoc, setViewerDoc] = useState<{ url: string; nom: string } | null>(null);
   const [compteurs, setCompteurs] = useState<Record<string, number>>({});
   const [comites, setComites] = useState<any[]>([]);
-  const [editProjetParentId, setEditProjetParentId] = useState<number | null>(null);
-  const [editAppIds, setEditAppIds] = useState<number[]>([]);
-  const [appSearch, setAppSearch] = useState('');
-  const [appResults, setAppResults] = useState<any[]>([]);
-  const [projetSearch, setProjetSearch] = useState('');
-  const [projetResults, setProjetResults] = useState<any[]>([]);
-  const [equipeSearch, setEquipeSearch] = useState('');
-  const [equipeResults, setEquipeResults] = useState<any[]>([]);
-  const [equipeSearching, setEquipeSearching] = useState(false);
-  const equipeSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [choixParent, setChoixParent] = useState(false);
+  const [saisieMotif, setSaisieMotif] = useState<'pause' | 'annulation' | null>(null);
 
   useEffect(() => {
     if (projet?.id) {
@@ -159,40 +158,6 @@ const ProjetDetail: React.FC = () => {
     if (projet?.id) fetchCompteurs(projet.id);
   }, [projet?.id, fetchCompteurs]);
 
-  useEffect(() => {
-    if (projet) {
-      setGovForm({
-        commanditaire_username: projet.commanditaire_username || '',
-        commanditaire_display: projet.commanditaire_username || '',
-        chef_projet_username: projet.chef_projet_username || '',
-        chef_projet_display: projet.chef_projet_username || '',
-        chef_projet_metier_username: projet.chef_projet_metier_username || '',
-        chef_projet_metier_display: projet.chef_projet_metier_username || '',
-        dpd_requis: !!projet.dpd_requis,
-        rssi_requis: !!projet.rssi_requis
-      });
-      setInfosForm({
-        titre: projet.titre || '',
-        description: projet.description || '',
-        niveau_projet: projet.niveau_projet || 'standard',
-        service_pilote: projet.service_pilote || '',
-        priorite: projet.priorite || 0,
-        avancement: projet.avancement || 0,
-        risque_global: projet.risque_global || '',
-        satisfaction_metier: projet.satisfaction_metier || 0,
-        date_debut_prevue: projet.date_debut_prevue || '',
-        date_fin_prevue: projet.date_fin_prevue || '',
-        benefices_attendus: projet.benefices_attendus || '',
-        benefices_realises: projet.benefices_realises || '',
-        notes_internes: projet.notes_internes || ''
-      });
-      setEditProjetParentId(projet.projet_parent_id || null);
-      if (Array.isArray(projet.applications)) {
-        setEditAppIds(projet.applications.map((a: any) => a.app_id));
-      }
-    }
-  }, [projet]);
-
   const fetchTransitions = useCallback(async () => {
     try {
       const [res, resEtapes] = await Promise.all([
@@ -200,13 +165,16 @@ const ProjetDetail: React.FC = () => {
         fetch(`/api/projets/${id}/etapes`, { headers: { Authorization: `Bearer ${token}` } })
       ]);
       const data = await res.json();
-      if (data.transitions) setTransitions(data.transitions);
+      if (data.transitions) { setTransitions(data.transitions); setWorkflow(Array.isArray(data.phases) ? data : null); }
       const etapesData = await resEtapes.json();
       if (Array.isArray(etapesData)) {
         setEtapesActives(etapesData.filter((e: any) => e.actif).sort((a: any, b: any) => a.ordre - b.ordre).map((e: any) => e.etape));
       }
     } catch (e) { console.error(e); }
   }, [id, token]);
+
+  // Phases, droits et transitions possibles : à relire à chaque changement de statut
+  useEffect(() => { fetchTransitions(); }, [fetchTransitions, projet?.statut]);
 
   const refreshAll = useCallback(() => { fetchProjet(); fetchTransitions(); }, [fetchProjet, fetchTransitions]);
 
@@ -218,7 +186,7 @@ const ProjetDetail: React.FC = () => {
         body: JSON.stringify({ statut_cible: statutCible, commentaire: transitionMsg || null })
       });
       const data = await res.json();
-      if (!data.error) { setShowTransitionPicker(false); setTransitionMsg(''); fetchProjet(); }
+      if (!data.error) { setShowTransitionPicker(false); setTransitionMsg(''); fetchProjet(); fetchTransitions(); }
       else alert(data.error);
     } catch (e) { console.error(e); }
   };
@@ -237,96 +205,30 @@ const ProjetDetail: React.FC = () => {
     </div>
   );
 
-  const saveInfos = async () => {
-    // Save apps
-    if (Array.isArray(projet.applications)) {
-      const existingAppIds = projet.applications.map((a: any) => a.app_id);
-      for (const id of editAppIds) {
-        if (!existingAppIds.includes(id)) {
-          await fetch(`/api/projets/${projet.id}/applications`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ app_id: id })
-          });
-        }
+  const enregistrerParent = async (parentId: number | null) => {
+    try {
+      const res = await fetch(`/api/projets/${projet!.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ projet_parent_id: parentId })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'Rattachement impossible.');
+        return;
       }
-      for (const app of projet.applications) {
-        if (!editAppIds.includes(app.app_id)) {
-          await fetch(`/api/projets/${projet.id}/applications/${app.app_id}`, {
-            method: 'DELETE', headers: { Authorization: `Bearer ${token}` }
-          });
-        }
-      }
+      setChoixParent(false);
+      fetchProjet();
+    } catch (e) {
+      console.error(e);
+      alert('Rattachement impossible.');
     }
-    await fetch(`/api/projets/${projet.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        ...infosForm,
-        projet_parent_id: editProjetParentId,
-        commanditaire_username: govForm.commanditaire_username || null,
-        chef_projet_username: govForm.chef_projet_username || null,
-        chef_projet_metier_username: govForm.chef_projet_metier_username || null,
-        commanditaire_display_name: govForm.commanditaire_display || null,
-        chef_projet_display_name: govForm.chef_projet_display || null,
-        chef_projet_metier_display_name: govForm.chef_projet_metier_display || null,
-        dpd_requis: govForm.dpd_requis ? 1 : 0,
-        rssi_requis: govForm.rssi_requis ? 1 : 0
-      })
-    });
-    setEditingInfos(false);
-    fetchProjet();
-  };
-  const searchProjetsEdit = (q: string) => {
-    setProjetSearch(q);
-    if (q.length < 2) { setProjetResults([]); return; }
-    fetch(`/api/projets?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => { if (Array.isArray(d)) setProjetResults(d.slice(0, 10)); }).catch(() => {});
-  };
-  const searchAppsEdit = (q: string) => {
-    setAppSearch(q);
-    if (q.length < 2) { setAppResults([]); return; }
-    fetch(`/api/projets/admin/apps/search?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => { if (Array.isArray(d)) setAppResults(d); }).catch(() => {});
-  };
-
-  const searchEquipeMembers = (q: string) => {
-    setEquipeSearch(q);
-    if (equipeSearchTimer.current) clearTimeout(equipeSearchTimer.current);
-    if (q.length < 2) { setEquipeResults([]); return; }
-    setEquipeSearching(true);
-    equipeSearchTimer.current = setTimeout(async () => {
-      try {
-        const r = await fetch(`/api/ad/search?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${token}` } });
-        const d = await r.json();
-        setEquipeResults(Array.isArray(d) ? d : []);
-      } catch { setEquipeResults([]); }
-      finally { setEquipeSearching(false); }
-    }, 400);
-  };
-
-  const addEquipeMember = async (username: string, displayName: string) => {
-    if (!projet?.id) return;
-    // Éviter les doublons
-    if ((projet.roles || []).some(r => r.username === username && r.role === 'equipe_projet')) return;
-    await fetch(`/api/projets/${projet.id}/roles`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ username, role: 'equipe_projet', display_name: displayName })
-    });
-    setEquipeSearch(''); setEquipeResults([]);
-    fetchProjet();
-  };
-
-  const removeEquipeMember = async (roleId: number) => {
-    if (!projet?.id) return;
-    await fetch(`/api/projets/${projet.id}/roles/${roleId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    fetchProjet();
   };
 
   const renderInfos = () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       {/* Fil d'Ariane des étapes — masqué pour les mini-projets */}
-      {!projet.is_mini_projet && (
+      {!projet.is_mini_projet && !projet.est_regroupement && (
         <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', overflowX: 'auto' }}>
           {[
             { key: 'idee', label: 'Idée' },
@@ -338,12 +240,11 @@ const ProjetDetail: React.FC = () => {
             { key: 'en_recette', label: 'Recette' },
             { key: 'en_cloture', label: 'Clôture' },
             { key: 'cloture', label: 'Terminé' },
-          ].map((phase, idx) => {
+          ].filter(phase => !workflow || workflow.phases.includes(phase.key)).map((phase, idx, visibles) => {
             const ordre = ['idee','demande_initiale','etude_dsi','arbitrage','planification','en_cours','en_recette','en_cloture','cloture'];
-            const currentIdx = ordre.indexOf(projet.statut);
-            const phaseIdx = ordre.indexOf(phase.key);
-            const estPassee = phaseIdx < currentIdx;
-            const estCourante = phase.key === projet.statut;
+            const courante = workflow?.phase || projet.statut;
+            const estPassee = ordre.indexOf(phase.key) < ordre.indexOf(courante);
+            const estCourante = phase.key === courante;
             return (
               <div key={phase.key} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <div style={{
@@ -353,51 +254,48 @@ const ProjetDetail: React.FC = () => {
                 }}>
                   {estCourante ? '📍 ' : estPassee ? '✅ ' : ''}{phase.label}
                 </div>
-                {idx < 8 && <span style={{ color: estPassee || estCourante ? '#94a3b8' : '#d1d5db', fontSize: '12px' }}>›</span>}
+                {idx < visibles.length - 1 && <span style={{ color: estPassee || estCourante ? '#94a3b8' : '#d1d5db', fontSize: '12px' }}>›</span>}
               </div>
             );
           })}
-          {['refuse','suspendu','abandonne'].includes(projet.statut) && (
+          <span style={{ marginLeft: 'auto', fontSize: '12px', fontWeight: '700', color: '#64748b', whiteSpace: 'nowrap' }}>{projet.avancement}%</span>
+          {['en_pause','refuse','suspendu','abandonne'].includes(projet.statut) && (
             <span style={{ padding: '4px 12px', borderRadius: '14px', fontSize: '12px', fontWeight: '700', background: '#fee2e2', color: '#dc2626' }}>
-              {projet.statut === 'refuse' ? '🚫 Refusé' : projet.statut === 'suspendu' ? '⏸️ Suspendu' : '🗑️ Abandonné'}
+              {projet.statut === 'en_pause' ? '⏸️ En pause' : projet.statut === 'refuse' ? '🚫 Refusé' : projet.statut === 'suspendu' ? '⏸️ Suspendu' : '🗑️ Annulé'}
             </span>
           )}
         </div>
       )}
+      {projet.statut === 'en_pause' && projet.pause_motif && (
+        <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '12px', padding: '12px 16px', fontSize: '13px', color: '#6b21a8', whiteSpace: 'pre-wrap' }}>
+          <div><strong>⏸️ En pause :</strong> {projet.pause_motif}</div>
+          <div><strong>Réouverture :</strong> {projet.pause_conditions}</div>
+        </div>
+      )}
+      {projet.statut === 'abandonne' && projet.annulation_motif && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '12px 16px', fontSize: '13px', color: '#991b1b', whiteSpace: 'pre-wrap' }}>
+          <strong>Projet annulé :</strong> {projet.annulation_motif}
+        </div>
+      )}
+      {projet.est_regroupement && <SousProjets projetId={projet.id} token={token} />}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-        {editingInfos ? (
-          <>
-            <button onClick={saveInfos} style={{ padding: '7px 16px', background: '#2563eb', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px' }}>💾 Enregistrer</button>
-            <button onClick={() => setEditingInfos(false)} style={{ padding: '7px 16px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b' }}>Annuler</button>
-          </>
-        ) : (
-          <button onClick={() => setEditingInfos(true)} style={{ padding: '7px 16px', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#475569' }}>✏️ Modifier</button>
+        <button onClick={() => setShowEdition(true)} style={{ padding: '7px 16px', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#475569' }}>✏️ Modifier</button>
+        {showEdition && (
+          <CreerProjetModal isOpen projet={projet} token={token} onClose={() => setShowEdition(false)} onCreated={() => { fetchProjet(); fetchTransitions(); }} />
         )}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
         <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '20px' }}>
           <h3 style={{ margin: '0 0 16px', fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Général</h3>
-          {editingInfos ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <EditField label="Titre" value={infosForm.titre} onChange={v => setInfosForm({...infosForm, titre: v})} required />
-              <EditField label="Niveau" value={infosForm.niveau_projet} onChange={v => setInfosForm({...infosForm, niveau_projet: v})} type="select" options={[{v:'mineur',l:'Mineur'},{v:'standard',l:'Standard'},{v:'structurant',l:'Structurant'}]} />
-              <EditField label="Service pilote" value={infosForm.service_pilote} onChange={v => setInfosForm({...infosForm, service_pilote: v})} type="select" options={[{v:'',l:'Sélectionner...'},{v:'BF1',l:'BF1 — DSI'},{v:'BF6',l:'BF6 — Infrastructure'},{v:'BF8',l:'BF8 — Bureau des Projets'},{v:'BF9',l:'BF9 — Support & Déploiement'}]} required />
-              <EditField label="Priorité (1-5)" value={String(infosForm.priorite)} onChange={v => setInfosForm({...infosForm, priorite: parseInt(v) || 0})} type="number" />
-              <EditField label="Avancement %" value={String(infosForm.avancement)} onChange={v => setInfosForm({...infosForm, avancement: parseInt(v) || 0})} type="number" />
-              <EditField label="Début prévu" value={infosForm.date_debut_prevue} onChange={v => setInfosForm({...infosForm, date_debut_prevue: v})} type="date" />
-              <EditField label="Fin prévue" value={infosForm.date_fin_prevue} onChange={v => setInfosForm({...infosForm, date_fin_prevue: v})} type="date" />
-              <EditField label="Risque global" value={infosForm.risque_global} onChange={v => setInfosForm({...infosForm, risque_global: v})} type="select" options={[{v:'',l:'Non défini'},{v:'faible',l:'Faible'},{v:'moyen',l:'Moyen'},{v:'élevé',l:'Élevé'},{v:'critique',l:'Critique'}]} />
-              <EditField label="Météo" value={projet.meteo || 'neutre'} onChange={v => { fetch(`/api/projets/${projet.id}`, { method: 'PUT', headers: {'Content-Type':'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({meteo: v}) }).then(() => fetchProjet()); }} type="select" options={[{v:'soleil',l:'☀️ Soleil'},{v:'nuageux',l:'⛅ Nuageux'},{v:'orage',l:'⛈️ Orage'},{v:'neutre',l:'➖ Neutre'}]} />
-            </div>
-          ) : (
+          {(
             <>
               <InfoRow label="Code" value={projet.code} />
-              <InfoRow label="Statut" value={<span style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '12px', fontWeight: '600', background: `${STATUT_COLORS[projet.statut] || '#94a3b8'}20`, color: STATUT_COLORS[projet.statut] || '#94a3b8' }}>{STATUT_LABELS[projet.statut] || projet.statut}</span>} />
+              <InfoRow label="Statut" value={projet.est_regroupement && !projet.date_archivage ? 'Regroupement de projets' : <span style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '12px', fontWeight: '600', background: `${STATUT_COLORS[projet.statut] || '#94a3b8'}20`, color: STATUT_COLORS[projet.statut] || '#94a3b8' }}>{STATUT_LABELS[projet.statut] || projet.statut}</span>} />
               <InfoRow label="Niveau" value={projet.niveau_projet} />
               <InfoRow label="Service pilote" value={projet.service_pilote} />
               <InfoRow label="Services associés" value={projet.services?.map(s => s.service_code).join(', ') || '—'} />
               <InfoRow label="Priorité" value={projet.priorite > 0 ? '★'.repeat(Math.min(projet.priorite, 5)) + '☆'.repeat(Math.max(0, 5 - Math.min(projet.priorite, 5))) : '—'} />
-              <InfoRow label="Avancement" value={`${projet.avancement}%`} />
+              <InfoRow label="Avancement" value={projet.est_regroupement ? `${projet.avancement}% (moyenne des ${projet.nb_sous_projets || 0} projets)` : `${projet.avancement}%`} />
               <InfoRow label="Début prévu" value={projet.date_debut_prevue ? new Date(projet.date_debut_prevue).toLocaleDateString('fr-FR') : '—'} />
               <InfoRow label="Fin prévue" value={projet.date_fin_prevue ? new Date(projet.date_fin_prevue).toLocaleDateString('fr-FR') : '—'} />
               <InfoRow label="Risque global" value={projet.risque_global || '—'} />
@@ -410,7 +308,26 @@ const ProjetDetail: React.FC = () => {
                 </span>
               } />
               <InfoRow label="Score" value={`${projet.score_total}/100`} />
-              {projet.projet_parent && <InfoRow label="Projet parent" value={`${projet.projet_parent.code} — ${projet.projet_parent.titre}`} />}
+              <InfoRow label="Projet parent" value={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {projet.projet_parent ? `${projet.projet_parent.code} — ${projet.projet_parent.titre}` : '—'}
+                  <button onClick={() => setChoixParent(v => !v)}
+                    style={{ padding: '1px 8px', fontSize: '11px', fontWeight: 600, border: '1px solid #cbd5e1', borderRadius: '4px', background: 'white', cursor: 'pointer', color: '#2563eb' }}>
+                    {choixParent ? 'Annuler' : projet.projet_parent ? 'Changer' : 'Définir'}
+                  </button>
+                  {projet.projet_parent && !choixParent && (
+                    <button onClick={() => { if (window.confirm('Retirer le rattachement au projet parent ?')) enregistrerParent(null); }}
+                      style={{ padding: '1px 8px', fontSize: '11px', fontWeight: 600, border: '1px solid #fecaca', borderRadius: '4px', background: 'white', cursor: 'pointer', color: '#b91c1c' }}>
+                      Retirer
+                    </button>
+                  )}
+                </span>
+              } />
+              {choixParent && (
+                <div style={{ margin: '6px 0 10px' }}>
+                  <ChoixProjetParent token={token} exclure={projet.id} autoFocus onChoisir={p => enregistrerParent(p.id)} />
+                </div>
+              )}
               {Array.isArray(projet.applications) && projet.applications.length > 0 && (
                 <InfoRow label="Applications" value={projet.applications.map((a: any) => a.app_name || `App #${a.app_id}`).join(', ')} />
               )}
@@ -421,19 +338,7 @@ const ProjetDetail: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3 style={{ margin: 0, fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>Gouvernance</h3>
           </div>
-          {editingInfos ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <ADSearchField label="Commanditaire" username={govForm.commanditaire_username} display={govForm.commanditaire_display} token={token} onSelect={(u, d) => setGovForm({...govForm, commanditaire_username: u, commanditaire_display: d})} onClear={() => setGovForm({...govForm, commanditaire_username: '', commanditaire_display: ''})} />
-              <ADSearchField label="Chef de projet" username={govForm.chef_projet_username} display={govForm.chef_projet_display} token={token} onSelect={(u, d) => setGovForm({...govForm, chef_projet_username: u, chef_projet_display: d})} onClear={() => setGovForm({...govForm, chef_projet_username: '', chef_projet_display: ''})} />
-              <ADSearchField label="Chef de projet métier" username={govForm.chef_projet_metier_username} display={govForm.chef_projet_metier_display} token={token} onSelect={(u, d) => setGovForm({...govForm, chef_projet_metier_username: u, chef_projet_metier_display: d})} onClear={() => setGovForm({...govForm, chef_projet_metier_username: '', chef_projet_metier_display: ''})} />
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#475569', cursor: 'pointer' }}>
-                <input type="checkbox" checked={govForm.dpd_requis} onChange={e => setGovForm({...govForm, dpd_requis: e.target.checked})} /> DPD requis
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#475569', cursor: 'pointer' }}>
-                <input type="checkbox" checked={govForm.rssi_requis} onChange={e => setGovForm({...govForm, rssi_requis: e.target.checked})} /> RSSI requis
-              </label>
-            </div>
-          ) : (
+          {(
             <>
               <InfoRow label="Commanditaire" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{projet.commanditaire_display_name || projet.commanditaire_username || '—'}<AgentPresenceBadge name={projet.commanditaire_display_name || projet.commanditaire_username} /></span>} />
               <InfoRow label="Chef de projet" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{projet.chef_projet_display_name || projet.chef_projet_username || '—'}<AgentPresenceBadge name={projet.chef_projet_display_name || projet.chef_projet_username} /></span>} />
@@ -446,53 +351,11 @@ const ProjetDetail: React.FC = () => {
           )}
           <div style={{ marginTop: '12px' }}>
             {!projet.is_mini_projet && <ComitesSection projetId={projet.id} token={token} />}
-            {!editingInfos && <PartiesPrenantesSection roles={projet.roles || []} comites={projet.is_mini_projet ? [] : comites} />}
+            <PartiesPrenantesSection roles={projet.roles || []} comites={projet.is_mini_projet ? [] : comites} />
           </div>
         </div>
       </div>
-      {editingInfos && (
-        <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '20px' }}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>👥 Équipe projet</h3>
-          {(projet.roles || []).filter(r => r.role === 'equipe_projet').length === 0 && (
-            <p style={{ color: '#94a3b8', fontSize: '13px', fontStyle: 'italic', margin: '0 0 8px' }}>Aucun membre</p>
-          )}
-          {(projet.roles || []).filter(r => r.role === 'equipe_projet').map(r => (
-            <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid #f1f5f9', fontSize: '13px' }}>
-              <span style={{ color: '#1e293b', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {r.display_name || r.username}
-                <AgentPresenceBadge email={r.email} name={r.display_name || r.username} size={11} />
-              </span>
-              <button onClick={() => removeEquipeMember(r.id)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px 8px', borderRadius: '4px', fontSize: '13px' }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#fef2f2')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>✕</button>
-            </div>
-          ))}
-          <div style={{ marginTop: '10px', position: 'relative' }}>
-            <input
-              value={equipeSearch}
-              onChange={e => searchEquipeMembers(e.target.value)}
-              placeholder="Ajouter un membre (recherche annuaire)..."
-              style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px', boxSizing: 'border-box' }}
-            />
-            {equipeSearching && <div style={{ fontSize: '11px', color: '#94a3b8', padding: '2px 0' }}>Recherche...</div>}
-            {equipeResults.length > 0 && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'white', border: '1px solid #e2e8f0', borderRadius: '6px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', zIndex: 100, maxHeight: '200px', overflowY: 'auto' }}>
-                {equipeResults.map((u: any) => (
-                  <div key={u.username} onClick={() => addEquipeMember(u.username, u.displayName || u.username)}
-                    style={{ padding: '8px 12px', cursor: 'pointer', fontSize: '13px', borderBottom: '1px solid #f1f5f9' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
-                    <span style={{ fontWeight: '600' }}>{u.displayName || u.username}</span>
-                    {u.displayName && <span style={{ color: '#94a3b8', marginLeft: '6px', fontSize: '12px' }}>({u.username})</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {!editingInfos && (projet.description || projet.benefices_attendus || projet.benefices_realises || projet.notes_internes) && (
+      {(projet.description || projet.benefices_attendus || projet.benefices_realises || projet.notes_internes) && (
         <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '20px' }}>
           <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>📝 Description & notes</h3>
           {projet.description && <div style={{ marginBottom: '12px' }}><div style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Description</div><p style={{ margin: 0, color: '#1e293b', fontSize: '13px', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>{projet.description}</p></div>}
@@ -501,73 +364,12 @@ const ProjetDetail: React.FC = () => {
           {projet.notes_internes && <div><div style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Notes internes</div><p style={{ margin: 0, color: '#1e293b', fontSize: '13px', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>{projet.notes_internes}</p></div>}
         </div>
       )}
-      {editingInfos && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-          <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '20px' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>📎 Rattachements</h3>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '4px' }}>Projet parent</label>
-              {editProjetParentId ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px', background: '#f8fafc' }}>
-                  <span style={{ flex: 1 }}>{projet.projet_parent ? `${projet.projet_parent.code} — ${projet.projet_parent.titre}` : `#${editProjetParentId}`}</span>
-                  <button onClick={() => setEditProjetParentId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px' }}>✕</button>
-                </div>
-              ) : (
-                <div style={{ position: 'relative' }}>
-                  <input value={projetSearch} onChange={e => searchProjetsEdit(e.target.value)} placeholder="Rechercher..." style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
-                  {projetResults.length > 0 && (
-                    <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'white', border: '1px solid #e2e8f0', borderRadius: '6px', marginTop: '2px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', zIndex: 50, maxHeight: '180px', overflow: 'auto' }}>
-                      {projetResults.map((p: any) => (
-                        <div key={p.id} onClick={() => { setEditProjetParentId(p.id); setProjetSearch(''); setProjetResults([]); }}
-                          style={{ padding: '7px 10px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', fontSize: '13px' }}
-                          onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
-                          <div style={{ fontWeight: '600' }}>{p.titre}</div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8' }}>{p.code}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '4px' }}>Applications ({editAppIds.length})</label>
-              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                {editAppIds.map(aid => (
-                  <span key={aid} style={{ padding: '2px 8px', background: '#f0fdf4', borderRadius: '4px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                    {projet.applications?.find((x: any) => x.app_id === aid)?.app_name || `App #${aid}`} <button onClick={() => setEditAppIds(editAppIds.filter(x => x !== aid))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', padding: 0, fontSize: '12px' }}>×</button>
-                  </span>
-                ))}
-              </div>
-              <div style={{ position: 'relative' }}>
-                <input value={appSearch} onChange={e => searchAppsEdit(e.target.value)} placeholder="Rechercher une app..." style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
-                {appResults.length > 0 && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'white', border: '1px solid #e2e8f0', borderRadius: '6px', marginTop: '2px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', zIndex: 50, maxHeight: '180px', overflow: 'auto' }}>
-                    {appResults.map(a => (
-                      <div key={a.id} onClick={() => { if (!editAppIds.includes(a.id)) setEditAppIds([...editAppIds, a.id]); setAppSearch(''); setAppResults([]); }}
-                        style={{ padding: '7px 10px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', fontSize: '13px', display: 'flex', justifyContent: 'space-between' }}
-                        onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
-                        <span style={{ fontWeight: '600' }}>{a.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '20px' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>📝 Description & notes</h3>
-            <EditField label="Description" value={infosForm.description} onChange={v => setInfosForm({...infosForm, description: v})} type="textarea" />
-            <div style={{ marginTop: '8px' }}><EditField label="Bénéfices attendus" value={infosForm.benefices_attendus} onChange={v => setInfosForm({...infosForm, benefices_attendus: v})} type="textarea" /></div>
-            <div style={{ marginTop: '8px' }}><EditField label="Bénéfices réalisés" value={infosForm.benefices_realises} onChange={v => setInfosForm({...infosForm, benefices_realises: v})} type="textarea" /></div>
-            <div style={{ marginTop: '8px' }}><EditField label="Notes internes" value={infosForm.notes_internes} onChange={v => setInfosForm({...infosForm, notes_internes: v})} type="textarea" /></div>
-          </div>
-        </div>
-      )}
     </div>
   );
 
-  const renderPlanning = () => <PlanningTab projetId={projet.id} token={token} />;
+  const renderPlanning = () => projet.est_regroupement
+    ? <PlanningConsolide projetId={projet.id} token={token} />
+    : <PlanningTab projetId={projet.id} token={token} />;
   const renderJournal = () => <JournalTab projetId={projet.id} token={token} onOuvrirDocument={(details) => ouvrirDocument(details, projet.id)} />;
   const renderDocuments = () => <DocumentsTab projetId={projet.id} token={token} documents={projet.documents} onVoirDocument={(url, nom) => setViewerDoc({ url, nom })} />;
   const renderReunions = () => <ReunionsTab projetId={projet.id} token={token} onAjouterReunion={() => setShowCreateReunion(true)} onVoirReunion={(id) => setReunionDetailId(id)} />;
@@ -602,6 +404,44 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
   } catch {}
 };
 
+  const changerPause = async (statutCible: string, question: string) => {
+    if (!window.confirm(question)) return;
+    try {
+      const res = await fetch(`/api/projets/${id}/transition`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ statut_cible: statutCible, commentaire: null })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'Changement de statut impossible.');
+        return;
+      }
+      fetchProjet(); fetchTransitions();
+    } catch (e) {
+      console.error(e);
+      alert('Changement de statut impossible.');
+    }
+  };
+
+  const changerArchivage = async () => {
+    const sortir = !!projet?.date_archivage;
+    if (!sortir && !projet?.est_regroupement) { setShowCloture(true); return; }
+    if (!window.confirm(sortir ? 'Sortir ce projet des archives ?' : 'Archiver ce regroupement ?')) return;
+    try {
+      const res = await fetch(`/api/projets/${id}/${sortir ? 'desarchiver' : 'archiver'}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'Action impossible.');
+        return;
+      }
+      fetchProjet(); fetchTransitions();
+    } catch (e) {
+      console.error(e);
+      alert('Action impossible.');
+    }
+  };
+
   const renderAdmin = () => <AdminTab projetId={projet.id} token={token} projet={projet} onRefresh={refreshAll} />;
   return (
     <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
@@ -617,26 +457,50 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
               {projet.is_mini_projet && (
                 <span style={{ fontSize: '11px', fontWeight: '600', padding: '2px 8px', borderRadius: '4px', background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>mini-projet</span>
               )}
-              {peutVoirAdmin && !projet.is_mini_projet && (
-                <button onClick={async () => {
-                  try {
-                    const r = await fetch(`/api/projets/${projet.id}/toggle-mini`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
-                    if (r.ok) fetchProjet();
-                  } catch {}
-                }} title="Convertir en mini-projet"
-                  style={{ padding: '2px 8px', fontSize: '11px', border: '1px solid #e2e8f0', borderRadius: '4px', background: 'white', cursor: 'pointer', color: '#64748b', fontWeight: '600' }}>
-                  ↔ Mini
-                </button>
+              {projet.est_vibecoding && <span style={{ fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '10px', background: '#fdf2f8', color: '#be185d', border: '1px solid #fbcfe8', whiteSpace: 'nowrap' }}>✨ vibecoding</span>}
+              {projet.est_regroupement && (
+                <span style={{ fontSize: '11px', fontWeight: '600', padding: '2px 8px', borderRadius: '4px', background: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe' }}>🗂️ regroupement</span>
               )}
             </div>
             <div style={{ fontSize: '13px', color: '#94a3b8', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span>{projet.code}</span>
-              <span style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '11px', fontWeight: '600', background: `${STATUT_COLORS[projet.statut] || '#94a3b8'}20`, color: STATUT_COLORS[projet.statut] || '#94a3b8' }}>{STATUT_LABELS[projet.statut] || projet.statut}</span>
+              {!projet.est_regroupement && <span style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '11px', fontWeight: '600', background: `${STATUT_COLORS[projet.statut] || '#94a3b8'}20`, color: STATUT_COLORS[projet.statut] || '#94a3b8' }}>{STATUT_LABELS[projet.statut] || projet.statut}</span>}
               <span>{projet.service_pilote}</span>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            {projet.is_mini_projet ? (
+            {(projet.date_archivage || projet.pret_cloture) && (
+              <button onClick={changerArchivage}
+                style={{ padding: '9px 16px', background: projet.date_archivage ? 'white' : '#16a34a', color: projet.date_archivage ? '#16a34a' : 'white', border: '1px solid #16a34a', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                {projet.date_archivage ? '↩ Désarchiver' : '🗄️ Clôturer et archiver'}
+              </button>
+            )}
+            {showCloture && (
+              <ClotureProjetModal projetId={projet.id} titre={projet.titre} token={token} onClose={() => setShowCloture(false)}
+                onCloture={() => { setShowCloture(false); fetchProjet(); fetchTransitions(); }} />
+            )}
+            {!(workflow?.est_cp || workflow?.est_pmo) || projet.date_archivage || projet.est_regroupement ? null : projet.statut === 'en_pause' ? (
+              <button onClick={() => changerPause(workflow.reprise || 'idee', 'Reprendre ce projet ?')}
+                style={{ padding: '9px 16px', background: '#16a34a', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                ▶ Reprendre
+              </button>
+            ) : !['refuse', 'abandonne', 'cloture'].includes(projet.statut) && (
+              <button onClick={() => setSaisieMotif('pause')}
+                style={{ padding: '9px 16px', background: '#a855f7', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                ⏸ Mettre en pause
+              </button>
+            )}
+            {(workflow?.est_cp || workflow?.est_pmo) && !projet.date_archivage && (
+              <button onClick={() => setSaisieMotif('annulation')}
+                style={{ padding: '9px 16px', background: 'white', color: '#b91c1c', border: '1px solid #fca5a5', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                🗑️ Annuler le projet
+              </button>
+            )}
+            {saisieMotif && (
+              <MotifProjetModal type={saisieMotif} projetId={projet.id} titre={projet.titre} token={token} onClose={() => setSaisieMotif(null)}
+                onFait={() => { setSaisieMotif(null); fetchProjet(); fetchTransitions(); }} />
+            )}
+            {projet.est_regroupement ? null : projet.is_mini_projet ? (
               peutVoirAdmin && (
                 <button onClick={async () => {
                   if (window.confirm('Transformer ce mini-projet en projet standard ? Le planning, les étapes de workflow et les comités seront activés.')) {
@@ -652,6 +516,27 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
               )
             ) : (
               <>
+                {workflow?.est_cp && !projet.date_archivage && (
+                  <>
+                    {workflow.precedente && (
+                      <button onClick={() => changerPause(workflow.precedente!, `Revenir à la phase « ${STATUT_LABELS[workflow.precedente!] || workflow.precedente} » ?`)}
+                        style={{ padding: '9px 16px', background: 'white', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                        ← Phase précédente
+                      </button>
+                    )}
+                    {workflow.suivante && workflow.suivante !== 'cloture' && (
+                      <button onClick={() => {
+                        const manquants: string[] = (transitions.find((t: any) => t.statut === workflow.suivante)?.alertes || []).map((a: any) => a.label);
+                        const alerte = manquants.length ? `\n\nDocuments manquants : ${manquants.join(', ')}` : '';
+                        changerPause(workflow.suivante!, `Valider la phase « ${STATUT_LABELS[projet.statut] || projet.statut} » et passer à « ${STATUT_LABELS[workflow.suivante!] || workflow.suivante} » ?${alerte}`);
+                      }}
+                        style={{ padding: '9px 16px', background: '#2563eb', color: 'white', border: '1px solid #2563eb', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}>
+                        ✓ Valider cette phase
+                      </button>
+                    )}
+                  </>
+                )}
+                {workflow?.est_pmo && !projet.date_archivage && (
                 <button onClick={() => {
                   fetchTransitions();
                   setShowTransitionPicker(!showTransitionPicker);
@@ -660,7 +545,8 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
                   style={{ padding: '9px 16px', background: '#2563eb', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <ArrowRight size={16} /> Changer le statut
                 </button>
-                {projet?.statut !== 'refuse' && (
+                )}
+                {(workflow?.est_cp || workflow?.est_pmo) && !projet.date_archivage && projet.statut !== 'refuse' && (
                   <button onClick={async () => {
                     if (window.confirm('Êtes-vous sûr de vouloir refuser ce projet ?')) {
                       try {
@@ -675,23 +561,6 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
                   }}
                     style={{ padding: '9px 16px', background: '#ef4444', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     ✕ Refuser
-                  </button>
-                )}
-                {projet?.statut !== 'en_pause' && !['refuse', 'abandonne', 'cloture'].includes(projet?.statut || '') && (
-                  <button onClick={async () => {
-                    if (window.confirm('Êtes-vous sûr de vouloir mettre ce projet en pause ?')) {
-                      try {
-                        const res = await fetch(`/api/projets/${id}/transition`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                          body: JSON.stringify({ statut_cible: 'en_pause', commentaire: null })
-                        });
-                        if (res.ok) { fetchProjet(); fetchTransitions(); }
-                      } catch (e) { console.error(e); }
-                    }
-                  }}
-                    style={{ padding: '9px 16px', background: '#a855f7', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    ⏸ Mettre en pause
                   </button>
                 )}
               </>
@@ -762,6 +631,8 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
                 <button onClick={() => setShowTransitionPicker(false)} style={{ padding: '8px 16px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b' }}>Annuler</button>
                 <button onClick={async () => {
                   if (!transitionStatutCible) return;
+                  if (transitionStatutCible === 'en_pause') { setShowTransitionPicker(false); setSaisieMotif('pause'); return; }
+                  if (transitionStatutCible === 'cloture') { setShowTransitionPicker(false); setShowCloture(true); return; }
                   await effectuerTransition(transitionStatutCible);
                 }} disabled={!transitionStatutCible}
                   style={{ padding: '8px 16px', background: '#2563eb', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '13px', opacity: transitionStatutCible ? 1 : 0.5 }}>
@@ -856,76 +727,6 @@ const _EditGovField: React.FC<{ label: string; value: string; onChange: (v: stri
     <input value={value} onChange={e => onChange(e.target.value)} style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
   </div>
 );
-
-const EditField: React.FC<{ label: string; value: string; onChange: (v: string) => void; type?: string; options?: {v: string; l: string}[]; required?: boolean }> = ({ label, value, onChange, type, options, required }) => (
-  <div style={{ marginBottom: '8px' }}>
-    <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>{label}{required ? <span style={{ color: '#ef4444' }}> *</span> : ''}</label>
-    {type === 'select' && options ? (
-      <select value={value} onChange={e => onChange(e.target.value)} style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white' }}>
-        {options.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-      </select>
-    ) : type === 'textarea' ? (
-      <textarea value={value} onChange={e => onChange(e.target.value)} rows={3} style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px', resize: 'vertical' }} />
-    ) : (
-      <input type={type || 'text'} value={value} onChange={e => onChange(e.target.value)} style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
-    )}
-  </div>
-);
-
-const ADSearchField: React.FC<{ label: string; username: string; display: string; token: string | null; onSelect: (username: string, displayName: string) => void; onClear: () => void }> = ({ label, username, display, token, onSelect, onClear }) => {
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState<any[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState('');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const search = (query: string) => {
-    setQ(query);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (query.length < 2) { setResults([]); return; }
-    setSearching(true);
-    timerRef.current = setTimeout(async () => {
-      try {
-        const r = await fetch(`/api/ad/search?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${token}` } });
-        const d = await r.json();
-        setResults(Array.isArray(d) ? d : []);
-        if (!r.ok) { setError('AD indisponible'); }
-        else setError('');
-      } catch { setResults([]); setError('Erreur'); }
-      finally { setSearching(false); }
-    }, 400);
-  };
-
-  return (
-    <div>
-      <label style={{ fontSize: '12px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '3px' }}>{label}</label>
-      {username ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px', background: '#f8fafc' }}>
-          <span style={{ flex: 1 }}>{display || username}</span>
-          <button onClick={onClear} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px', fontSize: '14px' }}>✕</button>
-        </div>
-      ) : (
-        <div style={{ position: 'relative' }}>
-          <input value={q} onChange={e => search(e.target.value)} placeholder="Rechercher dans l'annuaire..." style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '13px' }} />
-          {searching && <div style={{ fontSize: '11px', color: '#94a3b8', padding: '2px 0' }}>Recherche...</div>}
-          {error && <div style={{ fontSize: '11px', color: '#d97706', padding: '2px 0' }}>{error}</div>}
-          {results.length > 0 && (
-            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'white', border: '1px solid #e2e8f0', borderRadius: '6px', marginTop: '2px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', zIndex: 50, maxHeight: '150px', overflow: 'auto' }}>
-              {results.map(u => (
-                <div key={u.username} onClick={() => { onSelect(u.username, u.displayName); setQ(''); setResults([]); }}
-                  style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}
-                  onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = 'white')}>
-                  <div style={{ fontWeight: '600', color: '#1e293b' }}>{u.displayName}</div>
-                  <div style={{ color: '#94a3b8', fontSize: '11px' }}>{u.email} {u.service ? `· ${u.service}` : ''}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
 
 interface Comite { id: number; nom: string; role: string; frequence: string; responsable_username: string; membres: any[]; reunions?: any[]; }
 

@@ -105,6 +105,7 @@ function convertSqliteToPostgres(sql) {
                     .replace(/(?<!projets\.)\bprojet_favoris\b/gi, 'projets.projet_favoris')
                     .replace(/(?<!projets\.)\bprojet_dependances\b/gi, 'projets.projet_dependances')
                     .replace(/(?<!projets\.)\bprojet_attendus\b/gi, 'projets.projet_attendus')
+                    .replace(/(?<!projets\.)\bprojet_cloture\b/gi, 'projets.projet_cloture')
                     .replace(/(?<!transcript\.)\btranscript_meetings\b/gi, 'transcript.meetings')
                     .replace(/(?<!transcript\.)\btranscript_cues\b/gi, 'transcript.cues')
                     .replace(/(?<!transcript\.)\btranscript_tasks\b/gi, 'transcript.tasks')
@@ -2609,7 +2610,28 @@ async function setupPgDbFull() {
       );
     `);
 
+    // Processus de clôture d'un projet : points vérifiés par le chef de projet, commentaire et compte rendu de la réunion de clôture
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS projets.projet_cloture (
+        id SERIAL PRIMARY KEY,
+        projet_id INTEGER NOT NULL UNIQUE,
+        documentation_ok INTEGER DEFAULT 0,
+        reunion_ok INTEGER DEFAULT 0,
+        exploitation_ok INTEGER DEFAULT 0,
+        commentaire TEXT,
+        cr_document_id INTEGER,
+        modifie_par_username TEXT,
+        date_modification TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        valide_par_username TEXT,
+        date_validation TIMESTAMP
+      );
+    `);
+
     // Index
+    // Archivage des projets terminés (masqués de la liste, consultables dans « Archives »)
+    try { await client.query(`ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS date_archivage TIMESTAMP`); } catch (e) { console.error('Migration date_archivage (projets):', e.message); }
+    try { await client.query(`ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS archive_par_username TEXT`); } catch (e) { console.error('Migration archive_par_username (projets):', e.message); }
+
     await client.query('CREATE INDEX IF NOT EXISTS idx_projets_statut ON projets.projets(statut);');
     await client.query('CREATE INDEX IF NOT EXISTS idx_projets_service_pilote ON projets.projets(service_pilote);');
     await client.query('CREATE INDEX IF NOT EXISTS idx_projets_priorite ON projets.projets(priorite);');
@@ -5777,6 +5799,12 @@ async function setupPgDbFull() {
         console.log('[PG DB] hub_tickets seed skip:', e.message);
     }
 
+    // Projet de regroupement : sert seulement à rassembler des sous-projets
+    try { await client.query('ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS est_regroupement BOOLEAN DEFAULT FALSE'); } catch (e) { console.error('[Projets] colonne est_regroupement:', e.message); }
+    // Motif et conditions de réouverture d'une pause, raison d'une annulation
+    try { await client.query('ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS pause_motif TEXT, ADD COLUMN IF NOT EXISTS pause_conditions TEXT, ADD COLUMN IF NOT EXISTS annulation_motif TEXT'); } catch (e) { console.error('[Projets] colonnes pause/annulation:', e.message); }
+    // Projet réalisé en vibecoding
+    try { await client.query('ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS est_vibecoding BOOLEAN DEFAULT FALSE'); } catch (e) { console.error('[Projets] colonne est_vibecoding:', e.message); }
     // Migration: is_mini_projet column
     try { await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='projets' AND table_name='projets' AND column_name='is_mini_projet') THEN ALTER TABLE projets.projets ADD COLUMN is_mini_projet BOOLEAN DEFAULT FALSE; END IF; END $$;`); } catch (e) {}
 

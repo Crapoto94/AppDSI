@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { FolderOpen, Plus, Search, Download } from 'lucide-react';
+import { FolderOpen, Plus, Search, Download, Printer, ChevronDown, FileSpreadsheet, Settings, Users, UserCog, CalendarRange, ClipboardList, ScrollText, Archive, ArrowLeft, X } from 'lucide-react';
 import Header from '../components/Header';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
+import ClotureProjetModal from '../components/projets/ClotureProjetModal';
 import { useADSearch } from '../utils/useADSearch';
 import { useAuth } from '../contexts/AuthContext';
 import { isSuperAdmin, isAdminLike } from '../utils/roles';
 import AgentPresenceBadge from '../components/AgentPresenceBadge';
+import { imprimerPortefeuille, imprimerMethodoProjets } from '../utils/printProjets';
 
 interface Projet {
   id: number; code: string; titre: string; statut: string; description?: string;
@@ -19,7 +21,14 @@ interface Projet {
   chef_projet_display_name?: string;
   user_est_intervenant?: boolean;
   projet_parent_id?: number; app_names?: string;
+  date_archivage?: string;
   is_mini_projet?: boolean;
+  pret_cloture?: boolean;
+  est_regroupement?: boolean;
+  est_vibecoding?: boolean;
+  vue_discrete?: boolean;
+  vue_rattachement?: boolean;
+  pause_motif?: string; pause_conditions?: string; annulation_motif?: string;
   service_pilote_label?: string;
 }
 
@@ -36,41 +45,119 @@ const STATUT_LABELS: Record<string, string> = {
   idee: 'Idée', demande_initiale: 'Demande initiale', etude_dsi: 'Étude DSI',
   arbitrage: 'Arbitrage', planification: 'Planification', en_cours: 'En cours',
   en_recette: 'En recette', en_cloture: 'En clôture', cloture: 'Clôturé',
-  refuse: 'Refusé', suspendu: 'Suspendu', abandonne: 'Abandonné'
+  refuse: 'Refusé', suspendu: 'Suspendu', abandonne: 'Annulé', en_pause: 'En pause'
 };
 
 const STATUT_COLORS: Record<string, string> = {
   idee: '#94a3b8', demande_initiale: '#f59e0b', etude_dsi: '#3b82f6',
   arbitrage: '#8b5cf6', planification: '#06b6d4', en_cours: '#22c55e',
   en_recette: '#14b8a6', en_cloture: '#f97316', cloture: '#64748b',
-  refuse: '#ef4444', suspendu: '#eab308', abandonne: '#6b7280'
+  refuse: '#ef4444', suspendu: '#eab308', abandonne: '#6b7280', en_pause: '#a855f7'
 };
+
+// Filtres, tri et regroupement conservés d'une visite à l'autre (confort propre au poste)
+const CLE_FILTRES = 'portefeuille-projets.filtres';
+function lireFiltres(): Record<string, any> {
+  try {
+    return JSON.parse(localStorage.getItem(CLE_FILTRES) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+// Barre d'outils : styles communs des boutons secondaires, des listes de filtre et des sélecteurs segmentés
+const boutonStyle: React.CSSProperties = { height: '38px', padding: '0 14px', background: 'white', color: '#334155', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' };
+const selectStyle: React.CSSProperties = { height: '38px', padding: '0 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white', cursor: 'pointer', maxWidth: '220px' };
+
+type EntreeMenu = { label: string; icone: React.ReactNode; action: () => void; disabled?: boolean };
+
+// Bouton ouvrant un menu d'actions (fermé par un clic à l'extérieur ou la touche Échap)
+const MenuActions: React.FC<{ label: string; icone: React.ReactNode; entrees: EntreeMenu[] }> = ({ label, icone, entrees }) => {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const clic = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOuvert(false); };
+    const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') setOuvert(false); };
+    document.addEventListener('mousedown', clic);
+    document.addEventListener('keydown', touche);
+    return () => { document.removeEventListener('mousedown', clic); document.removeEventListener('keydown', touche); };
+  }, [ouvert]);
+  if (!entrees.length) return null;
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" aria-haspopup="menu" aria-expanded={ouvert} onClick={() => setOuvert(o => !o)} style={boutonStyle}>
+        {icone} {label} <ChevronDown size={14} />
+      </button>
+      {ouvert && (
+        <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 30, minWidth: '240px', background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 10px 25px rgba(15,23,42,0.12)', padding: '4px' }}>
+          {entrees.map(e => (
+            <button key={e.label} type="button" role="menuitem" disabled={e.disabled} onClick={() => { setOuvert(false); e.action(); }}
+              style={{ ...boutonStyle, width: '100%', border: 'none', justifyContent: 'flex-start', opacity: e.disabled ? 0.5 : 1 }}>
+              {e.icone} {e.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Choix exclusif présenté en boutons accolés, précédé de son intitulé
+const Segments = <T extends string>({ titre, valeur, options, onChange }: { titre: string; valeur: T; options: [T, string][]; onChange: (v: T) => void }) => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+    <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>{titre}</span>
+    <div role="group" aria-label={titre} style={{ display: 'flex', background: '#f1f5f9', borderRadius: '8px', padding: '3px', gap: '2px' }}>
+      {options.map(([val, label]) => (
+        <button key={val} type="button" aria-pressed={valeur === val} onClick={() => onChange(val)} style={{
+          padding: '6px 12px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600,
+          background: valeur === val ? 'white' : 'transparent', color: valeur === val ? '#2563eb' : '#64748b',
+          boxShadow: valeur === val ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
+        }}>{label}</button>
+      ))}
+    </div>
+  </div>
+);
 
 const PortefeuilleProjets: React.FC = () => {
   const navigate = useNavigate();
   const { token, user } = useAuth();
+  const [memo] = useState(lireFiltres);
   const [projets, setProjets] = useState<Projet[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filtreStatut, setFiltreStatut] = useState('');
-  const [filtreService, setFiltreService] = useState('');
-  const [filtreNiveau, setFiltreNiveau] = useState('');
-  const [filtreChefProjet, setFiltreChefProjet] = useState('');
-  const [recherche, setRecherche] = useState('');
-  const [sortColumn, setSortColumn] = useState('date');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [filtreStatut, setFiltreStatut] = useState<string>(memo.filtreStatut ?? '');
+  const [filtreService, setFiltreService] = useState<string>(memo.filtreService ?? '');
+  const [filtreNiveau, setFiltreNiveau] = useState<string>(memo.filtreNiveau ?? '');
+  const [filtreChefProjet, setFiltreChefProjet] = useState<string>(memo.filtreChefProjet ?? '');
+  const [recherche, setRecherche] = useState<string>(memo.recherche ?? '');
+  const [sortColumn, setSortColumn] = useState<string>(memo.sortColumn ?? 'date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(memo.sortDir ?? 'desc');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [projetACloturer, setProjetACloturer] = useState<Projet | null>(null);
   const [favoris, setFavoris] = useState<number[]>([]);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showPmoModal, setShowPmoModal] = useState(false);
-  const [pmoView, setPmoView] = useState<'' | 'mine' | 'agents'>('');
-  const [groupMode, setGroupMode] = useState<'implication' | 'chef_projet' | 'service'>('implication');
+  const [pmoView, setPmoView] = useState<'' | 'mine' | 'agents'>(memo.pmoView ?? '');
+  const [groupMode, setGroupMode] = useState<'implication' | 'chef_projet' | 'service'>(memo.groupMode ?? 'implication');
   const [showAgentsModal, setShowAgentsModal] = useState(false);
+  const [voirArchives, setVoirArchives] = useState<boolean>(memo.voirArchives ?? false);
+  const [vibeSeul, setVibeSeul] = useState<boolean>(memo.vibeSeul ?? false);
   const isPMO = user?.est_pmo || isAdminLike(user);
 
   useEffect(() => {
-    if (user?.est_pmo && !isAdminLike(user)) setGroupMode('service');
-  }, [user]);
+    if (!memo.groupMode && user?.est_pmo && !isAdminLike(user)) setGroupMode('service');
+  }, [user, memo]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CLE_FILTRES, JSON.stringify({
+        filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul,
+        // tant que l'utilisateur n'a rien choisi, la vue par défaut reste libre
+        groupMode: groupMode === 'implication' && !memo.groupMode ? undefined : groupMode,
+      }));
+    } catch { /* stockage indisponible : les filtres ne sont simplement pas conservés */ }
+  }, [filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul, groupMode, memo]);
 
   const fetchProjets = useCallback(async () => {
     try {
@@ -83,6 +170,8 @@ const PortefeuilleProjets: React.FC = () => {
       if (recherche) params.set('q', recherche);
       if (sortColumn) params.set('tri', sortColumn);
       if (pmoView) params.set('pmo_view', pmoView);
+      if (voirArchives) params.set('archives', '1');
+      if (vibeSeul) params.set('vibecoding', '1');
 
       const url = `/api/projets?${params.toString()}`;
 
@@ -99,7 +188,7 @@ const PortefeuilleProjets: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [token, filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, pmoView]);
+  }, [token, filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, pmoView, voirArchives, vibeSeul]);
 
   const fetchFavoris = useCallback(async () => {
     try {
@@ -116,6 +205,24 @@ const PortefeuilleProjets: React.FC = () => {
     } else {
       await fetch(`/api/projets/${projetId}/favoris`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
       setFavoris([...favoris, projetId]);
+    }
+  };
+
+  const archiverProjet = async (p: Projet) => {
+    const sortir = !!p.date_archivage;
+    if (!sortir && !p.est_regroupement) { setProjetACloturer(p); return; }
+    if (!window.confirm(sortir ? `Sortir « ${p.titre} » des archives ?` : `Archiver le regroupement « ${p.titre} » ?`)) return;
+    try {
+      const r = await fetch(`/api/projets/${p.id}/${sortir ? 'desarchiver' : 'archiver'}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        alert(d.error || 'Action impossible.');
+        return;
+      }
+      fetchProjets();
+    } catch (e) {
+      console.error('Erreur archivage projet:', e);
+      alert('Action impossible.');
     }
   };
 
@@ -203,9 +310,10 @@ const PortefeuilleProjets: React.FC = () => {
     }
   }
 
-  const servicesList = projets.length > 0 ? [...new Set(projets.map(p => p.service_pilote))].sort() : [];
+  const servicesList = [...new Set([...projets.map(p => p.service_pilote), ...(filtreService ? [filtreService] : [])])].sort();
   const chefsMap = new Map<string, string>();
   projets.forEach(p => { if (p.chef_projet_username) chefsMap.set(p.chef_projet_username, p.chef_projet_display_name || p.chef_projet_username); });
+  if (filtreChefProjet && !chefsMap.has(filtreChefProjet)) chefsMap.set(filtreChefProjet, filtreChefProjet);
   const chefsList = [...chefsMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   const handleSort = (column: string) => {
@@ -282,6 +390,22 @@ const PortefeuilleProjets: React.FC = () => {
     XLSX.writeFile(wb, `portefeuille_projets_${date}.xlsx`);
   };
 
+  const handlePrintPortefeuille = () => {
+    imprimerPortefeuille(projetsTries, !!(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || pmoView || voirArchives || vibeSeul));
+  };
+
+  const handlePrintMethodo = async () => {
+    try {
+      const r = await fetch('/api/projets/criteres-scoring', { headers: { Authorization: `Bearer ${token}` } });
+      const criteres = await r.json();
+      if (!r.ok || !Array.isArray(criteres)) throw new Error(criteres?.error || `HTTP ${r.status}`);
+      imprimerMethodoProjets(criteres);
+    } catch (e) {
+      console.error('Erreur impression méthode projets:', e);
+      alert('Impossible de préparer la méthode projets. Réessayez dans un instant.');
+    }
+  };
+
   const thStyle = (col: string) => ({
     padding: '10px 16px',
     textAlign: col === 'meteo' || col === 'priorite' || col === 'score' || col === 'avancement' || col === 'alertes' || col === 'favoris' ? 'center' as const : 'left' as const,
@@ -298,18 +422,42 @@ const PortefeuilleProjets: React.FC = () => {
   return (
     <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
       <Header />
+      {projetACloturer && (
+        <ClotureProjetModal projetId={projetACloturer.id} titre={projetACloturer.titre} token={token} onClose={() => setProjetACloturer(null)}
+          onCloture={() => { setProjetACloturer(null); fetchProjets(); }} />
+      )}
       <div className="container" style={{ padding: '24px', maxWidth: '1200px', margin: '0 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
           <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '800', color: '#1e293b', flex: 1 }}>
             📁 Portefeuille Projets
           </h1>
-          <button onClick={handleExportExcel} style={{ padding: '10px 16px', background: '#0d9488', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Download size={16} /> Export Excel
-          </button>
-          <button onClick={() => setShowCreateModal(true)} style={{ padding: '10px 18px', background: '#2563eb', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <MenuActions label="Exporter" icone={<Download size={16} />} entrees={[
+            { label: 'Export Excel', icone: <FileSpreadsheet size={16} />, action: handleExportExcel },
+            { label: 'Imprimer le portefeuille', icone: <Printer size={16} />, action: handlePrintPortefeuille, disabled: loading },
+            { label: 'Imprimer la méthode projets', icone: <Printer size={16} />, action: handlePrintMethodo },
+          ]} />
+          <MenuActions label="Gestion" icone={<Settings size={16} />} entrees={[
+            ...(isPMO ? [{ label: 'Administration générale', icone: <Settings size={16} />, action: () => setShowAdminModal(true) }] : []),
+            ...(user?.est_pmo ? [{ label: 'Liste de mes agents', icone: <Users size={16} />, action: () => setShowAgentsModal(true) }] : []),
+            ...(isSuperAdmin(user) ? [{ label: 'Gestion des PMO', icone: <UserCog size={16} />, action: () => setShowPmoModal(true) }] : []),
+          ]} />
+          <button onClick={() => setShowCreateModal(true)} style={{ ...boutonStyle, padding: '0 18px', background: '#2563eb', color: 'white', border: '1px solid #2563eb', fontWeight: 700, fontSize: '14px' }}>
             <Plus size={18} /> Nouveau projet
           </button>
         </div>
+
+        {/* Accès aux autres vues */}
+        <nav aria-label="Vues des projets" style={{ display: 'flex', gap: '4px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', flexWrap: 'wrap' }}>
+          {([
+            ['/planning-general', 'Planning général', <CalendarRange size={16} />],
+            ['/projets-log', 'Journal général', <ScrollText size={16} />],
+            ...(isPMO ? [['/revue-de-projets', 'Revue de projets', <ClipboardList size={16} />]] : []),
+          ] as [string, string, React.ReactNode][]).map(([chemin, label, icone]) => (
+            <button key={chemin} onClick={() => navigate(chemin)} style={{ ...boutonStyle, border: 'none', background: 'transparent', color: '#475569' }}>
+              {icone} {label}
+            </button>
+          ))}
+        </nav>
 
         {stats && typeof stats.total === 'number' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
@@ -338,79 +486,61 @@ const PortefeuilleProjets: React.FC = () => {
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {/* Filtres */}
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ position: 'relative', flex: 1, minWidth: '200px' }}>
             <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-            <input value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Rechercher un projet..." style={{ width: '100%', padding: '9px 12px 9px 36px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '14px', background: 'white', outline: 'none' }} />
+            <input value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Rechercher un projet..." aria-label="Rechercher un projet" style={{ width: '100%', height: '38px', padding: '0 12px 0 36px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '14px', background: 'white', outline: 'none' }} />
           </div>
-          <select value={filtreStatut} onChange={e => setFiltreStatut(e.target.value)} style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+          <select aria-label="Statut" value={filtreStatut} onChange={e => setFiltreStatut(e.target.value)} style={selectStyle}>
             <option value="">Tous statuts</option>
             {Object.entries(STATUT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={filtreService} onChange={e => setFiltreService(e.target.value)} style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+          <select aria-label="Service" value={filtreService} onChange={e => setFiltreService(e.target.value)} style={selectStyle}>
             <option value="">Tous services</option>
             {servicesList.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-          <select value={filtreNiveau} onChange={e => setFiltreNiveau(e.target.value)} style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+          <select aria-label="Niveau" value={filtreNiveau} onChange={e => setFiltreNiveau(e.target.value)} style={selectStyle}>
             <option value="">Tous niveaux</option>
             <option value="mineur">Mineur</option>
             <option value="standard">Standard</option>
             <option value="structurant">Structurant</option>
           </select>
           {isPMO && (
-            <select value={filtreChefProjet} onChange={e => setFiltreChefProjet(e.target.value)} style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', background: 'white', cursor: 'pointer' }}>
+            <select aria-label="Chef de projet" value={filtreChefProjet} onChange={e => setFiltreChefProjet(e.target.value)} style={selectStyle}>
               <option value="">Tous chefs de projet</option>
               {chefsList.map(([u, label]) => <option key={u} value={u}>{label}</option>)}
             </select>
           )}
-          {isPMO && (
-            <button onClick={() => setShowAdminModal(true)} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              ⚙️ Admin générale
-            </button>
-          )}
-          {isPMO && (
-            <button onClick={() => navigate('/revue-de-projets')} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              📋 Revue de projets
-            </button>
-          )}
-          <button onClick={() => navigate('/planning-general')} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            🗓️ Planning général
+          <button aria-pressed={vibeSeul} onClick={() => setVibeSeul(v => !v)} style={{ ...boutonStyle, borderColor: vibeSeul ? '#be185d' : '#e2e8f0', background: vibeSeul ? '#fdf2f8' : 'white', color: vibeSeul ? '#be185d' : '#475569' }}>
+            ✨ Vibecoding
           </button>
-          <button onClick={() => navigate('/projets-log')} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            📜 Journal général
+          <button aria-pressed={voirArchives} onClick={() => setVoirArchives(v => !v)} style={{ ...boutonStyle, borderColor: voirArchives ? '#2563eb' : '#e2e8f0', background: voirArchives ? '#eff6ff' : 'white', color: voirArchives ? '#2563eb' : '#475569' }}>
+            {voirArchives ? <><ArrowLeft size={16} /> Projets actifs</> : <><Archive size={16} /> Archives</>}
           </button>
-          {isSuperAdmin(user) && (
-            <button onClick={() => setShowPmoModal(true)} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              👥 Gestion des PMO
+          {(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || vibeSeul) && (
+            <button onClick={() => { setFiltreStatut(''); setFiltreService(''); setFiltreNiveau(''); setFiltreChefProjet(''); setRecherche(''); setVibeSeul(false); }}
+              style={{ ...boutonStyle, borderColor: '#fecaca', background: '#fef2f2', color: '#b91c1c' }}>
+              <X size={16} /> Effacer les filtres
             </button>
           )}
-          {user?.est_pmo && (
-            <button onClick={() => setShowAgentsModal(true)} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              🧑‍🤝‍🧑 Mes agents
-            </button>
-          )}
-          {user?.est_pmo && (
-            <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '8px', padding: '3px', gap: '2px' }}>
-              {([['', '📁 Tous'], ['mine', '🙋 Mes projets'], ['agents', '👥 Mes agents']] as [string, string][]).map(([val, label]) => (
-                <button key={val} onClick={() => setPmoView(val as '' | 'mine' | 'agents')} style={{
-                  padding: '6px 12px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: '600',
-                  background: pmoView === val ? 'white' : 'transparent', color: pmoView === val ? '#2563eb' : '#64748b',
-                  boxShadow: pmoView === val ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
-                }}>{label}</button>
-              ))}
-            </div>
-          )}
-          {/* Toggle regroupement */}
-          <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '8px', padding: '3px', gap: '2px' }}>
-            {([['implication', '📊 Par implication'], ['chef_projet', '👨‍💼 Par chef de projet'], ['service', '🏢 Par service']] as [string, string][]).map(([val, label]) => (
-              <button key={val} onClick={() => setGroupMode(val as 'implication' | 'chef_projet' | 'service')} style={{
-                padding: '6px 12px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: '600',
-                background: groupMode === val ? 'white' : 'transparent', color: groupMode === val ? '#2563eb' : '#64748b',
-                boxShadow: groupMode === val ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
-              }}>{label}</button>
-            ))}
-          </div>
         </div>
+
+        {/* Périmètre affiché et regroupement */}
+        <div style={{ display: 'flex', gap: '16px', marginBottom: '16px', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          {user?.est_pmo ? (
+            <Segments<'' | 'mine' | 'agents'> titre="Afficher" valeur={pmoView} onChange={setPmoView}
+              options={[['', 'Tous les projets'], ['mine', 'Mes projets'], ['agents', 'Ceux de mes agents']]} />
+          ) : <span />}
+          <Segments<'implication' | 'chef_projet' | 'service'> titre="Regrouper par" valeur={groupMode} onChange={setGroupMode}
+            options={[['implication', 'Implication'], ['chef_projet', 'Chef de projet'], ['service', 'Service']]} />
+        </div>
+
+        {voirArchives && (
+          <div style={{ padding: '10px 16px', marginBottom: '12px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', color: '#1e40af', fontSize: '13px', fontWeight: 600 }}>
+            🗄️ Archives : projets clôturés ({projets.length})
+          </div>
+        )}
 
         {loading ? (
           <p style={{ color: '#94a3b8', textAlign: 'center', padding: '60px' }}>Chargement...</p>
@@ -423,7 +553,11 @@ const PortefeuilleProjets: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {(() => {
               const grouped: Record<string, Projet[]> = {};
+              const parentDe = (p: Projet) => (p.projet_parent_id && projetMap[p.projet_parent_id]) || null;
               for (const p of projetsTries) {
+                // Un regroupement (ou un parent vu par ses sous-projets) apparaît au-dessus d'eux, pas dans une rubrique à lui
+                if ((p.est_regroupement || p.vue_rattachement) && projetsTries.some(c => c.projet_parent_id === p.id)) continue;
+                if (p.vue_discrete && parentDe(p)) continue;
                 const key = p.chef_projet_display_name || p.chef_projet_username || '__none__';
                 if (!grouped[key]) grouped[key] = [];
                 grouped[key].push(p);
@@ -435,15 +569,35 @@ const PortefeuilleProjets: React.FC = () => {
               });
               return keys.map(key => {
                 const projets = grouped[key];
-                const items = projets.map(p => ({ projet: p, isChild: false }));
+                // Un sous-projet se range sous son parent ; les autres sous-projets du même parent suivent, en retrait
+                const items: { projet: Projet; isChild: boolean }[] = [];
+                const ici = new Set(projets.map(p => p.id));
+                const poses = new Set<number>();
+                const poser = (p: Projet, isChild: boolean) => {
+                  if (poses.has(p.id)) return;
+                  poses.add(p.id);
+                  items.push({ projet: p, isChild });
+                  projets.filter(x => x.projet_parent_id === p.id).forEach(x => poser(x, true));
+                };
+                for (const p of projets) {
+                  if (p.projet_parent_id && ici.has(p.projet_parent_id)) continue; // posé avec son parent
+                  const groupe = parentDe(p);
+                  if (!groupe) { poser(p, false); continue; }
+                  if (poses.has(groupe.id)) continue;
+                  poses.add(groupe.id);
+                  items.push({ projet: groupe, isChild: false });
+                  projets.filter(x => x.projet_parent_id === groupe.id).forEach(x => poser(x, true));
+                  projetsTries.filter(x => x.projet_parent_id === groupe.id && !ici.has(x.id)).forEach(x => items.push({ projet: { ...x, vue_discrete: true }, isChild: true }));
+                }
+                projets.forEach(p => poser(p, false)); // par sécurité : aucun projet ne doit disparaître
                 const chefLabel = key === '__none__' ? '— Non assigné' : key;
                 return (
                   <div key={key}>
                     <div style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', background: '#f8fafc', borderBottom: '2px solid #e2e8f0', borderRadius: '8px 8px 0 0' }}>
-                      👨‍💼 {chefLabel} ({items.length})
+                      👨‍💼 {chefLabel} ({projets.length})
                     </div>
                     <div style={{ background: 'white', borderRadius: '0 0 8px 8px', overflow: 'hidden', border: '1px solid #e2e8f0', borderTop: 'none' }}>
-                      <ProjetTable items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} />
+                      <ProjetTable onArchive={archiverProjet} items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} />
                     </div>
                   </div>
                 );
@@ -476,7 +630,7 @@ const PortefeuilleProjets: React.FC = () => {
                       <span style={{ marginLeft: 'auto', fontWeight: '500', color: '#94a3b8', fontSize: '12px' }}>{items.length} projet{items.length > 1 ? 's' : ''}</span>
                     </div>
                     <div style={{ background: 'white', borderRadius: '0 0 8px 8px', overflow: 'hidden', border: '1px solid #e2e8f0', borderTop: 'none' }}>
-                      <ProjetTable items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
+                      <ProjetTable onArchive={archiverProjet} items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
                     </div>
                   </div>
                 );
@@ -505,7 +659,7 @@ const PortefeuilleProjets: React.FC = () => {
                     {label} ({items.length})
                   </div>
                   <div style={{ background: 'white', borderRadius: niveau > 0 ? '0 0 8px 8px' : '0', overflow: 'hidden', border: '1px solid #e2e8f0', borderTop: 'none' }}>
-                    <ProjetTable items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
+                    <ProjetTable onArchive={archiverProjet} items={items} favoris={favoris} projetMap={projetMap} projetParentTitles={projetParentTitles} childrenMap={childrenMap} thStyle={thStyle} SortIcon={SortIcon} handleSort={handleSort} navigate={navigate} toggleFavori={toggleFavori} nestChildren />
                   </div>
                 </div>
               );
@@ -550,8 +704,19 @@ interface ProjetTableProps {
   navigate: (path: string) => void;
   toggleFavori: (projetId: number, estFavori: boolean) => void;
   nestChildren?: boolean;
+  onArchive: (projet: Projet) => void;
 }
-const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, toggleFavori, thStyle, SortIcon, handleSort, childrenMap, nestChildren }) => (
+const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, toggleFavori, thStyle, SortIcon, handleSort, childrenMap, nestChildren, onArchive }) => {
+  // Vues groupées « sous le parent » : chaque sous-projet a sa propre ligne, avec toutes ses colonnes.
+  const lignes: { projet: Projet; niveau: number }[] = [];
+  const ajouter = (projet: Projet, niveau: number, vus: Set<number>) => {
+    if (vus.has(projet.id)) return;
+    vus.add(projet.id);
+    lignes.push({ projet, niveau });
+    if (nestChildren) (childrenMap[projet.id] || []).forEach(c => ajouter(c, niveau + 1, vus));
+  };
+  items.forEach(({ projet, isChild }) => ajouter(projet, isChild ? 1 : 0, new Set<number>()));
+  return (
   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
     <thead>
       <tr style={{ background: '#f8fafc' }}>
@@ -568,63 +733,70 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
       </tr>
     </thead>
     <tbody>
-      {items.map(({ projet: p, isChild }) => (
-        <tr key={p.id} onClick={() => navigate(`/projets/${p.id}`)} style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', background: favoris.includes(p.id) ? '#fffbeb' : 'transparent' }}
-          onMouseEnter={e => (e.currentTarget.style.background = favoris.includes(p.id) ? '#fef3c7' : '#f8fafc')}
-          onMouseLeave={e => (e.currentTarget.style.background = favoris.includes(p.id) ? '#fffbeb' : 'transparent')}>
-          <td style={{ padding: '12px 16px' }}>
-            <div style={{ fontWeight: '700', color: '#1e293b', fontSize: '13px', paddingLeft: isChild ? '20px' : '0', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              {isChild && <span style={{ marginRight: '6px', color: '#94a3b8' }}>↳</span>}
-              {p.titre}
-              {p.is_mini_projet && (
+      {lignes.map(({ projet: p, niveau }) => {
+        // Sous-projet : ligne allégée, on n'affiche que ce qui est renseigné.
+        const sous = niveau > 0;
+        const cellule: React.CSSProperties = { padding: sous ? '5px 16px' : '12px 16px' };
+        const termine = Number(p.avancement) >= 100;
+        // Fond vert à 100 % d'avancement (prioritaire sur le jaune des favoris)
+        const enPause = p.statut === 'en_pause';
+        const fond = termine ? '#dcfce7' : enPause ? '#f5f3ff' : favoris.includes(p.id) ? '#fffbeb' : 'transparent';
+        const fondSurvol = termine ? '#bbf7d0' : enPause ? '#ede9fe' : favoris.includes(p.id) ? '#fef3c7' : '#f8fafc';
+        return (
+        <tr key={p.id} onClick={() => navigate(`/projets/${p.id}`)} title={p.vue_discrete ? 'Autre sous-projet du même projet parent' : undefined}
+          style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer', background: fond, opacity: p.vue_discrete ? 0.55 : 1 }}
+          onMouseEnter={e => (e.currentTarget.style.background = fondSurvol)}
+          onMouseLeave={e => (e.currentTarget.style.background = fond)}>
+          <td style={cellule}>
+            <div style={{ fontWeight: sous ? 500 : 700, color: '#1e293b', fontSize: sous ? '12px' : '13px', paddingLeft: `${niveau * 20}px`, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              {/* flèche et titre solidaires : un titre long passe à la ligne à côté de la flèche, pas en dessous */}
+              <span>{niveau > 0 && <span style={{ marginRight: '12px', color: '#94a3b8' }}>↳</span>}{p.titre}</span>
+              {p.est_vibecoding && <span style={{ fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '10px', background: '#fdf2f8', color: '#be185d', border: '1px solid #fbcfe8', whiteSpace: 'nowrap' }}>✨ vibecoding</span>}
+              {p.is_mini_projet && !sous && (
                 <span style={{ fontSize: '10px', fontWeight: '600', padding: '1px 6px', borderRadius: '4px', background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>mini</span>
               )}
             </div>
-            {p.app_names && <div style={{ fontSize: '10px', color: '#2563eb', marginTop: '2px' }}>📱 {p.app_names}</div>}
-            {nestChildren && (childrenMap[p.id]?.length > 0) && (
-              <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '3px', borderLeft: '2px solid #e2e8f0', paddingLeft: '8px' }}>
-                {childrenMap[p.id].map(c => (
-                  <div key={c.id} onClick={e => { e.stopPropagation(); navigate(`/projets/${c.id}`); }} title={c.titre}
-                    style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#475569', cursor: 'pointer', flexWrap: 'wrap' }}>
-                    <span style={{ color: '#94a3b8' }}>↳</span>
-                    <span style={{ fontWeight: 600 }}>{c.titre}</span>
-                    {c.statut && <span style={{ fontSize: '9px', padding: '0 5px', borderRadius: '4px', background: `${STATUT_COLORS[c.statut] || '#94a3b8'}20`, color: STATUT_COLORS[c.statut] || '#94a3b8' }}>{STATUT_LABELS[c.statut] || c.statut}</span>}
-                    {(c.chef_projet_display_name || c.chef_projet_username) && <span style={{ fontSize: '10px', color: '#94a3b8' }}>· {c.chef_projet_display_name || c.chef_projet_username}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
+            {p.app_names && <div style={{ fontSize: '10px', color: '#2563eb', marginTop: '2px', paddingLeft: `${niveau * 20}px` }}>📱 {p.app_names}</div>}
           </td>
-          <td style={{ padding: '12px 16px', color: '#475569', fontSize: '13px', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <td style={{ ...cellule, color: '#475569', fontSize: sous ? '12px' : '13px', display: 'flex', alignItems: 'center', gap: 6 }}>
             {p.chef_projet_display_name || p.chef_projet_username || '—'}
             {(p.chef_projet_display_name || p.chef_projet_username) && <AgentPresenceBadge name={p.chef_projet_display_name || p.chef_projet_username} size={11} />}
           </td>
-          <td style={{ padding: '12px 16px', textAlign: 'center', fontSize: '18px' }}>
-            {p.meteo === 'soleil' ? '☀️' : p.meteo === 'nuageux' ? '⛅' : p.meteo === 'orage' ? '⛈️' : '➖'}
+          <td style={{ ...cellule, textAlign: 'center', fontSize: sous ? '14px' : '18px' }}>
+            {p.meteo === 'soleil' ? '☀️' : p.meteo === 'nuageux' ? '⛅' : p.meteo === 'orage' ? '⛈️' : sous ? null : '➖'}
           </td>
-          <td style={{ padding: '12px 16px' }}>
-            <span style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '11px', fontWeight: '600', background: `${STATUT_COLORS[p.statut] || '#94a3b8'}20`, color: STATUT_COLORS[p.statut] || '#94a3b8' }}>
-              {STATUT_LABELS[p.statut] || p.statut}
+          <td style={cellule}>
+            <span title={p.statut === 'en_pause' && p.pause_motif ? `Motif : ${p.pause_motif}\nRéouverture : ${p.pause_conditions}` : p.statut === 'abandonne' ? p.annulation_motif : undefined}
+              style={{ padding: '2px 8px', borderRadius: '5px', fontSize: '11px', fontWeight: '600', background: `${STATUT_COLORS[p.statut] || '#94a3b8'}20`, color: STATUT_COLORS[p.statut] || '#94a3b8' }}>
+              {p.est_regroupement && !p.date_archivage ? '—' : STATUT_LABELS[p.statut] || p.statut}
             </span>
           </td>
-          <td style={{ padding: '12px 16px', color: '#475569', fontSize: '13px' }}>{p.service_pilote}</td>
-          <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+          <td style={{ ...cellule, color: '#475569', fontSize: '13px' }}>{sous ? null : p.service_pilote}</td>
+          <td style={{ ...cellule, textAlign: 'center' }}>
             {p.priorite > 0 ? (
               <span style={{ fontWeight: '700', color: p.priorite >= 4 ? '#dc2626' : p.priorite >= 3 ? '#d97706' : '#16a34a', fontSize: '13px' }}>
                 {'★'.repeat(Math.max(1, Math.min(p.priorite, 5)))}{'☆'.repeat(Math.max(0, 5 - Math.max(1, Math.min(p.priorite, 5))))}
               </span>
-            ) : <span style={{ color: '#cbd5e1' }}>—</span>}
+            ) : sous ? null : <span style={{ color: '#cbd5e1' }}>—</span>}
           </td>
-          <td style={{ padding: '12px 16px', textAlign: 'center', fontWeight: '700', color: p.score_total >= 50 ? '#16a34a' : p.score_total >= 30 ? '#d97706' : '#dc2626', fontSize: '13px' }}>{p.score_total}</td>
-          <td style={{ padding: '12px 16px' }}>
+          {/* Les mini-projets ne sont pas notés */}
+          <td style={{ ...cellule, textAlign: 'center', fontWeight: '700', color: p.score_total >= 50 ? '#16a34a' : p.score_total >= 30 ? '#d97706' : '#dc2626', fontSize: '13px' }}>{p.is_mini_projet || p.est_regroupement || (sous && !p.score_total) ? null : p.score_total}</td>
+          <td style={cellule}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <div style={{ flex: 1, height: '5px', background: '#e2e8f0', borderRadius: '3px', overflow: 'hidden' }}>
                 <div style={{ width: `${p.avancement}%`, height: '100%', background: p.avancement >= 80 ? '#22c55e' : p.avancement >= 40 ? '#3b82f6' : '#f59e0b', borderRadius: '3px' }} />
               </div>
               <span style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', minWidth: '30px' }}>{p.avancement}%</span>
+              {!p.vue_discrete && (p.date_archivage || p.pret_cloture) && (
+                <button onClick={e => { e.stopPropagation(); onArchive(p); }}
+                  title={p.date_archivage ? 'Sortir des archives' : 'Clôturer le projet et l’archiver'}
+                  style={{ padding: '2px 8px', fontSize: '11px', fontWeight: 700, borderRadius: '5px', cursor: 'pointer', whiteSpace: 'nowrap', border: '1px solid #16a34a', background: p.date_archivage ? 'white' : '#16a34a', color: p.date_archivage ? '#16a34a' : 'white' }}>
+                  {p.date_archivage ? 'Désarchiver' : 'Clôturer'}
+                </button>
+              )}
             </div>
           </td>
-          <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+          <td style={{ ...cellule, textAlign: 'center' }}>
             {(p.nb_taches_en_retard > 0 || p.nb_jalons_en_retard > 0) ? (
               <span style={{ fontSize: '14px', cursor: 'pointer' }} title={
                 (p.nb_taches_en_retard > 0 ? `${p.nb_taches_en_retard} tâche(s)` : '') +
@@ -632,18 +804,20 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
                 (p.nb_jalons_en_retard > 0 ? `${p.nb_jalons_en_retard} jalon(s)` : '') +
                 ' en retard'
               }>⚠️</span>
-            ) : <span style={{ color: '#e2e8f0' }}>—</span>}
+            ) : sous ? null : <span style={{ color: '#e2e8f0' }}>—</span>}
           </td>
-          <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+          <td style={{ ...cellule, textAlign: 'center' }}>
             <span onClick={e => { e.stopPropagation(); toggleFavori(p.id, favoris.includes(p.id)); }} style={{ cursor: 'pointer', fontSize: '16px' }}>
               {favoris.includes(p.id) ? '⭐' : '☆'}
             </span>
           </td>
         </tr>
-      ))}
+        );
+      })}
     </tbody>
   </table>
-);
+  );
+};
 
 interface AdminModalProps { token: string | null; onClose: () => void; }
 const AdminGeneraleModal: React.FC<AdminModalProps> = ({ token, onClose }) => {

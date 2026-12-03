@@ -32,6 +32,8 @@ router.get('/favoris', authenticateJWT, ctrl.getFavoris);
 router.get('/user-services', authenticateJWT, ctrl.getUserServices);
 router.get('/journal-global', authenticateJWT, ctrl.getJournalGlobal);
 router.get('/planning-global', authenticateJWT, ctrl.getPlanningGlobal);
+// Lecture seule des critères de notation (impression de la méthode projets)
+router.get('/criteres-scoring', authenticateJWT, ctrl.getScoringConfig);
 router.get('/admin/scoring-config', authenticateAdminOrPMO, ctrl.getScoringConfig);
 router.get('/admin/types-documentaires', authenticateAdminOrPMO, ctrl.getTypesDocumentaires);
 router.put('/admin/scoring-config', authenticateAdminOrPMO, ctrl.updateScoringConfig);
@@ -48,6 +50,12 @@ router.delete('/:id/favoris', authenticateJWT, ctrl.supprimerFavori);
 // ============================================
 router.get('/:id/transitions', authenticateJWT, ctrl.getTransitionsPossibles);
 router.post('/:id/transition', authenticateJWT, ctrl.effectuerTransition);
+router.post('/:id/annuler', authenticateJWT, ctrl.annuler);
+router.post('/:id/archiver', authenticateJWT, ctrl.archiver);
+router.post('/:id/desarchiver', authenticateJWT, ctrl.desarchiver);
+router.get('/:id/cloture', authenticateJWT, ctrl.getCloture);
+router.put('/:id/cloture', authenticateJWT, ctrl.enregistrerCloture);
+router.post('/:id/cloture/compte-rendu', authenticateJWT, uploadDoc.single('file'), ctrl.deposerCrCloture);
 router.get('/:id/controles', authenticateJWT, ctrl.getControles);
 
 // ============================================
@@ -263,6 +271,8 @@ router.get('/:id/compteurs', authenticateJWT, ctrl.getCompteurs);
 // MINI-PROJET
 // ============================================
 router.patch('/:id/toggle-mini', authenticateJWT, ctrl.toggleMiniProjet);
+router.patch('/:id/toggle-vibecoding', authenticateJWT, ctrl.toggleVibecoding);
+router.patch('/:id/toggle-regroupement', authenticateJWT, ctrl.toggleRegroupement);
 
 // ============================================
 // PMO AGENTS
