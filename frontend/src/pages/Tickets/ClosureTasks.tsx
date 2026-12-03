@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 
 /**
@@ -34,6 +34,7 @@ export function useClosureCheck() {
   const [reasons, setReasons] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [showConserverWarning, setShowConserverWarning] = useState(false);
   const resolver = useRef<(ok: boolean) => void>(() => {});
   const busy = useRef(false);
 
@@ -67,6 +68,7 @@ export function useClosureCheck() {
     setChoices({});
     setReasons({});
     setSaving(false);
+    setShowConserverWarning(false);
     resolver.current(ok);
   }
 
@@ -96,6 +98,16 @@ export function useClosureCheck() {
       setError(e.response?.data?.message || e.response?.data?.error || 'Erreur lors de la mise à jour des tâches');
     }
   }
+  
+  const hasConserver = tasks?.some(
+    t => choices[t.id] === 'conserver'
+  );
+
+  useEffect(() => {
+    if (!hasConserver) {
+      setShowConserverWarning(false);
+    }
+  }, [hasConserver]);
 
   const closureModal = tasks && (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20000, padding: 20 }}>
@@ -103,7 +115,7 @@ export function useClosureCheck() {
         <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#18181b' }}>
           {tasks.length > 1 ? `${tasks.length} tâches sont encore ouvertes` : 'Une tâche est encore ouverte'}
         </h3>
-        <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>Que faire de chacune avant de clore le ticket ?</p>
+        <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>Si la tache a été <b style={{ color: 'rgb(22, 163, 74)' }}>accomplie</b>, vous pouvez la <b style={{ color: 'rgb(22, 163, 74)' }}>valider</b>.<br></br>Si elle n'est <b>plus d'actualité</b>, vous pouvez <b>"Abandonner cette tache"</b>.<br></br><b style={{ color: 'rgb(220, 38, 38)' }}>Dans le doute</b>, merci de contacter la personne/groupe responsable et <b>lui assigner le ticket</b>.</p>
 
         {tasks.map(t => {
           const choice = choices[t.id];
@@ -146,14 +158,50 @@ export function useClosureCheck() {
         })}
 
         {error && <p style={{ fontSize: 13, color: '#dc2626' }}>{error}</p>}
-
+        {showConserverWarning && hasConserver && (
+          <div
+            style={{
+              marginTop: 12,
+              marginBottom: 12,
+              padding: '10px 12px',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: 8,
+              color: '#b91c1c',
+              fontSize: 13
+            }}
+          >
+            Vous avez choisi de conserver au moins une tâche ouverte.
+            Un ticket ne peut pas être clôturé tant qu'une tâche est conservée.
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
           <button type="button" onClick={() => finish(false)} disabled={saving}
             style={{ padding: '8px 16px', borderRadius: 7, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
             Annuler
           </button>
-          <button type="button" onClick={confirm} disabled={saving}
-            style={{ padding: '8px 18px', borderRadius: 7, border: 'none', background: '#4f46e5', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: 13, opacity: saving ? 0.6 : 1 }}>
+          <button
+            type="button"
+            onClick={() => {
+              if (hasConserver) {
+                setShowConserverWarning(true);
+                return;
+              }
+              confirm();
+            }}
+            disabled={saving}
+            style={{
+              padding: '8px 18px',
+              borderRadius: 7,
+              border: 'none',
+              background: hasConserver ? '#cbd5e1' : '#4f46e5',
+              color: '#fff',
+              cursor: saving ? 'wait' : 'pointer',
+              fontWeight: 700,
+              fontSize: 13,
+              opacity: saving ? 0.6 : 1
+            }}
+          >
             {saving ? 'Enregistrement…' : 'Continuer la clôture'}
           </button>
         </div>
