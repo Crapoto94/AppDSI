@@ -1,29 +1,120 @@
 # Panorama de la DSI — note d'accueil pour Jean-François Lorès (DGST et transitions)
 
-24/11/2026
+25/11/2026
 
-La DSI traite environ 350 demandes par mois avec un support très sollicité, a connu une vingtaine d'incidents réseau et infrastructure en deux mois, et prépare 2027 sous contrainte budgétaire (cybersécurité, numérique responsable, dématérialisation, applications développées en interne).
+**Le sujet prioritaire de la DSI est le Schéma Directeur des Systèmes d'Information (SDSI), lancé en novembre.** La DSI traite environ 350 demandes par mois avec un support très sollicité, a connu une vingtaine d'incidents réseau et infrastructure en deux mois, et prépare 2027 sous contrainte budgétaire (cybersécurité, numérique responsable, dématérialisation, applications développées en interne).
+
+## Sujet prioritaire : le Schéma Directeur des Systèmes d'Information
+
+Le SDSI est le sujet très chaud de la DSI. Il doit fixer la trajectoire du système d'information : les chantiers cyber, d'infrastructure et métiers décrits dans cette note ont vocation à s'y inscrire.
+
+Il est suivi dans le portefeuille sous le code **PROJ-2026-063** (statut « en cours », avancement 5 %, chef de projet L. Rigoulat). Le prestataire est choisi, la rencontre avec la Direction générale (16/09), le cadrage (16/11) et le prélancement avec la Direction générale (18/11) sont faits. La liste des documents à transmettre a été complétée le 24/11.
+
+| Phase | Contenu | Calendrier |
+| --- | --- | --- |
+| 1 | Préparation, organisation et lancement | 18/11 au 25/11/2026 |
+| 2 | Diagnostic de l'existant | 25/11/2026 au 28/02/2027 |
+| 3 | Scénarios et cible | 01/03 au 19/04/2027 |
+| 4 | Trajectoire et SDSI | 20/04 au 31/05/2027 |
 
 ## Les sujets du moment
 
-Huit sujets ressortent des réunions de direction, des tickets, des fils Teams Crise et Général, des projets et des contrats. Ils sont classés selon les priorités déclarées.
+Huit sujets ressortent des informations transmises par les métiers, des réunions de direction, des tickets, des fils Teams, des projets et des contrats.
 
-| # | Sujet | Où on en est | Arbitrage à attendre du DGA |
+| # | Sujet | Où on en est | Prochaine étape |
 | --- | --- | --- | --- |
-| 1 | Résilience réseau et infrastructure | Internet et VPN coupés les 5, 17 et 20/11 ; panne globale le 30/09 ; NAS Syno05 hors service début octobre ; disque Oracle02 saturé. Les projets de fond (boucle optique, sauvegardes, DMZ) sont encore au stade « idée ». | Plan de résilience chiffré et priorisé en 2027 |
-| 2 | Cybersécurité et conformité | Analyse de risques EBIOS RM / NIS2 en cours avec le SIIB ; sécurisation AD et O365 ; 172 postes hors de l'outil HarfangLab ; Windows 2012 à traiter avant fin janvier 2027. | Périmètre et financement des mesures retenues au budget 2027 |
-| 3 | Numérique responsable | 107 propositions collectées ; feuille de route validée le 19/11 ; actions à partir de 2027 ; 3 h par mois pour chaque contact des directions. | Portage politique et moyens ; arbitrage sobriété contre résilience |
-| 4 | Vibecoding, IA et applications maison | Une quarantaine d'applications dans C:/dev, réunion hebdomadaire, charte IA en attente d'arbitrage. | Statut de ces applications, hébergement, maintenance et charte IA |
-| 5 | Budget 2027 et contrats | 162 contrats : 1,22 M€ en 2026, 1,52 M€ prévus en 2027 (+25 %). L'incertitude État pèse 3 à 5 M€ sur la Ville. | Enveloppe 2027 et renégociations |
-| 6 | Dématérialisation et projets métiers | Signature électronique, interopérabilité par API, Espace Démarches Citoyen, GECOS (CMPP), Ocealia Planning, AirsDélib, Elise V5 vers V6. | Ordre de passage des chantiers |
-| 7 | Santé du portefeuille projets | 58 projets sur 95 restent à l'état « idée », 8 n'ont pas de chef de projet. | Règle de qualification et de priorisation |
-| 8 | Support et charge des équipes | Environ 2 000 tickets en 6 mois ; 361 encore ouverts, dont 86 de plus de 90 jours. | Renforts et traitement du stock |
+| 1 | Schéma Directeur des SI | Lancé en novembre, prestataire choisi | Diagnostic de l'existant jusqu'au 28/02/2027 |
+| 2 | Cybersécurité et conformité | Études d'écart et de risque NIS2 en cours ; renforcement AD, mots de passe, messagerie | Feuille de route cyber à l'issue des études ; validation de la PSSI |
+| 3 | Résilience réseau et infrastructure | Internet et VPN coupés les 5, 17 et 20/11 ; onduleurs en cours de remplacement | Radius, virtualisation et sauvegardes en 2027 |
+| 4 | Projets métiers et dématérialisation | 38 projets ou sujets applicatifs recensés par le métier | Qualification du portefeuille, en lien avec le SDSI |
+| 5 | Numérique responsable | 107 propositions collectées ; feuille de route validée le 19/11 | Actions à partir de 2027 |
+| 6 | Vibecoding, IA et applications maison | Développements internes pour mieux utiliser nos outils | Charte IA et charte informatique à valider |
+| 7 | Budget 2027 et contrats | 162 contrats : 1,22 M€ en 2026, 1,52 M€ prévus en 2027 (+25 %) | Vérification des échéances avant le budget |
+| 8 | Support et charge des équipes | 361 tickets ouverts, dont 86 de plus de 90 jours | Mise à jour du parc et homogénéisation Windows 11 |
 
 Deux grands projets de la Ville ont un volet numérique à anticiper : le futur Centre Technique Municipal (réseaux et bâtiment connecté, acquisition foncière envisagée fin 2027) et l'Espace Démarches Citoyen.
 
+## Sujets en cours et 2027, par équipe
+
+Informations communiquées par les métiers. Les projets sont aussi suivis dans les [Rencontres budgétaires](https://dsihub.ivry.local/rencontres-budgetaires) et le [Portefeuille projets](https://dsihub.ivry.local/portefeuille-projets) du DSIHub. La colonne « Portefeuille » indique si le sujet y a une fiche (relevé du 25/11/2026) ; « non » signifie qu'aucun titre de projet ne correspond.
+
+### Sécurité
+
+| Sujet | Échéance | Portefeuille |
+| --- | --- | --- |
+| Études d'écart et de risque NIS2, puis feuille de route cyber | En cours | non |
+| Calendrier cyber et campagne d'hameçonnage (affiches, fiches) | En cours | non |
+| Tests d'intrusion (pentest) | En cours | non |
+| Pare-feu internet | En cours | non |
+| NDR accompagné d'un SOC | En cours de mise en place, suite prévue | non |
+| Gestion de crise selon les risques | En cours de mise en place, suite prévue | non |
+| Renforcement de l'AD | En cours | non |
+| Bastion | En cours | non |
+| Renforcement des mots de passe | En cours | PROJ-2026-071 Specops (idée) ; PROJ-2026-053 DRH (clos) |
+| Messagerie : changement de politique DMARC | En cours | non |
+| Développement d'applications pour mieux utiliser nos outils | En cours | non |
+| Validation de la PSSI, de la charte informatique et de la charte IA | Prévu | Chartes : PROJ-2026-066 et PROJ-2026-010 ; PSSI : non |
+| Pare-feu interne | Prévu | PROJ-2026-042 Sécurisation réseau (idée), à confirmer |
+| MFA | Prévu | non |
+| Chiffrement des disques durs | Prévu | non |
+| Coffre-fort de mots de passe | Prévu | non |
+
+### Systèmes, réseaux et téléphonie
+
+| Sujet | Échéance | Portefeuille |
+| --- | --- | --- |
+| Remplacement des onduleurs Hôtel de Ville et ROB | En cours | non |
+| Radius (sécurité réseau) | En cours, à terminer en 2027 | PROJ-2026-055 |
+| Let's Encrypt en remplacement de SSL247 / Sectigo | En cours | non |
+| Test de la solution UniFi, puis remplacement des bornes Wi-Fi | En cours puis 2027 | PROJ-2026-043 Ubiquity (idée) |
+| Remplacement de l'infrastructure de virtualisation VMware | 2027 | non |
+| Refonte des sauvegardes Veeam (plans de restauration après sinistre) | 2027 | PROJ-2026-039 Gestion des sauvegardes (idée) |
+| Fin de la migration liée à l'arrêt du cuivre (téléphonie) | 2027 | non |
+| Test et migration du nouvel AOVPN | 2027 | non |
+| Maquette (POC) de téléphonie Wazo | 2027 | non |
+
+### Support et déploiement
+
+| Sujet | Échéance | Portefeuille |
+| --- | --- | --- |
+| Mise à jour du parc PC (système et vulnérabilités) | En cours | non |
+| Appropriation des nouveaux outils Support et DSI, propositions d'amélioration | En cours | non |
+| Intégration d'une nouvelle agente | En cours | sans objet |
+| Homogénéisation du parc en Windows 11 26H2 | 2027 | non |
+| Étude d'un recrutement sur un poste du service | 2027 | sans objet |
+| Renouvellement des smartphones obsolètes | 2027 | PROJ-2026-059 |
+
+### Écoles
+
+| Sujet | Échéance | Portefeuille |
+| --- | --- | --- |
+| Domaine écoles | Réalisé en 2026 | non |
+| Chat écoles | En cours (2026) | non |
+| Linux dans les écoles | À l'étude (2025-2026) | non |
+| Équipement PC du nouveau groupe scolaire Olga Bancic (matériels reconditionnés dans les classes) | À l'étude (2027) | non |
+| Déploiement massif de vidéoprojecteurs interactifs laser en remplacement des lampes au mercure défaillantes | 2027 | non |
+
+### Projets métiers et applications
+
+Les 38 codes transmis existent tous dans le portefeuille. Leur statut au 25/11/2026 :
+
+| Statut | Nombre | Projets (code PROJ-2026-) |
+| --- | --- | --- |
+| En clôture | 4 | CART@DS (012), Service d'hygiène et de santé (060), Logiciel administratif du CMS (061), Action sociale et seniors (062) |
+| En recette | 3 | NEOS (030), GIR boîtes à clés (077), ATS recrutement (090) |
+| En cours | 3 | GTB Panorama et AREE (046), Business Objects (050), Décisionnel eSedit RH (051) |
+| Planification | 3 | Vidéoverbalisation (048), Interfaces IEL (049), RMAN et outils DBSQWARE (052) |
+| Étude DSI | 2 | Logiciel médical (006), Dossier patient numérisé CMPP (015) |
+| Demande initiale | 5 | Opensub (037), Affichage dynamique des résidences autonomie (047) et des maisons de quartier (058), Smartphones (059), Loyers des résidences autonomie (086) |
+| Idée | 18 | Elise courrier sortant et signature (016), Concerto (019), Astech (025), Archives Cindoc (031), Adagio V7 (032), AirsDélib V7 (033), Planning ATSL (034), Octopus crèches (035), Agora (036 et 098), GEODP (072), Sedit comptabilité analytique (081) et dématérialisation (087), Protys (084), Suivi des fluides (085), CMS recouvrement (094), Billetterie du conservatoire (095), Synbird statistiques (099) |
+
+Les sujets les plus visibles à court terme sont ceux en clôture, en recette, en cours et en planification (13 projets). Les 18 « idées » restent à qualifier.
+
+**Bilan du suivi.** Les projets applicatifs sont bien dans le module. Les sujets de sécurité, d'infrastructure, de support et des écoles n'y sont pour la plupart pas : leur saisie est à faire pour alimenter le diagnostic du SDSI.
+
 ## Résilience réseau et infrastructure
 
-Les incidents des deux derniers mois ont une origine commune : énergie des baies, liens et boucle optique, stockage. Les projets qui traitent ces causes ne sont pas encore lancés.
+Les incidents des deux derniers mois ont une origine commune : énergie des baies, liens et boucle optique, stockage. Le remplacement des onduleurs est en cours ; les autres projets de fond du portefeuille ne sont pas encore lancés.
 
 | Date | Incident (fil Teams Crise) | Effet |
 | --- | --- | --- |
@@ -53,12 +144,14 @@ La réunion de direction du 12/11 a décidé de mieux communiquer les incidents 
 
 La DSI mène plusieurs chantiers de sécurité en parallèle, portés par une équipe très réduite (deux personnes au groupe RSSI).
 
-- **Analyse de risques EBIOS RM / NIS2** avec le SIIB : cadre validé en réunion, méthode en cinq ateliers. La DPO a demandé que ce travail complète les pratiques existantes plutôt que de les remplacer. Le financement des mesures de remédiation reste à obtenir.
-- **Sécurisation AD et O365** : protocoles LM et NTLM désactivés, MFA en place, stratégie de mots de passe forts et chiffrement AES à poser par GPO, comptes de service et comptes de secours à cadrer, vulnérabilités critiques puis moyennes à prioriser.
+- **Analyse de risques EBIOS RM / NIS2** avec le SIIB : cadre validé en réunion, méthode en cinq ateliers. La DPO a demandé que ce travail complète les pratiques existantes plutôt que de les remplacer. Les études d'écart et de risque aboutiront à une feuille de route cyber.
+- **Sécurisation AD et O365** : renforcement de l'AD et des mots de passe en cours, protocoles LM et NTLM désactivés, chiffrement AES à poser par GPO, comptes de service et comptes de secours à cadrer, vulnérabilités critiques puis moyennes à prioriser. La mise en place du MFA est prévue.
+- **Messagerie** : renforcement par un changement de politique DMARC.
+- **Détection et réponse** : tests d'intrusion, pare-feu internet, NDR accompagné d'un SOC et organisation de la gestion de crise.
 - **Couverture des postes** : 172 postes présents dans l'AD mais absents de l'outil HarfangLab ; extraction et synchronisation décidées le 12/11.
 - **Sensibilisation** : les campagnes d'hameçonnage montrent un taux de clic préoccupant, y compris au sein de la DSI ; risque deepfake voix et vidéo pointé en réunion de direction.
 - **Veille et failles** : failles PHP (20/10, CVSS 9,2, clos), OpenSSH (05/11, CVSS 8,1, aucun actif exposé identifié), application Carte ADS signalée le 27/10.
-- **Accès prestataires** : cadrage d'un bastion engagé le 06/09 ; migration de CART@DS en DMZ planifiée avec le prestataire.
+- **Accès prestataires** : mise en place d'un bastion en cours (cadrage engagé le 06/09) ; migration de CART@DS en DMZ planifiée avec le prestataire.
 - **Outils évalués** : Gatewatcher, Integrity 360 (ex Holiseum), Hucency (ex Avant de Cliquer) ont été présentés en septembre.
 
 Une note budgétaire vers la Direction générale précise les lignes cyber retenues pour le BP 2027 ; elle est en relecture.
@@ -69,7 +162,7 @@ La DSI pilote le programme Numérique Responsable (NR) de la collectivité et vi
 
 - **Programme NR** : passage de la phase 2 (ambition) à la phase 3 (action) en octobre ; 107 actions proposées par les directions, notées sur l'impact et l'effort ; feuille de route globale validée le 19/11.
 - **Gouvernance** : le rôle de « référent » est remplacé par un « point de contact » par direction, à 3 h par mois.
-- **Tension à arbitrer** : la sobriété numérique (moins d'équipements, de stockage) s'oppose parfois à la robustesse et à la résilience demandées par ailleurs (voir section réseau).
+- **Équilibre à trouver** : la sobriété numérique (moins d'équipements, de stockage) doit se concilier avec la robustesse et la résilience demandées par ailleurs (voir section réseau).
 - **Actions déjà engagées** : projet de réemploi de postes informatiques pour les jeunes (étude DSI), guide du numérique (80 %), charte informatique, optimisation des lignes téléphoniques analogiques, partenariat avec des étudiants de l'ESIEA (projets « Économies d'énergie » et « Numérique responsable »).
 - **Lien avec la transition écologique** : en réunion DGST du 16/11, la Direction des bâtiments juge l'outil métropolitain SAVI insuffisant pour piloter l'énergie ; un outil de suivi interne avec alertes et historique est souhaité. C'est un sujet où la DSI peut apporter une réponse (données, API, développement interne).
 - **Gouvernance politique** de la stratégie bas carbone jugée confuse par les équipes (chevauchement entre élus : mobilités, énergie, déchets).
@@ -90,10 +183,10 @@ La DSI développe ses propres outils avec l'aide de l'IA depuis l'été : DSIHub
 
 **Points de vigilance pour le DGA** :
 
-- La charte IA est « en arbitrage » et la charte informatique « en étude DSI » : le cadre n'est pas encore écrit.
+- La charte IA et la charte informatique sont à valider, avec la PSSI : le cadre n'est pas encore arrêté.
 - Les applications critiques (DSIHub, ODP, gestion locative) reposent sur un nombre très réduit de personnes : documentation, sauvegardes et reprise de maintenance sont à organiser.
 - Plusieurs applications traitent des données RH, financières ou de locataires : RGPD, hébergement et audit sécurité sont à formaliser.
-- Le remplacement d'Agora et d'Opensub par des outils internes est proposé au portefeuille : il faut arbitrer entre achat, support éditeur et développement interne.
+- Le remplacement d'Agora et d'Opensub par des outils internes est proposé au portefeuille : le choix entre achat, support éditeur et développement interne est à instruire dans le SDSI.
 
 ## Budget 2027 et contrats
 
@@ -122,7 +215,7 @@ Les contrats suivis dans le DSIHub représentent 1,22 M€ en 2026 et 1,52 M€ 
 
 ## Portefeuille projets et activité du support
 
-**Projets.** Le portefeuille compte 95 projets : 58 « idées », 7 « demandes initiales », 6 en étude DSI, 4 en planification, 7 en cours, 5 en recette, 4 en clôture, 1 en arbitrage, 1 en pause et 2 clôturés. Seuls une vingtaine avancent réellement ; les projets suivants sont les plus visibles.
+**Projets.** Le portefeuille compte 95 projets : 58 « idées », 7 « demandes initiales », 6 en étude DSI, 4 en planification, 7 en cours, 5 en recette, 4 en clôture, 1 en validation de la direction, 1 en pause et 2 clôturés. Seuls une vingtaine avancent réellement ; les projets suivants sont les plus visibles.
 
 | Projet | Statut | Avancement | Chef de projet | Remarque |
 | --- | --- | --- | --- | --- |
@@ -135,7 +228,7 @@ Les contrats suivis dans le DSIHub représentent 1,22 M€ en 2026 et 1,52 M€ 
 | Service communal d'hygiène et de santé | En clôture | 90 % | Y. Taraki | Logiciel métier |
 | Renouvellement des smartphones | Demande initiale | 20 % | Y. Taraki | Échéance du 02/11/2026 dépassée |
 | Guide du numérique | En cours | 80 % | non affecté | Lien avec le numérique responsable |
-| Charte IA ; charte informatique | Arbitrage ; étude DSI | 0 % ; 20 % | M. Masson ; L. Rigoulat | Cadre de l'usage de l'IA et du SI |
+| Charte IA ; charte informatique | À valider ; étude DSI | 0 % ; 20 % | M. Masson ; L. Rigoulat | Cadre de l'usage de l'IA et du SI |
 
 **Santé du portefeuille.** Les statuts et les dates ne sont plus tenus à jour (Synbird est en recette avec une fin prévue en 2024). Huit projets n'ont pas de chef de projet. Deux personnes détiennent plus de la moitié des projets, dont beaucoup d'« idées » jamais qualifiées (voir section Qui fait quoi).
 
@@ -149,13 +242,13 @@ Cette répartition croise les groupes du DSIHub, les affectations de tickets, le
 
 | Service | Responsable | Équipe et sujets portés | Charge tickets |
 | --- | --- | --- | --- |
-| Direction et pilotage (BF1) | M. Chevalier | Pilotage, PMO de la direction, DSIHub et applications internes. V. Fourbé (assistante de direction), I. Abbas et F. Brun (administratif, commandes). | 12 (M. Chevalier) |
+| Direction et pilotage (BF1) | M. Chevalier | Pilotage, PMO de la direction, DSIHub et applications internes, SDSI. V. Fourbé (assistante de direction), I. Abbas et F. Brun (administratif, commandes). | 12 (M. Chevalier) |
 | Sécurité (RSSI) | V. Fillaux | T. Contamine : veille, failles, EBIOS / NIS2, phishing, AD et O365. | 14 et 9 |
 | Systèmes, réseaux, téléphonie (BF6, SIRS) | D. Gaultier (PMO BF6) | M. Brasseleur : systèmes, Oracle, stockage. P. Poilevet : réseau, boucle optique, DMZ, Radius, Ubiquity. Y. Cherif : téléphonie, Wi-Fi, écoles. M. Diakité, R. Sahraoui (sauvegardes), C. Speeckaert : systèmes. S. Abdiche : câblage. | 105 (Cherif), 29, 26, 18, 4, 4 |
 | Support et déploiement (BF9) | F. Plichart | S. Fortas, S. Soeun, D. Atayi, H. Ahamada, M. Cavarretta, M. Badoud, F. Inthavisay : postes, comptes, matériel, déploiements, interventions sur site. | 209 (Plichart), 253, 225, 191, 176, 65, 50 |
 | Écoles | R. Goudjil | C. Nemorin : informatique des écoles. | 1 |
 | Bureau des projets et applications (BF8) | F. Bouatou (PMO BF8) | N. Chemame, Y. Taraki, C. Laffrat, E. Kron, A. Ferreira : chefs de projet et intégration des logiciels métier (Concerto, Elise, Sedit, Synbird, AirsDélib…). | 21 (Ferreira), 3 (Taraki), 0 pour les autres |
-| Chargés de mission | L. Rigoulat ; M. Masson | L. Rigoulat : communication DSI, charte informatique, animation du numérique responsable. M. Masson : charte IA, publication des actes administratifs. | 4 (Rigoulat) |
+| Chargés de mission | L. Rigoulat ; M. Masson | L. Rigoulat : communication DSI, charte informatique, animation du numérique responsable, chef de projet SDSI. M. Masson : charte IA, publication des actes administratifs. | 4 (Rigoulat) |
 
 **Points de fragilité** :
 
@@ -224,32 +317,16 @@ Lecture déduite des chiffres ci-dessus, des réunions et des fils Teams ; à di
 | Service | Forces | Faiblesses |
 | --- | --- | --- |
 | Support et déploiement (BF9) | Médiane de résolution d'un jour ; 1 130 tickets résolus en 6 mois ; doctrines écrites et canal DSIHub | 202 tickets ouverts ; 5 techniciens portent 74 % de la charge ; le responsable traite lui-même 209 tickets |
-| Systèmes, réseaux, téléphonie (BF6) | Expertise réseau et systèmes réunie ; médiane d'un jour sur 163 tickets ; plan Wi-Fi sécurisé (Radius) préparé | Pannes répétées (boucle, énergie, stockage) ; boucle optique, sauvegardes et DMZ encore en « idée » ; trois agents sur la plupart des pannes |
+| Systèmes, réseaux, téléphonie (BF6) | Expertise réseau et systèmes réunie ; médiane d'un jour sur 163 tickets ; plan Wi-Fi sécurisé (Radius) préparé ; remplacement des onduleurs engagé | Pannes répétées (boucle, énergie, stockage) ; boucle optique, sauvegardes et DMZ encore en « idée » ; trois agents sur la plupart des pannes |
 | Projets et applications (BF8) | 109 contrats et logiciels métier suivis ; 9 projets en recette ou en clôture ; portefeuille recensé | 58 idées jamais qualifiées ; 34 projets sur un seul chef de projet ; statuts et dates non tenus à jour |
-| Direction et pilotage (BF1) | Gouvernance en place (REDI, 16 doctrines) ; DSIHub 1.0.0 en production ; rattachement au pôle Transitions | Applications maison dépendantes de peu de personnes ; chartes IA et informatique non écrites ; responsables de service à identifier |
-| Sécurité (RSSI) | Démarche EBIOS RM / NIS2 structurée ; NTLM désactivé, MFA en place ; veille active (failles PHP, OpenSSH) | Deux personnes seulement ; 172 postes hors de l'outil HarfangLab ; taux de clic phishing préoccupant ; Windows 2012 à traiter |
+| Direction et pilotage (BF1) | Gouvernance en place (REDI, 16 doctrines) ; SDSI lancé ; DSIHub 1.0.0 en production ; rattachement au pôle Transitions | Applications maison dépendantes de peu de personnes ; PSSI et chartes IA et informatique à valider ; responsables de service à identifier |
+| Sécurité (RSSI) | Démarche EBIOS RM / NIS2 structurée ; NTLM désactivé, renforcement AD en cours ; veille active (failles PHP, OpenSSH) | Deux personnes seulement ; 172 postes hors de l'outil HarfangLab ; taux de clic phishing préoccupant ; MFA à déployer ; Windows 2012 à traiter |
 | Écoles | Équipe dédiée de 2 agents ; pannes suivies dans le fil Crise ; 28 écoles couvertes | Pannes de liens et d'énergie récurrentes ; 1 seul ticket affecté en 6 mois (traçabilité faible) ; dépendance aux appels directs |
 
-## Décisions à demander au DGA, points à valider et limites
-
-**Cinq arbitrages à proposer à M. Lorès :**
-
-1. Un plan de résilience réseau et stockage chiffré, intégré au budget 2027 (boucle optique, sauvegardes, DMZ, Windows 2012, énergie des baies).
-2. Le périmètre et le financement des mesures cyber issues d'EBIOS RM / NIS2.
-3. Le portage et les moyens du programme numérique responsable, et la règle d'arbitrage entre sobriété et résilience.
-4. Le cadre des applications développées en interne : charte IA, hébergement, maintenance, RGPD, et choix entre acheter et développer (Agora, Opensub).
-5. Un renfort ou une réorganisation sur le support, le bureau des projets et la cybersécurité, avec le tri du portefeuille de 95 projets.
-
-**À valider avec vous avant envoi :**
-
-- Les rattachements du tableau Qui fait quoi sont validés (déduits des groupes de tickets, des projets et des fils Teams).
-- Chargés de mission confirmés : L. Rigoulat et M. Masson. Reste à nommer : les deux responsables de service qui ont pris leurs fonctions le 25/09.
-- Le classement des dossiers de C:/dev, en particulier ceux qui semblent personnels.
-- Le ton sur les fragilités nominatives, que vous avez demandé complet.
-
-**Limites de cette note :**
+## Limites
 
 - Teams : seuls les 50 derniers messages des canaux Crise et Général de l'équipe DSI ont été lus ; les autres canaux (Sécurité, Projets, Management, Dossiers délicats) ne l'ont pas été.
 - Réunions : les comptes rendus de direction, CODIR, DGST, ateliers NR et points cyber ont été lus en synthèse ; ils sont générés par IA et n'ont pas tous été relus.
+- Chiffres d'activité relevés le 24/11 ; statuts des projets listés par les métiers et SDSI relevés le 25/11.
 - Base du DSIHub : données lues en lecture seule ; les statuts de projets, dates de contrats et catégories de tickets ne sont pas toujours à jour.
 - Les montants sont ceux du DSIHub, non rapprochés de la comptabilité (Sedit).
