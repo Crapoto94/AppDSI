@@ -136,7 +136,7 @@ interface Manager {
   email: string;
 }
 
-/** Onglet « Responsables » : destinataires du récap matinal des commandes en attente. */
+/** Onglet « Responsables » : destinataires du récap matinal des demandes en attente. */
 export const ConsommablesManagers: React.FC<{ token: string }> = ({ token }) => {
   const [managers, setManagers] = useState<Manager[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -195,8 +195,8 @@ export const ConsommablesManagers: React.FC<{ token: string }> = ({ token }) => 
     <div style={{ background: 'white', borderRadius: 14, border: '1px solid #e2e8f0', padding: 24, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
       <h3 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800, color: 'var(--secondary-color)' }}>Responsables des consommables</h3>
       <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>
-        Ils reçoivent chaque jour ouvré à 8h un récap des consommables en attente de commande
-        (demandes validées, hors quantités servies par le stock). Aucun mail n'est envoyé s'il n'y a rien à commander.
+        Ils reçoivent chaque jour ouvré à 8h un récap des demandes à valider et des consommables
+        à commander (demandes validées, hors quantités servies par le stock). Aucun mail n'est envoyé s'il n'y a ni l'un ni l'autre.
       </p>
 
       <div style={{ maxWidth: 480, marginBottom: 16 }}>
