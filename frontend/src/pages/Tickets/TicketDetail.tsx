@@ -15,7 +15,7 @@ import ReplyRecipients from './ReplyRecipients';
 import DocumentSuggestions from './DocumentSuggestions';
 import type { AttachDoc } from './DocumentSuggestions';
 import PasswordChangeModal, { looksLikePasswordTicket } from './PasswordChangeAction';
-import { Phone, MessageSquare, Upload, X, Edit3, Columns, Send } from 'lucide-react';
+import { Phone, MessageSquare, Upload, X, Edit3, Columns, Send, Ban, ChevronDown } from 'lucide-react';
 import SiteSelectField from '../../components/SiteSelectField';
 import { formatDateTime, formatDate as formatDateParis } from '../../utils/datetime';
 import UserHoverCard from '../../components/tickets/UserHoverCard';
@@ -225,7 +225,7 @@ function PaneDivider({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => vo
 // (une par membre) : on affiche le statut le plus avancé du groupe. Le rang
 // rend le fusionnement indépendant de l'ordre des lignes (ordre DB aléatoire).
 function taskStatutRank(statut?: string) {
-  if (statut === 'terminé') return 2;
+  if (statut === 'terminé' || statut === 'abandonnee' || statut === 'refuse') return 2;
   if (statut === 'en_cours') return 1;
   return 0;
 }
@@ -364,6 +364,7 @@ export default function TicketDetail() {
           const prev = seen.get(key);
           if (!prev.team_group_name && task.team_group_name) prev.team_group_name = task.team_group_name;
           if (task.taken_by && !prev.taken_by) prev.taken_by = task.taken_by;
+          if (task.refus_raison && !prev.refus_raison) prev.refus_raison = task.refus_raison;
           if (taskStatutRank(task.statut) > taskStatutRank(prev.statut)) prev.statut = task.statut;
           continue;
         }
@@ -381,6 +382,11 @@ export default function TicketDetail() {
   const [taskNoteLoading, setTaskNoteLoading] = useState<Record<number, boolean>>({});
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [editingTaskDesc, setEditingTaskDesc] = useState('');
+  // Abandon d'une tâche de ticket : motif obligatoire, affiché dans la liste.
+  const [abandonTaskId, setAbandonTaskId] = useState<number | null>(null);
+  const [abandonReason, setAbandonReason] = useState('');
+  const [abandoningTask, setAbandoningTask] = useState(false);
+  const [expandedReasonIds, setExpandedReasonIds] = useState<Set<number>>(new Set());
   // Panneau de décision d'arbitrage (remplace le cycle a_faire/en_cours/
   // terminé pour les tâches is_arbitrage) : arbitratingTaskId ouvre le
   // panneau, arbitrationChoice mémorise le bouton cliqué (favorable/
@@ -887,7 +893,7 @@ export default function TicketDetail() {
     setTicketTasks(prev => prev.map(t => applies(t) ? { ...t, statut: next, taken_by: next === 'a_faire' ? null : t.taken_by } : t));
     try {
       const token = localStorage.getItem('token');
-      await axios.patch(`/api/tasks/personal/${taskId}`, { statut: next }, {
+      await axios.patch(`/api/tasks/ticket/${taskId}`, { statut: next }, {
         headers: { Authorization: `Bearer ${token}` }
       });
     } catch (e: any) {
@@ -900,6 +906,49 @@ export default function TicketDetail() {
       alert(e.response?.data?.message || 'Erreur lors de la mise à jour de la tâche');
     } finally {
       taskPendingRef.current.delete(taskId);
+      taskMutationRef.current++;
+    }
+  }
+
+  function toggleTaskReason(taskId: number) {
+    setExpandedReasonIds(prev => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }
+
+  async function handleAbandonTask() {
+    const taskId = abandonTaskId;
+    const raison = abandonReason.trim();
+    if (taskId === null || !raison || abandoningTask) return;
+    const task = ticketTasks.find((t: any) => t.id === taskId);
+    const teamGroupId = task?.team_group_id;
+    const applies = (t: any) => t.id === taskId || (!!teamGroupId && t.team_group_id === teamGroupId);
+    setAbandoningTask(true);
+    taskMutationRef.current++;
+    const before = ticketTasks;
+    setTicketTasks(prev => prev.map(t => applies(t)
+      ? { ...t, statut: 'abandonnee', refus_raison: raison, taken_by: null, updated_at: new Date().toISOString() }
+      : t));
+    try {
+      const token = localStorage.getItem('token');
+      await axios.patch(`/api/tasks/ticket/${taskId}`, {
+        statut: 'abandonnee',
+        refus_raison: raison,
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      setAbandonTaskId(null);
+      setAbandonReason('');
+    } catch (e: any) {
+      setTicketTasks(prev => prev.map(t => {
+        if (!applies(t)) return t;
+        const old = before.find((b: any) => b.id === t.id);
+        return old ? { ...t, statut: old.statut, refus_raison: old.refus_raison, taken_by: old.taken_by } : t;
+      }));
+      alert(e.response?.data?.message || 'Erreur lors de l’abandon de la tâche');
+    } finally {
+      setAbandoningTask(false);
       taskMutationRef.current++;
     }
   }
@@ -963,6 +1012,7 @@ export default function TicketDetail() {
           if (task.username) existing._members.push(task.username);
           if (taskStatutRank(task.statut) > taskStatutRank(existing.statut)) existing.statut = task.statut;
           if (task.taken_by && !existing.taken_by) existing.taken_by = task.taken_by;
+          if (task.refus_raison && !existing.refus_raison) existing.refus_raison = task.refus_raison;
         } else {
           const entry = { ...task, _isTeam: true, _members: task.username ? [task.username] : [] };
           seen.set(task.team_group_id, entry);
@@ -2130,19 +2180,32 @@ export default function TicketDetail() {
                     const statut = task.statut || 'a_faire';
                     const done = statut === 'terminé';
                     const inprog = statut === 'en_cours';
+                    // Tolérance aux tâches abandonnées avec l'ancien backend : le motif
+                    // reste présent alors que le statut agrégé est retombé en a_faire.
+                    const abandoned = statut === 'abandonnee' || (!!task.refus_raison && !['refuse', 'terminé', 'en_cours'].includes(statut));
+                    const refused = statut === 'refuse';
+                    const closed = done || abandoned || refused;
+                    const hasReason = !!task.refus_raison;
+                    const reasonOpen = expandedReasonIds.has(task.id);
                     const isExpanded = expandedTaskIds.has(task.id);
                     const notes = taskNotes[task.id] || [];
                     const noteCount = task.note_count || 0;
                     const isArbitrage = !!task.is_arbitrage;
                     const arbitrated = !!task.arbitrage_decision;
                     const isArbitratingThis = arbitratingTaskId === task.id || (task.team_group_id && arbitratingTaskId && displayTasks.find((t: any) => t.id === arbitratingTaskId)?.team_group_id === task.team_group_id);
+                    const reasonExpanded = hasReason && reasonOpen;
+                    const boxBackground = arbitrated ? (task.arbitrage_decision === 'positif' ? '#f0fdf4' : '#fef2f2') : done ? '#f0fdf4' : abandoned ? '#f1f5f9' : refused ? '#fef2f2' : '#fff';
+                    const boxBorder = arbitrated ? (task.arbitrage_decision === 'positif' ? '#bbf7d0' : '#fecaca') : done ? '#bbf7d0' : abandoned ? '#cbd5e1' : refused ? '#fecaca' : '#f4f4f5';
                     return (<React.Fragment key={task.team_group_id || task.id}>
+                      {/* Ligne et raison dans un même conteneur : aucun gap entre elles. */}
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <div style={{
                         display: 'flex', alignItems: 'center', gap: 10,
-                        padding: '8px 12px', borderRadius: 7,
-                        background: arbitrated ? (task.arbitrage_decision === 'positif' ? '#f0fdf4' : '#fef2f2') : done ? '#f0fdf4' : '#fff',
-                        border: `1px solid ${arbitrated ? (task.arbitrage_decision === 'positif' ? '#bbf7d0' : '#fecaca') : done ? '#bbf7d0' : '#f4f4f5'}`,
-                        opacity: done && !isArbitrage ? 0.75 : 1
+                        padding: '8px 12px', borderRadius: reasonExpanded ? '7px 7px 0 0' : 7,
+                        background: boxBackground,
+                        border: `1px solid ${boxBorder}`,
+                        ...(reasonExpanded ? { borderBottom: 'none' } : {}),
+                        opacity: closed && !isArbitrage ? 0.75 : 1
                       }}>
                         {isArbitrage ? (
                           <span style={{ flexShrink: 0, fontSize: 14 }}>
@@ -2152,12 +2215,12 @@ export default function TicketDetail() {
                           <button onClick={() => handleTaskStatusCycle(task.id, statut, task._isTeam ? task.team_group_id : undefined)}
                             style={{
                               flexShrink: 0, width: 18, height: 18, borderRadius: '50%',
-                              border: `2px solid ${done ? '#22c55e' : inprog ? '#3b82f6' : '#d4d4d8'}`,
-                              background: done ? '#22c55e' : inprog ? '#dbeafe' : 'transparent',
+                              border: `2px solid ${done ? '#22c55e' : inprog ? '#3b82f6' : abandoned ? '#94a3b8' : refused ? '#ef4444' : '#d4d4d8'}`,
+                              background: done ? '#22c55e' : inprog ? '#dbeafe' : abandoned ? '#e2e8f0' : refused ? '#fee2e2' : 'transparent',
                               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              padding: 0, color: '#fff', fontSize: 9
+                              padding: 0, color: done || inprog ? '#fff' : abandoned ? '#475569' : '#dc2626', fontSize: 9
                             }}>
-                            {done ? '✓' : inprog ? '⟳' : ''}
+                            {done ? '✓' : inprog ? '⟳' : abandoned ? '⊘' : refused ? '✕' : ''}
                           </button>
                         )}
                         {editingTaskId === task.id ? (
@@ -2178,9 +2241,27 @@ export default function TicketDetail() {
                             </button>
                           </div>
                         ) : (
-                          <span style={{ flex: 1, fontSize: 13, color: done ? '#94a3b8' : '#18181b', textDecoration: done ? 'line-through' : 'none', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
+                          <span style={{ flex: 1, fontSize: 13, color: closed ? '#94a3b8' : '#18181b', textDecoration: closed ? 'line-through' : 'none', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
                             {task.description}
                           </span>
+                        )}
+                        {hasReason && (
+                          <button
+                            onClick={() => toggleTaskReason(task.id)}
+                            title={reasonOpen ? 'Masquer la raison' : 'Afficher la raison'}
+                            aria-expanded={reasonOpen}
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0,
+                              fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 999,
+                              color: abandoned ? '#475569' : '#b91c1c',
+                              background: abandoned ? '#e2e8f0' : '#fee2e2',
+                              border: `1px solid ${abandoned ? '#cbd5e1' : '#fecaca'}`,
+                              cursor: 'pointer', lineHeight: 1.4,
+                            }}
+                          >
+                            {abandoned ? 'abandonée' : 'refusée'}
+                            <ChevronDown size={11} style={{ transform: reasonOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                          </button>
                         )}
                         {arbitrated && (
                           <span style={{
@@ -2209,9 +2290,17 @@ export default function TicketDetail() {
                           </span>
                         )}
                         {task.echeance && (
-                          <span style={{ fontSize: 11, color: new Date(task.echeance) < new Date() && !done ? '#ef4444' : '#a1a1aa', flexShrink: 0 }}>
+                          <span style={{ fontSize: 11, color: new Date(task.echeance) < new Date() && !closed ? '#ef4444' : '#a1a1aa', flexShrink: 0 }}>
                             📅 {formatDateParis(task.echeance)}
                           </span>
+                        )}
+                        {!closed && !isArbitrage && (
+                          <button
+                            onClick={() => { setAbandonTaskId(task.id); setAbandonReason(''); }}
+                            title="Abandonner cette tâche (motif obligatoire)"
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: '2px 4px', lineHeight: 1 }}>
+                            <Ban size={12} />
+                          </button>
                         )}
                         <button onClick={() => { setEditingTaskId(task.id); setEditingTaskDesc(task.description); }}
                           title="Modifier la description"
@@ -2235,6 +2324,24 @@ export default function TicketDetail() {
                           <MessageSquare size={12} />
                           {noteCount > 0 ? noteCount : '+'}
                         </button>
+                      </div>
+                      {reasonExpanded && (
+                        <div style={{
+                          padding: '4px 12px 8px 15px', borderRadius: '0 0 7px 7px',
+                          background: boxBackground,
+                          border: `1px solid ${boxBorder}`,
+                          borderTop: 'none',
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11, lineHeight: 1.5, color: abandoned ? '#475569' : '#b91c1c' }}>
+                            <MessageSquare size={12} style={{ flexShrink: 0, marginTop: 1, color: abandoned ? '#94a3b8' : '#ef4444' }} />
+                            <span style={{ marginLeft: 7, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
+                              {abandoned
+                                ? <><strong>Raison d'abandon :</strong> {task.refus_raison}</>
+                                : <><strong>Raison du refus :</strong> {task.refus_raison}</>}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                       </div>
                       {isArbitrage && (
                         <div style={{
@@ -3718,6 +3825,42 @@ export default function TicketDetail() {
               <button onClick={handleWaitingSubmit} disabled={!waitingComment.trim()}
                 style={{ padding: '10px 20px', background: '#6366f1', color: '#fff', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
                 Confirmer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Abandon d'une tâche (motif obligatoire) ──────────────────────── */}
+      {abandonTaskId !== null && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 6px', color: '#475569', fontSize: 16, fontWeight: 800 }}>
+              <Ban size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Abandonner la tâche
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>
+              <strong>{ticketTasks.find((t: any) => t.id === abandonTaskId)?.description || ''}</strong>
+            </p>
+            <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>
+              Motif de l’abandon (obligatoire)
+            </label>
+            <textarea
+              value={abandonReason}
+              onChange={e => setAbandonReason(e.target.value)}
+              placeholder="Expliquez pourquoi vous abandonnez cette tâche..."
+              autoFocus
+              rows={3}
+              style={{ width: '100%', borderRadius: 8, border: '1px solid #e2e8f0', padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box', outline: 'none' }}
+            />
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button onClick={() => { setAbandonTaskId(null); setAbandonReason(''); }} disabled={abandoningTask}
+                style={{ flex: 1, padding: '9px', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 13, color: '#64748b' }}>
+                Annuler
+              </button>
+              <button onClick={handleAbandonTask} disabled={!abandonReason.trim() || abandoningTask}
+                style={{ flex: 2, padding: '9px', border: 'none', borderRadius: 8, background: abandonReason.trim() ? '#64748b' : '#e2e8f0', cursor: abandonReason.trim() ? 'pointer' : 'not-allowed', color: abandonReason.trim() ? '#fff' : '#94a3b8', fontWeight: 700, fontSize: 13 }}>
+                {abandoningTask ? 'Abandon…' : 'Confirmer l’abandon'}
               </button>
             </div>
           </div>

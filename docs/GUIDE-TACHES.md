@@ -82,6 +82,7 @@ Lorsque vous cochez une tâche comme **Terminée** dans *Mes Tâches* :
 Lorsqu'une tâche est attribuée à un groupe ou pôle sans destinataire unique :
 - **Bouton « Prendre en charge »** : l'agent s'attribue la tâche nominativement, retirant l'ambiguïté pour ses collègues.
 - **Bouton « Refuser »** : si la tâche n'entre pas dans le périmètre du collaborateur, celui-ci peut la rejeter avec un commentaire explicatif obligatoire pour réassignation par le manager.
+- **Abandon** : l'action « Abandonner » (icône grise) coexiste avec « Refuser » (icône rouge) sur les tâches où le refus était déjà disponible. Les actions sont affichées dans l'ordre **Fait → Abandon → Refus**. La tâche abandonnée passe en gris (au lieu du vert réservé à « Terminé ») ; une pastille « abandonée » avec chevron permet d'afficher/masquer son motif sous la forme « Raison d'abandon : … » dans *Mes Tâches* et dans le détail du ticket. **L'abandon clôt la tâche pour tous les membres du groupe**, tandis que le **refus reste individuel**, comme avant.
 
 ---
 

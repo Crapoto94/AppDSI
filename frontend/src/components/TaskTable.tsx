@@ -38,7 +38,7 @@ export interface TaskTableProps {
 }
 
 const STATUT_CYCLE = ['a_faire', 'en_cours', 'terminee', 'refuse'];
-const TERMINAL_STATUTS = ['terminee', 'terminé', 'terminée'];
+const TERMINAL_STATUTS = ['terminee', 'terminé', 'terminée', 'refuse', 'abandonnee'];
 
 const STATUT_CFG: Record<string, { bg: string; color: string; label: string }> = {
   a_faire:  { bg: '#f1f5f9', color: '#64748b', label: 'À faire' },
@@ -46,6 +46,7 @@ const STATUT_CFG: Record<string, { bg: string; color: string; label: string }> =
   terminee: { bg: '#dcfce7', color: '#16a34a', label: 'Terminée' },
   terminé:  { bg: '#dcfce7', color: '#16a34a', label: 'Terminée' },
   refuse:   { bg: '#fee2e2', color: '#dc2626', label: 'Refusé' },
+  abandonnee: { bg: '#e2e8f0', color: '#475569', label: 'Abandonnée' },
   en_erreur:{ bg: '#fef3c7', color: '#92400e', label: 'En erreur' },
 };
 

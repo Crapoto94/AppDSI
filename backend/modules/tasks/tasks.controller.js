@@ -176,9 +176,9 @@ async function getUserDisplayName(username) {
     }
 }
 
-// Prévient par mail le créateur d'une tâche qu'un membre l'a refusée.
-// Ne bloque pas les autres membres (refus individuel). Silencieux si pas de mail/destinataire.
-async function notifyCreatorOfRefusal({ createdBy, refuserUsername, description, isTeamTask, raison }) {
+// Prévient par mail le créateur d'une tâche qu'un membre l'a refusée ou abandonnée.
+// Ne bloque pas les autres membres (décision individuelle). Silencieux si pas de mail/destinataire.
+async function notifyCreatorOfRefusal({ createdBy, refuserUsername, description, isTeamTask, raison, statut = 'refuse' }) {
     if (!sendMailFn || !createdBy) return;
     // Inutile de se notifier soi-même.
     if (createdBy.toLowerCase() === (refuserUsername || '').toLowerCase()) return;
@@ -190,19 +190,22 @@ async function notifyCreatorOfRefusal({ createdBy, refuserUsername, description,
     const to = creator.rows[0]?.email;
     if (!to) return;
 
+    const abandoned = statut === 'abandonnee';
     const refuserName = await getUserDisplayName(refuserUsername);
     const esc = (s) => String(s || '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
     const teamNote = isTeamTask
-        ? '<p style="color:#64748b;font-size:13px;">Il s\'agit d\'une tâche d\'équipe : les autres membres ne sont pas bloqués et peuvent toujours la réaliser.</p>'
+        ? abandoned
+            ? '<p style="color:#64748b;font-size:13px;">Il s\'agit d\'une tâche d\'équipe : l\'abandon s\'applique à l\'ensemble des membres.</p>'
+            : '<p style="color:#64748b;font-size:13px;">Il s\'agit d\'une tâche d\'équipe : les autres membres ne sont pas bloqués et peuvent toujours la réaliser.</p>'
         : '';
     const html = `
-        <h2 style="margin:0 0 8px;">Tâche refusée</h2>
-        <p><strong>${esc(refuserName)}</strong> a refusé la tâche suivante :</p>
-        <blockquote style="margin:8px 0;padding:8px 12px;border-left:3px solid #ef4444;background:#fef2f2;">${esc(description) || '(sans description)'}</blockquote>
-        <p><strong>Raison du refus :</strong> ${esc(raison)}</p>
+        <h2 style="margin:0 0 8px;">Tâche ${abandoned ? 'abandonnée' : 'refusée'}</h2>
+        <p><strong>${esc(refuserName)}</strong> a ${abandoned ? 'abandonné' : 'refusé'} la tâche suivante :</p>
+        <blockquote style="margin:8px 0;padding:8px 12px;border-left:3px solid ${abandoned ? '#94a3b8' : '#ef4444'};background:${abandoned ? '#f1f5f9' : '#fef2f2'};">${esc(description) || '(sans description)'}</blockquote>
+        <p><strong>${abandoned ? 'Motif de l’abandon' : 'Raison du refus'} :</strong> ${esc(raison)}</p>
         ${teamNote}
     `;
-    await sendMailFn(to, '❌ Tâche refusée — DSI Hub', html, [], 'task_alert');
+    await sendMailFn(to, `${abandoned ? '🚫 Tâche abandonnée' : '❌ Tâche refusée'} — DSI Hub`, html, [], 'task_alert');
 }
 
 // Prévient par mail chaque destinataire (≠ créateur) qu'une tâche vient de lui être
@@ -1017,6 +1020,11 @@ module.exports = {
         const { source, id } = req.params;
         const { statut, refus_raison } = req.body;
         if (!statut) return res.status(400).json({ error: 'statut requis' });
+        // Refus et abandon sont des décisions terminales : le motif est obligatoire,
+        // y compris si un client appelle l'API directement.
+        if ((statut === 'refuse' || statut === 'abandonnee') && !String(refus_raison || '').trim()) {
+            return res.status(400).json({ error: statut === 'abandonnee' ? 'Motif de l’abandon requis' : 'Motif du refus requis' });
+        }
         try {
             const dbStatut = normalizeStatutIn(statut, source);
 
@@ -1037,22 +1045,35 @@ module.exports = {
                 case 'ticket':
                 case 'todo':
                     // Both are stored in hub.user_tasks
-                    if (statut === 'refuse' && refus_raison) {
+                    if (statut === 'refuse' || statut === 'abandonnee') {
+                        const motif = String(refus_raison).trim();
+                        // Le refus conserve la prise en charge existante (comportement historique) ;
+                        // l'abandon, qui clôt la tâche, libère taken_by.
+                        const takenByExpr = statut === 'abandonnee' ? 'NULL' : 'taken_by';
                         await pool.query(
-                            'UPDATE hub.user_tasks SET statut = $1, refus_raison = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
-                            [statut, refus_raison, id]
+                            `UPDATE hub.user_tasks SET statut = $1, refus_raison = $2, taken_by = ${takenByExpr}, updated_at = CURRENT_TIMESTAMP WHERE id = $3`,
+                            [statut, motif, id]
                         );
-                        // Refus individuel (ne bloque pas les autres membres) : on prévient
-                        // le créateur de la tâche par mail si ce n'est pas lui qui refuse.
+                        // L'abandon clôt la tâche pour tous les membres du groupe ;
+                        // le refus reste une décision individuelle.
+                        if (statut === 'abandonnee' && taskContext?.team_group_id) {
+                            await pool.query(
+                                `UPDATE hub.user_tasks
+                                 SET statut = $1, refus_raison = $2, taken_by = NULL, updated_at = CURRENT_TIMESTAMP
+                                 WHERE team_group_id = $3 AND id <> $4`,
+                                [statut, motif, taskContext.team_group_id, id]
+                            );
+                        }
                         try {
                             await notifyCreatorOfRefusal({
                                 createdBy: taskContext?.created_by,
                                 refuserUsername: req.user.username,
                                 description: taskContext?.description,
                                 isTeamTask: taskContext?.is_team_task,
-                                raison: refus_raison,
+                                raison: motif,
+                                statut,
                             });
-                        } catch (e) { console.error('[tasks] notify refusal failed:', e.message); }
+                        } catch (e) { console.error('[tasks] notify refusal/abandon failed:', e.message); }
                     } else {
                         // a_faire → clear; en_cours → claim; terminé → keep existing or attribute to completer
                         let takenByExpr, takenByParams;
@@ -1072,7 +1093,7 @@ module.exports = {
                             takenByParams
                         );
                         // Tâche d'équipe : le statut et le taken_by sont partagés.
-                        // (Le refus reste individuel — non propagé.)
+                        // (Refus et abandon restent individuels — non propagés.)
                         if (taskContext?.team_group_id) {
                             await pool.query(
                                 `UPDATE hub.user_tasks SET statut = $1, refus_raison = NULL, taken_by = ${takenByExpr}, updated_at = CURRENT_TIMESTAMP WHERE team_group_id = $${takenByParams.length}`,
@@ -1216,7 +1237,10 @@ module.exports = {
 
             // If the task is linked to a ticket, log the status change in ticket history
             if (taskContext && taskContext.context_source === 'ticket' && taskContext.context_id) {
-                const statutLabels = { 'a_faire': 'À faire', 'en_cours': 'En cours', 'terminé': 'Terminé' };
+                const statutLabels = {
+                    'a_faire': 'À faire', 'en_cours': 'En cours', 'terminé': 'Terminé',
+                    'refuse': 'Refusé', 'abandonnee': 'Abandonnée',
+                };
                 const newLabel = statutLabels[statut] || statut;
                 const description = taskContext.description || '';
                 try {
@@ -2221,6 +2245,7 @@ module.exports = {
                         'refus_raison', ut.refus_raison
                     ) ORDER BY COALESCE(u.displayName, ut.username)) AS assignees,
                     CASE
+                        WHEN bool_or(ut.statut = 'abandonnee') THEN 'abandonnee'
                         WHEN bool_or(ut.statut IN ('terminé','terminee')) THEN 'terminé'
                         WHEN bool_or(ut.statut = 'en_cours') THEN 'en_cours'
                         WHEN bool_or(ut.statut = 'refuse') THEN 'refuse'

@@ -7,7 +7,7 @@ import {
   CheckSquare, Clock, AlertTriangle, CheckCircle2,
   FolderKanban, MessageSquare, Users, RotateCcw, Filter,
   ExternalLink, RefreshCw, Inbox, Plus, X, Trash2, Upload,
-  RefreshCcw, Zap, XCircle, Send, BarChart2, ChevronDown, ChevronUp, Star, Pencil, Globe, Lock, Search, Tag, UserCheck,
+  RefreshCcw, Zap, XCircle, Ban, Send, BarChart2, ChevronDown, ChevronUp, Star, Pencil, Globe, Lock, Search, Tag, UserCheck,
 } from 'lucide-react';
 import AddTaskModal from '../components/AddTaskModal';
 import TaskStatsPanel from '../components/TaskStatsPanel';
@@ -105,7 +105,7 @@ const SOURCE_META: Record<Task['source'], {
 };
 
 const STATUT_CYCLE = ['a_faire', 'en_cours', 'terminé'] as const;
-const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse'];
+const TERMINAL_STATUTS = ['terminé', 'terminee', 'refuse', 'abandonnee'];
 
 function daysUntil(d: string | null): number | null {
   if (!d) return null;
@@ -152,6 +152,7 @@ function statusBadge(statut: string) {
     terminé:  { bg: '#dcfce7', color: '#16a34a', label: 'Terminé' },
     terminee: { bg: '#dcfce7', color: '#16a34a', label: 'Terminé' },
     refuse:   { bg: '#fee2e2', color: '#dc2626', label: 'Refusé' },
+    abandonnee: { bg: '#e2e8f0', color: '#475569', label: 'Abandonnée' },
   };
   const c = cfg[statut] || cfg.a_faire;
   return (
@@ -240,30 +241,33 @@ function ConfirmationModal({ title, message, confirmText = 'Confirmer', cancelTe
   );
 }
 
-// ─── Refuse modal ─────────────────────────────────────────────────────────────
-function RefuseModal({ task, onConfirm, onClose }: {
+// ─── Modal motif (refus ou abandon) ──────────────────────────────────────────
+function ReasonModal({ task, statut, onConfirm, onClose }: {
   task: Task;
+  statut: 'refuse' | 'abandonnee';
   onConfirm: (raison: string) => void;
   onClose: () => void;
 }) {
   const [raison, setRaison] = useState('');
+  const abandon = statut === 'abandonnee';
+  const accent = abandon ? '#64748b' : '#dc2626';
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 9300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div style={{ background: 'white', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
-        <h3 style={{ margin: '0 0 6px', color: '#dc2626', fontSize: 16, fontWeight: 800 }}>
-          <XCircle size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-          Refuser la tâche
+      <div style={{ background: 'white', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }} onClick={e => e.stopPropagation()}>
+        <h3 style={{ margin: '0 0 6px', color: accent, fontSize: 16, fontWeight: 800 }}>
+          {abandon ? <Ban size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} /> : <XCircle size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />}
+          {abandon ? 'Abandonner la tâche' : 'Refuser la tâche'}
         </h3>
         <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569' }}>
           <strong>"{task.description}"</strong>
         </p>
         <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>
-          Motif du refus
+          {abandon ? 'Motif de l’abandon (obligatoire)' : 'Motif du refus (obligatoire)'}
         </label>
         <textarea
           value={raison}
           onChange={e => setRaison(e.target.value)}
-          placeholder="Expliquez pourquoi vous refusez cette tâche..."
+          placeholder={abandon ? 'Expliquez pourquoi vous abandonnez cette tâche...' : 'Expliquez pourquoi vous refusez cette tâche...'}
           autoFocus
           rows={3}
           style={{ width: '100%', borderRadius: 8, border: '1px solid #e2e8f0', padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box', outline: 'none' }}
@@ -275,9 +279,9 @@ function RefuseModal({ task, onConfirm, onClose }: {
           <button
             onClick={() => raison.trim() && onConfirm(raison.trim())}
             disabled={!raison.trim()}
-            style={{ flex: 2, padding: '9px', border: 'none', borderRadius: 8, background: raison.trim() ? '#dc2626' : '#e2e8f0', cursor: raison.trim() ? 'pointer' : 'not-allowed', color: raison.trim() ? 'white' : '#94a3b8', fontWeight: 700, fontSize: 13 }}
+            style={{ flex: 2, padding: '9px', border: 'none', borderRadius: 8, background: raison.trim() ? accent : '#e2e8f0', cursor: raison.trim() ? 'pointer' : 'not-allowed', color: raison.trim() ? 'white' : '#94a3b8', fontWeight: 700, fontSize: 13 }}
           >
-            Confirmer le refus
+            {abandon ? 'Confirmer l’abandon' : 'Confirmer le refus'}
           </button>
         </div>
       </div>
@@ -330,8 +334,10 @@ const MesTaches: React.FC = () => {
   // ── Add task modal ───────────────────────────────────────────────────────────
   const [showModal, setShowModal]   = useState(false);
 
-  // ── Refuse modal ─────────────────────────────────────────────────────────────
+  // ── Modal motif (refus / abandon) ───────────────────────────────────────────
   const [refuseTask, setRefuseTask] = useState<Task | null>(null);
+  const [reasonStatut, setReasonStatut] = useState<'refuse' | 'abandonnee'>('refuse');
+  const [expandedReasonIds, setExpandedReasonIds] = useState<Set<string>>(new Set());
 
   // ── Panneau de décision d'arbitrage (remplace le cycle a_faire/en_cours/
   // terminé pour les tâches is_arbitrage) ─────────────────────────────────────
@@ -654,17 +660,36 @@ const MesTaches: React.FC = () => {
         });
         return;
       }
-      setTasks(prev => prev.map(t =>
-        t.source === task.source && t.id === task.id
-          ? { ...t, statut: newStatut, refus_raison: refus_raison || null, updated_at: new Date().toISOString() }
-          : t
-      ));
+      setTasks(prev => prev.map(t => {
+        const same = t.source === task.source && t.id === task.id;
+        const sameTeam = !!task.team_group_id && t.team_group_id === task.team_group_id && t.source === task.source;
+        // Le refus reste individuel ; les autres statuts (dont l'abandon) se propagent au groupe.
+        const shouldPropagateTeam = sameTeam && newStatut !== 'refuse';
+        return (same || shouldPropagateTeam)
+          ? {
+            ...t,
+            statut: newStatut,
+            refus_raison: refus_raison || null,
+            taken_by: (newStatut === 'a_faire' || newStatut === 'abandonnee') ? null : (newStatut === 'en_cours' ? (t.taken_by || currentUsername) : t.taken_by),
+            updated_at: new Date().toISOString(),
+          }
+          : t;
+      }));
     } finally { setUpdating(null); }
   };
 
-  const handleRefuse = async (task: Task, raison: string) => {
+  const handleReasonConfirm = async (task: Task, raison: string, statut: 'refuse' | 'abandonnee') => {
     setRefuseTask(null);
-    await updateStatus(task, 'refuse', raison);
+    await updateStatus(task, statut, raison);
+  };
+
+  const toggleReason = (key: string) => {
+    setExpandedReasonIds(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   function openArbitrationPanel(task: Task, choice: 'positif' | 'negatif') {
@@ -955,7 +980,7 @@ const MesTaches: React.FC = () => {
   // Texte indexé : tous les champs d'une tâche (bruts + libellés affichés).
   const haystack = useCallback((t: Task): string => {
     const cls = classById.get(classLinks[`${t.source}:${t.id}`]);
-    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', refuse: 'refuse' };
+    const statutLabels: Record<string, string> = { a_faire: 'a faire', en_cours: 'en cours', terminé: 'termine', terminee: 'termine', refuse: 'refuse', abandonnee: 'abandonnee abandonnée' };
     const fr = (d: string | null) => d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }) : '';
     return norm([
       t.description, t.source, SOURCE_META[t.source]?.label, t.source_title, t.responsable, t.created_by, t.taken_by,
@@ -1181,12 +1206,41 @@ const MesTaches: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {assignedTasks.map(t => (
+                  {assignedTasks.map(t => {
+                    const reasonKey = `assigned:${t.id}`;
+                    const isAbandoned = t.statut === 'abandonnee' || (!!t.refus_raison && t.statut !== 'refuse' && t.statut !== 'terminé' && t.statut !== 'en_cours');
+                    const hasReason = !!t.refus_raison;
+                    const reasonOpen = expandedReasonIds.has(reasonKey);
+                    return (
                     <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '8px 12px', color: '#1e293b', fontWeight: 500 }}>
-                        {t.description}
-                        {t.refus_raison && (
-                          <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2 }}>❌ Refus : {t.refus_raison}</div>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {t.description}
+                          {hasReason && (
+                            <button
+                              onClick={() => toggleReason(reasonKey)}
+                              title={reasonOpen ? 'Masquer la raison' : 'Afficher la raison'}
+                              aria-expanded={reasonOpen}
+                              style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 2,
+                                fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999,
+                                color: isAbandoned ? '#475569' : '#b91c1c',
+                                background: isAbandoned ? '#e2e8f0' : '#fee2e2',
+                                border: `1px solid ${isAbandoned ? '#cbd5e1' : '#fecaca'}`,
+                                cursor: 'pointer', lineHeight: 1.4,
+                              }}
+                            >
+                              {isAbandoned ? 'abandonée' : 'refusée'}
+                              <ChevronDown size={11} style={{ transform: reasonOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                            </button>
+                          )}
+                        </span>
+                        {hasReason && reasonOpen && (
+                          <div style={{ fontSize: 11, color: isAbandoned ? '#475569' : '#dc2626', marginTop: 3, lineHeight: 1.4 }}>
+                            {isAbandoned
+                              ? <><strong>Raison d'abandon :</strong> {t.refus_raison}</>
+                              : <><strong>Raison du refus :</strong> {t.refus_raison}</>}
+                          </div>
                         )}
                       </td>
                       <td style={{ padding: '8px 12px', color: '#475569', fontSize: 12 }}>
@@ -1225,7 +1279,8 @@ const MesTaches: React.FC = () => {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -1357,13 +1412,19 @@ const MesTaches: React.FC = () => {
                   const isUpdating = updating === `${task.source}-${task.id}`;
                   const isDone = TERMINAL_STATUTS.includes(task.statut);
                   const isRefused = task.statut === 'refuse';
+                  // Tolérance aux anciennes tâches abandonnées dont le statut était retombé en a_faire.
+                  const isAbandoned = task.statut === 'abandonnee' || (!!task.refus_raison && !isRefused && !isDone && task.statut !== 'en_cours');
+                  const hasReason = !!task.refus_raison;
+                  const reasonOpen = expandedReasonIds.has(key);
                   const isOverdue = !isDone && (daysUntil(task.echeance) ?? 1) < 0;
                   const notes = notesMap[key] || [];
                   const noteCount = task.note_count || 0;
                   const isExpanded = expandedNotesIds.has(key);
                   const affectedBy = task.created_by && task.created_by.toLowerCase() !== currentUsername.toLowerCase()
                     ? task.created_by : null;
+                  // Refus et abandon coexistent là où le refus existait déjà (tâches personnelles et tickets).
                   const canRefuse = !isDone && (task.source === 'personal' || task.source === 'ticket');
+                  const canAbandon = !isDone && (task.source === 'personal' || task.source === 'ticket');
 
                   const taskUrl = SOURCE_META[task.source]?.urlFn(task.source_id);
                   const rows = [
@@ -1377,9 +1438,9 @@ const MesTaches: React.FC = () => {
                         }
                       }}
                       style={{
-                        borderBottom: isExpanded ? 'none' : '1px solid #f1f5f9',
-                        background: isRefused ? '#fef9f9' : isDone ? '#f0fdf4' : isOverdue ? '#fff8f8' : 'white',
-                        borderLeft: `4px solid ${isRefused ? '#ef4444' : isOverdue ? '#ef4444' : isDone ? '#22c55e' : 'transparent'}`,
+                        borderBottom: isExpanded || reasonOpen ? 'none' : '1px solid #f1f5f9',
+                        background: isAbandoned ? '#f8fafc' : isRefused ? '#fef9f9' : isDone ? '#f0fdf4' : isOverdue ? '#fff8f8' : 'white',
+                        borderLeft: `4px solid ${isAbandoned ? '#94a3b8' : isRefused ? '#ef4444' : isOverdue ? '#ef4444' : isDone ? '#22c55e' : 'transparent'}`,
                         opacity: isDone ? 0.8 : 1,
                       }}
                     >
@@ -1418,10 +1479,23 @@ const MesTaches: React.FC = () => {
                               ✓ {task.taken_by.toLowerCase() === currentUsername.toLowerCase() ? 'Réalisé par moi' : `Réalisé par ${task.taken_by}`}
                             </span>
                           )}
-                          {isRefused && task.refus_raison && (
-                            <span style={{ fontSize: 10, color: '#dc2626', background: '#fef2f2', borderRadius: 6, padding: '1px 6px', fontWeight: 600, textDecoration: 'none' }}>
-                              ❌ {task.refus_raison}
-                            </span>
+                          {hasReason && (
+                            <button
+                              onClick={() => toggleReason(key)}
+                              title={reasonOpen ? 'Masquer la raison' : 'Afficher la raison'}
+                              aria-expanded={reasonOpen}
+                              style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 3,
+                                fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+                                color: isAbandoned ? '#475569' : '#b91c1c',
+                                background: isAbandoned ? '#e2e8f0' : '#fee2e2',
+                                border: `1px solid ${isAbandoned ? '#cbd5e1' : '#fecaca'}`,
+                                cursor: 'pointer', textDecoration: 'none', lineHeight: 1.4,
+                              }}
+                            >
+                              {isAbandoned ? 'abandonée' : 'refusée'}
+                              <ChevronDown size={11} style={{ transform: reasonOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                            </button>
                           )}
                           {task.is_arbitrage && task.arbitrage_decision && (
                             <span style={{
@@ -1515,12 +1589,22 @@ const MesTaches: React.FC = () => {
                               <CheckCircle2 size={18} />
                             </button>
 
-                            {/* Refuser (uniquement pour tâches personal/ticket non terminées) */}
+                            {/* Fait → Abandon (gris) → Refus (rouge) */}
+                            {canAbandon && (
+                              <button
+                                onClick={() => { setReasonStatut('abandonnee'); setRefuseTask(task); }}
+                                disabled={isUpdating}
+                                title="Abandonner cette tâche (motif obligatoire)"
+                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: 4, verticalAlign: 'middle', opacity: 0.8 }}
+                              >
+                                <Ban size={16} />
+                              </button>
+                            )}
                             {canRefuse && (
                               <button
-                                onClick={() => setRefuseTask(task)}
+                                onClick={() => { setReasonStatut('refuse'); setRefuseTask(task); }}
                                 disabled={isUpdating}
-                                title="Refuser cette tâche"
+                                title="Refuser cette tâche (motif obligatoire)"
                                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 4, verticalAlign: 'middle', opacity: 0.7 }}
                               >
                                 <XCircle size={16} />
@@ -1584,6 +1668,24 @@ const MesTaches: React.FC = () => {
                       </td>
                     </tr>
                   ];
+
+                  // Motif d'abandon / de refus, affiché comme un commentaire sous la tâche.
+                  if (hasReason && reasonOpen) {
+                    rows.push(
+                      <tr key={`${key}-reason`}>
+                        <td colSpan={6} style={{ padding: '6px 12px 9px 34px', borderBottom: '1px solid #f1f5f9', background: isAbandoned ? '#f8fafc' : '#fef9f9' }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11, lineHeight: 1.5, color: isAbandoned ? '#475569' : '#b91c1c' }}>
+                            <MessageSquare size={12} style={{ flexShrink: 0, marginTop: 1, color: isAbandoned ? '#94a3b8' : '#ef4444' }} />
+                            <span>
+                              {isAbandoned
+                                ? <><strong>Raison d'abandon :</strong> {task.refus_raison}</>
+                                : <><strong>Raison du refus :</strong> {task.refus_raison}</>}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
 
                   // Panneau de décision d'arbitrage
                   if (task.is_arbitrage && !task.arbitrage_decision && arbitratingKey === key) {
@@ -1708,11 +1810,12 @@ const MesTaches: React.FC = () => {
         />
       )}
 
-      {/* ── Modal Refus ──────────────────────────────────────────────────── */}
+      {/* ── Modal motif (refus / abandon) ─────────────────────────────────── */}
       {refuseTask && (
-        <RefuseModal
+        <ReasonModal
           task={refuseTask}
-          onConfirm={raison => handleRefuse(refuseTask, raison)}
+          statut={reasonStatut}
+          onConfirm={raison => handleReasonConfirm(refuseTask, raison, reasonStatut)}
           onClose={() => setRefuseTask(null)}
         />
       )}
