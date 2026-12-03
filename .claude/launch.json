@@ -24,6 +24,34 @@
       "port": 5174,
       "autoPort": false,
       "cwd": "magapp-frontend"
+    },
+    {
+      "name": "api-sedit-rh",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/api-apps/sedit-rh/backend", "run", "dev:local"],
+      "port": 3440,
+      "autoPort": false
+    },
+    {
+      "name": "api-nova-portal",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".claude/nova-portal-dev.js"],
+      "port": 3410,
+      "autoPort": false
+    },
+    {
+      "name": "api-arpege-concerto",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/api-apps/arpege-concerto/backend", "run", "dev:local"],
+      "port": 3450,
+      "autoPort": false
+    },
+    {
+      "name": "api-nova-toutes",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".claude/api-nova-toutes.js"],
+      "port": 3410,
+      "autoPort": false
     }
   ]
 }
