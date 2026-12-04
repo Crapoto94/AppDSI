@@ -72,6 +72,7 @@ interface Participant {
 }
 
 interface Meeting {
+    created_by?: string | null;
     id: number;
     title: string;
     meeting_date?: string | null;
@@ -220,6 +221,9 @@ export default function ReunionServiceMeetingView() {
     const [dragSectionId, setDragSectionId] = useState<number | null>(null);
     const [dragItemId, setDragItemId] = useState<number | null>(null);
     const [showStartModal, setShowStartModal] = useState(false);
+    const [editForm, setEditForm] = useState<{ title: string; date: string; time: string; mode: 'presentiel' | 'distanciel' } | null>(null);
+    const [savingEdit, setSavingEdit] = useState(false);
+    const [editError, setEditError] = useState('');
     const [startMaster, setStartMaster] = useState<string>('');
     const [starting, setStarting] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -490,6 +494,40 @@ export default function ReunionServiceMeetingView() {
     const canManagePoll = (poll: Poll) => isMaster || isAdmin
         || (poll.created_by || '').toLowerCase() === me;
     const canManageStructure = isMaster || isAdmin;
+    const canEditMeeting = canManageStructure || (!!me && String(meeting?.created_by || '').toLowerCase() === me);
+
+    const openEditModal = () => {
+        if (!meeting) return;
+        const d = meeting.meeting_date ? new Date(meeting.meeting_date) : null;
+        const pad = (n: number) => String(n).padStart(2, '0');
+        setEditForm({
+            title: meeting.title,
+            date: d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '',
+            time: d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '09:00',
+            mode: meeting.meeting_mode === 'distanciel' ? 'distanciel' : 'presentiel',
+        });
+        setEditError('');
+    };
+
+    const saveMeeting = async () => {
+        if (!editForm) return;
+        if (!editForm.title.trim()) { setEditError('Le titre est obligatoire.'); return; }
+        setSavingEdit(true);
+        setEditError('');
+        try {
+            await axios.put(`/api/reunions-service/meetings/${meetingId}`, {
+                title: editForm.title.trim(),
+                meeting_date: editForm.date ? `${editForm.date}T${editForm.time || '09:00'}` : null,
+                meeting_mode: editForm.mode,
+            }, auth);
+            setEditForm(null);
+            reload();
+        } catch (e: any) {
+            setEditError(e?.response?.data?.error || 'Enregistrement impossible');
+        } finally {
+            setSavingEdit(false);
+        }
+    };
 
     const addPauseSection = async () => {
         const title = window.prompt('Titre de la pause ?', 'Pause');
@@ -1189,6 +1227,11 @@ export default function ReunionServiceMeetingView() {
                         >
                             <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} /> {refreshing ? 'Rafraîchissement…' : 'Rafraîchir'}
                         </button>
+                        {canEditMeeting && (
+                            <button className="rsv-btn rsv-btn-secondary" onClick={openEditModal} title="Modifier le titre, la date et le mode de tenue">
+                                <Pencil size={16} /> Modifier
+                            </button>
+                        )}
                         {meeting.status === 'planned' && (
                             <button className="rsv-btn rsv-btn-primary" onClick={() => { setStartMaster(me); setShowStartModal(true); }}>
                                 <Play size={16} /> Démarrer la réunion
@@ -1849,6 +1892,51 @@ export default function ReunionServiceMeetingView() {
                             <button className="rsv-btn rsv-btn-secondary" onClick={() => setShowTranscriptModal(false)} disabled={transcriptBusy}>Annuler</button>
                             <button className="rsv-btn rsv-btn-primary" onClick={linkSelectedTranscript} disabled={transcriptBusy || !transcriptSelected}>
                                 <Link2 size={15} /> {transcriptBusy ? 'Association…' : 'Associer ce CR'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {editForm && (
+                <div className="rsv-modal-overlay" onClick={e => { if (e.target === e.currentTarget && !savingEdit) setEditForm(null); }}>
+                    <div className="rsv-modal" style={{ maxWidth: 520 }}>
+                        <div className="rsv-modal-head">
+                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <Pencil size={18} /> Modifier la réunion
+                            </h3>
+                            <button onClick={() => setEditForm(null)} disabled={savingEdit} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={18} /></button>
+                        </div>
+                        <div className="rsv-modal-body">
+                            <div className="rsv-field">
+                                <label>Titre</label>
+                                <input type="text" value={editForm.title} onChange={e => setEditForm({ ...editForm, title: e.target.value })} />
+                            </div>
+                            <div className="rsv-field">
+                                <label>Date et heure</label>
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                    <input type="date" value={editForm.date} onChange={e => setEditForm({ ...editForm, date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                                    <input type="time" value={editForm.time} onChange={e => setEditForm({ ...editForm, time: e.target.value })} />
+                                </div>
+                            </div>
+                            <div className="rsv-field">
+                                <label>Mode de tenue</label>
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                    {(['presentiel', 'distanciel'] as const).map(m => (
+                                        <button key={m} type="button"
+                                            className={`rsv-btn ${editForm.mode === m ? 'rsv-btn-primary' : 'rsv-btn-secondary'}`}
+                                            onClick={() => setEditForm({ ...editForm, mode: m })}>
+                                            {m === 'distanciel' ? <><Video size={15} /> Distanciel (Teams)</> : <><Building2 size={15} /> Présentiel</>}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            {editError && <div style={{ color: '#b91c1c', fontSize: '.82rem' }}>{editError}</div>}
+                        </div>
+                        <div className="rsv-modal-foot">
+                            <button className="rsv-btn rsv-btn-secondary" onClick={() => setEditForm(null)} disabled={savingEdit}>Annuler</button>
+                            <button className="rsv-btn rsv-btn-primary" onClick={saveMeeting} disabled={savingEdit}>
+                                {savingEdit ? 'Enregistrement…' : 'Enregistrer'}
                             </button>
                         </div>
                     </div>

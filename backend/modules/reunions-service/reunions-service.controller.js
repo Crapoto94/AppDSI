@@ -1224,6 +1224,10 @@ const controller = {
             const id = toInt(req.params.id);
             const existing = await pgDb.get('SELECT * FROM reunions_service.meetings WHERE id = ?', [id]);
             if (!existing) return res.status(404).json({ error: 'Réunion introuvable' });
+            const isCreator = !!userKey(req.user) && String(existing.created_by || '').toLowerCase() === userKey(req.user);
+            if (!isCreator && !(await canManageMeeting(req.user, existing))) {
+                return res.status(403).json({ error: 'Réservé au créateur, au maître du temps ou aux administrateurs du module.' });
+            }
             const { title, meeting_date, meeting_mode } = req.body || {};
             const mode = (meeting_mode === 'presentiel' || meeting_mode === 'distanciel')
                 ? meeting_mode
