@@ -46,6 +46,7 @@ interface Evenement {
   source?: string;
   generated?: boolean;
   pending?: boolean;
+  horaire?: string | null;
 }
 
 interface CumulMois { mois: string; effectif: number; declarer: number; }
@@ -167,7 +168,11 @@ export default function CalendrierDSI() {
 
   const [view, setView] = useState<'week' | 'week7' | 'month'>('week');
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [events, setEvents] = useState<Evenement[]>([]);
+  const [allEvents, setEvents] = useState<Evenement[]>([]);
+  // Les absences en heures ne remplissent pas de demi-journée : pastille « H » en vue service uniquement.
+  const events = allEvents.filter(e => !e.horaire);
+  const horaires = (agent: { username: string }, date: string) =>
+    allEvents.filter(e => e.horaire && e.agent_username === agent.username && e.date.split('T')[0] === date);
   const [_loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<{ username: string; nom: string; service: string; email: string }[]>([]);
@@ -2054,6 +2059,10 @@ const renderPastille = (evt: Evenement) => {
                         {pmHl && <div className="pastille" style={{ background: '#22c55e', color: '#fff', fontSize: '0.6rem', padding: '1px 3px', borderRadius: 2, lineHeight: 1.2, zIndex: 2, cursor: 'pointer' }} onClick={(e) => { e.stopPropagation(); if (confirm('Supprimer la hotline de l\'après-midi pour ' + agent.nom + ' le ' + ds + ' ?')) { fetch('/api/calendrier-dsi/hotline/override', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ agent_username: agent.username, date: ds, active: false, periode: 'apres-midi' }) }).then(() => { if (view === 'week' || view === 'week7') { const { start } = getWeekRange(currentDate); const end = new Date(start); end.setDate(end.getDate() + (view === 'week7' ? 6 : 4)); fetchEvents(formatDate(start), formatDate(end)); } else { const y = currentDate.getFullYear(); const m = currentDate.getMonth(); fetchEvents(formatDate(new Date(y, m, 1)), formatDate(new Date(y, m + 2, 0))); } }); } }}>HL</div>}
                       </div></>
                       )  }
+                      {horaires(agent, ds).length > 0 && (
+                        <div title={`Absence en heures : ${horaires(agent, ds).map(e => e.horaire).join(', ')}`}
+                          style={{ position: 'absolute', top: 1, right: 1, width: 15, height: 15, borderRadius: '50%', background: '#7c3aed', color: '#fff', border: '1px solid #000', fontSize: '0.6rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 6 }}>H</div>
+                      )}
                       {fullHl && !amHl && !pmHl && (() => {
                         const fs: React.CSSProperties = { background: '#22c55e', color: '#fff', fontSize: '0.55rem', padding: '1px 6px', borderRadius: 2, lineHeight: 1.2, zIndex: 2, position: 'absolute', bottom: 1, left: 1, right: 1, textAlign: 'center', cursor: 'pointer' };
                         return <><div style={{ ...fs, left: 1, right: '50%', marginRight: 0.5 } as React.CSSProperties} onClick={(e) => { e.stopPropagation(); if (confirm('Supprimer la hotline du matin pour ' + agent.nom + ' le ' + ds + ' ?')) { fetch('/api/calendrier-dsi/hotline/override', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ agent_username: agent.username, date: ds, active: false, periode: '' }) }).then(() => { if (view === 'week' || view === 'week7') { const { start } = getWeekRange(currentDate); const end = new Date(start); end.setDate(end.getDate() + (view === 'week7' ? 6 : 4)); fetchEvents(formatDate(start), formatDate(end)); } else { const y = currentDate.getFullYear(); const m = currentDate.getMonth(); fetchEvents(formatDate(new Date(y, m, 1)), formatDate(new Date(y, m + 2, 0))); } }); } }}>HL</div><div style={{ ...fs, left: '50%', right: 1, marginLeft: 0.5 } as React.CSSProperties} onClick={(e) => { e.stopPropagation(); if (confirm('Supprimer la hotline de l\'après-midi pour ' + agent.nom + ' le ' + ds + ' ?')) { fetch('/api/calendrier-dsi/hotline/override', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ agent_username: agent.username, date: ds, active: false, periode: '' }) }).then(() => { if (view === 'week' || view === 'week7') { const { start } = getWeekRange(currentDate); const end = new Date(start); end.setDate(end.getDate() + (view === 'week7' ? 6 : 4)); fetchEvents(formatDate(start), formatDate(end)); } else { const y = currentDate.getFullYear(); const m = currentDate.getMonth(); fetchEvents(formatDate(new Date(y, m, 1)), formatDate(new Date(y, m + 2, 0))); } }); } }}>HL</div></>;
@@ -2235,7 +2244,12 @@ const renderDot = (evt: Evenement) => {
                             if (manualMove) { openEditModal(primary); return; }
                             if (primary) return; // cellule occupée par une absence/SEDIT/hotline → non éditable ici
                             openCreateModal(ds, 'deplacement', { username: agent.username, displayName: agent.nom, email: agent.email || '' });
-                          }} />
+                          }}>
+                      {horaires(agent, ds).length > 0 && (
+                        <div title={`Absence en heures : ${horaires(agent, ds).map(e => e.horaire).join(', ')}`}
+                          style={{ position: 'absolute', top: 2, right: 1, width: 13, height: 13, borderRadius: '50%', background: '#7c3aed', color: '#fff', border: '1px solid #000', fontSize: '0.55rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 6 }}>H</div>
+                      )}
+                        </div>
                       );
                     })}
                   </React.Fragment>

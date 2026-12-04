@@ -92,6 +92,21 @@ function periodesDuJour(date, startDate, endDate, typjourDeb, typjourFin, hrDeb,
   return ['matin', 'apres-midi'];
 }
 
+/**
+ * Absence déposée en heures sur une journée (4 h au plus) : elle ne vaut pas une demi-journée.
+ * Renvoie « 08:30 – 09:30 », sinon null.
+ */
+function plageHoraire(startDate, endDate, row) {
+  if (startDate !== endDate) return null;
+  const heure = (t) => String(t || '').trim().toLowerCase() === 'heure';
+  if (!heure(row.TPS_DMDA_TYPJOUR_DEB) || !heure(row.TPS_DMDA_TYPJOUR_FIN)) return null;
+  const minutes = (v) => { const m = String(v || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const debut = minutes(row.TPS_DMDA_HR_DEBUT);
+  const fin = minutes(row.TPS_DMDA_HR_FIN);
+  if (debut == null || fin == null || fin <= debut || fin - debut > 240) return null;
+  return `${String(row.TPS_DMDA_HR_DEBUT).trim()} – ${String(row.TPS_DMDA_HR_FIN).trim()}`;
+}
+
 const CATEGORY_COLORS = {
   absence: '#E30613',
   teletravail: '#003366',
@@ -172,8 +187,9 @@ async function getDemabsEventsForRange(debut, fin) {
         const periodes = periodesDuJour(date, startDate, endDate, row.TPS_DMDA_TYPJOUR_DEB, row.TPS_DMDA_TYPJOUR_FIN, row.TPS_DMDA_HR_DEBUT, row.TPS_DMDA_HR_FIN);
         const periode = periodes.length === 2 ? '' : periodes[0] || '';
         const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
-        const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
-        const dedupeKey = `${row.username}|${date}|${periode}`;
+        const description = `${typeLabel}${plageHoraire(startDate, endDate, row) ? ' (' + plageHoraire(startDate, endDate, row) + ')' : periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
+        const horaire = plageHoraire(startDate, endDate, row);
+        const dedupeKey = `${row.username}|${date}|${horaire || periode}`;
         if (seenKeys.has(dedupeKey)) continue;
         seenKeys.add(dedupeKey);
 
@@ -188,6 +204,7 @@ async function getDemabsEventsForRange(debut, fin) {
           agent_email: row.email || '',
           couleur: CATEGORY_COLORS.absence,
           source: 'demabs',
+          horaire,
           pending: isPending,
           demabs_id: null
         });
@@ -771,8 +788,9 @@ async function buildRangeEvents(debut, fin) {
             const periodes = periodesDuJour(date, startDate, endDate, de.TPS_DMDA_TYPJOUR_DEB, de.TPS_DMDA_TYPJOUR_FIN, de.TPS_DMDA_HR_DEBUT, de.TPS_DMDA_HR_FIN);
             const periode = periodes.length === 2 ? '' : periodes[0] || '';
             const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
-            const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
-            const dedupeKey = `${de.username}|${date}|absence|${periode}`;
+            const description = `${typeLabel}${plageHoraire(startDate, endDate, de) ? ' (' + plageHoraire(startDate, endDate, de) + ')' : periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
+            const horaire = plageHoraire(startDate, endDate, de);
+            const dedupeKey = `${de.username}|${date}|absence|${horaire || periode}`;
             if (!manualKeys.has(dedupeKey)) {
               events.push({
                 id: nextGenId(),
@@ -789,6 +807,7 @@ async function buildRangeEvents(debut, fin) {
                 created_at: null,
                 generated: true,
                 source: 'demabs',
+                horaire,
                 pending: isPending
               });
               manualKeys.add(dedupeKey);
@@ -1005,7 +1024,7 @@ async function getAgentsStatus(req, res) {
 
     const results = agentsRes.rows.map(agent => {
       const agentEvents = byAgent[agent.username] || [];
-      const todayEvents = agentEvents.filter(e => e.date === today);
+      const todayEvents = agentEvents.filter(e => e.date === today && !e.horaire);
 
       let chosenCat = null;
       for (const e of todayEvents) {
@@ -1017,7 +1036,7 @@ async function getAgentsStatus(req, res) {
 
       let absentUntil = null;
       if (status === 'absent') {
-        const absenceDates = new Set(agentEvents.filter(e => e.categorie === 'absence').map(e => e.date));
+        const absenceDates = new Set(agentEvents.filter(e => e.categorie === 'absence' && !e.horaire).map(e => e.date));
         let cursor = new Date(today + 'T00:00:00');
         let last = today;
         for (let i = 0; i < 90; i++) {
@@ -1038,7 +1057,7 @@ async function getAgentsStatus(req, res) {
       let soonAbsentFrom = null;
       let soonAbsentUntil = null;
       if (status !== 'absent') {
-        const absenceDates = new Set(agentEvents.filter(e => e.categorie === 'absence').map(e => e.date));
+        const absenceDates = new Set(agentEvents.filter(e => e.categorie === 'absence' && !e.horaire).map(e => e.date));
         const startCandidate = nextBusinessDayStr(today);
         if (absenceDates.has(startCandidate)) {
           let cursor = new Date(startCandidate + 'T00:00:00');
@@ -1401,6 +1420,7 @@ module.exports = {
           const endDate = parseJsDate(row.TPS_DMDA_DT_FIN) || startDate;
           if (!startDate) continue;
           if (endDate < date || startDate > date) continue; // Not in date range
+          if (plageHoraire(startDate, endDate, row)) continue; // quelques heures : reste disponible pour la hotline
 
           // Check periode: if it covers the requested period, add to absent set
           const jour = periodesDuJour(date, startDate, endDate, row.TPS_DMDA_TYPJOUR_DEB, row.TPS_DMDA_TYPJOUR_FIN, row.TPS_DMDA_HR_DEBUT, row.TPS_DMDA_HR_FIN);

@@ -139,7 +139,7 @@ export default function CalendrierDsiWidget() {
       axios.get('/api/calendrier-dsi/agents', { headers: h }),
     ])
       .then(([eR, aR]) => {
-        setEvents(Array.isArray(eR.data) ? eR.data : []);
+        setEvents(Array.isArray(eR.data) ? eR.data.filter((e: { horaire?: string | null }) => !e.horaire) : []);
         setAgents(Array.isArray(aR.data) ? aR.data : []);
       })
       .catch(e => setError(e.response?.data?.message || 'Erreur'))
