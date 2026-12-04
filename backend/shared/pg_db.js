@@ -37,6 +37,7 @@ async function applyDataqueryGrants(client) {
                WHERE c.relkind IN ('r','p','v','m','f')
                  AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') AND n.nspname NOT LIKE 'pg\\_%' LOOP
         CONTINUE WHEN r.relname ~* deny_tbl;
+        CONTINUE WHEN r.nspname = 'journal'; -- contient le texte des requêtes
         IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = r.oid AND attnum > 0 AND NOT attisdropped AND attname ~* deny_col) THEN
           SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
             FROM pg_attribute WHERE attrelid = r.oid AND attnum > 0 AND NOT attisdropped AND attname !~* deny_col;
@@ -59,7 +60,10 @@ const pool = new Pool({
   database: process.env.POSTGRES_DB || 'ivry_admin',
   password: process.env.POSTGRES_PASSWORD || 'ivrypassword',
   port: process.env.POSTGRES_PORT || 5432,
-  timezone: 'UTC'
+  timezone: 'UTC',
+  // Identifie le serveur ou le script dans le journal SQL (journal.evenements).
+  application_name: process.env.PG_APP_NAME
+    || `dsihub ${require('os').hostname()} ${require('path').basename(process.argv[1] || 'node')}`.slice(0, 63)
 });
 
 // Ensure all connections use UTC timezone
@@ -8651,7 +8655,16 @@ async function setupPgDbFull() {
  * du dernier démarrage réussi (et vieille de moins de 7 jours), l'initialisation est sautée. Toute modification de ce fichier, l'option
  * FORCE_SCHEMA_SYNC=1 ou une empreinte trop ancienne rejoue l'initialisation complète.
  */
+/** Installe (ou complète) le journal SQL ciblé et purge au-delà de 6 mois. */
+async function setupSqlJournal() {
+  try {
+    await pool.query(require('fs').readFileSync(require('path').join(__dirname, 'sql_journal.sql'), 'utf8'));
+  } catch (e) { console.warn('[PG DB] journal SQL :', e.message); }
+}
+
 async function setupPgDb() {
+  // À chaque démarrage, même quand le schéma est inchangé.
+  await setupSqlJournal();
   const t0 = Date.now();
   let fingerprint = '';
   try {
