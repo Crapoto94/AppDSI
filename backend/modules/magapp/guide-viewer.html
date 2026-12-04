@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guide de survie du numérique</title>
-<link rel="icon" href="/img/guide-survie-numerique.png">
+<link rel="icon" href="/img/guide-survie-numerique.png?v=2">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: system-ui, "Segoe UI", sans-serif; color: #0f172a; background: #e2e8f0; }
@@ -43,7 +43,7 @@
 <body>
 <aside>
   <header>
-    <img src="/img/guide-survie-numerique.png" alt="">
+    <img src="/img/guide-survie-numerique.png?v=2" alt="">
     <div>
       <h1>Guide de survie du numérique</h1>
       <a href="/api/magapp/guide/pdf" target="_blank" rel="noopener">Ouvrir le PDF</a>
@@ -72,6 +72,9 @@ const voteMsg = document.getElementById('vote-msg');
 const token = localStorage.getItem('token');
 const auth = token ? { Authorization: `Bearer ${token}` } : {};
 let rating = 0;
+
+// Consultation comptée avec l'agent (le délai laisse passer le clic de la tuile du magasin).
+setTimeout(() => fetch('/api/magapp/guide/opened', { method: 'POST', headers: auth }).catch(() => {}), 3000);
 
 function paint(n) {
   [...stars.children].forEach((b, i) => b.classList.toggle('on', i < n));

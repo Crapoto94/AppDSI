@@ -1932,6 +1932,8 @@ async function setupPgDbFull() {
       `);
       // L'application ouvre désormais la visionneuse (sommaire fixe) au lieu du PDF brut.
       await client.query("UPDATE magapp.apps SET url = '/api/magapp/guide/viewer' WHERE url = '/api/magapp/guide/pdf'");
+      // Nouvelle icône : l'adresse change pour passer outre le cache des navigateurs.
+      await client.query("UPDATE magapp.apps SET icon = '/img/guide-survie-numerique.png?v=2' WHERE icon = '/img/guide-survie-numerique.png'");
     } catch (e) { console.error('[MAGAPP] guide ratings schema:', e.message); }
 
     // Bandeau d'actualité permanent du magasin (/admin/magapp > Paramètres)

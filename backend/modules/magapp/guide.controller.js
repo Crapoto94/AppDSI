@@ -12,7 +12,8 @@ const APP_NAME = 'Guide de survie numérique';
 const APP_URL = '/api/magapp/guide/viewer';
 // pdf.js (déjà utilisé par le backend) sert aussi à afficher le guide dans le navigateur.
 const PDFJS_DIR = path.dirname(require.resolve('pdfjs-dist/package.json'));
-const APP_ICON = '/img/guide-survie-numerique.png';
+// « ?v= » à augmenter quand l'image change : les navigateurs la gardent en cache plusieurs heures.
+const APP_ICON = '/img/guide-survie-numerique.png?v=2';
 
 const current = () => pgDb.get('SELECT file_path, file_name, size, updated_at, updated_by FROM magapp.guide WHERE id = 1');
 
@@ -38,6 +39,32 @@ module.exports = {
     viewer: (req, res) => {
         res.set('Cache-Control', 'no-cache');
         res.sendFile(path.join(__dirname, 'guide-viewer.html'));
+    },
+
+    /**
+     * Ouverture par lien direct (mail, favori) : enregistrée comme un clic sur la tuile, avec
+     * l'agent s'il est connecté au magasin. Rien n'est ajouté si la tuile vient de le faire.
+     */
+    opened: async (req, res) => {
+        try {
+            const app = await pgDb.get('SELECT id FROM magapp.apps WHERE url = ?', [APP_URL]);
+            if (!app) return res.json({ recorded: false });
+            const username = req.user?.username || null;
+            const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+            const recent = await pgDb.get(
+                `SELECT 1 AS ok FROM magapp.clicks
+                 WHERE app_id = ? AND clicked_at > LOCALTIMESTAMP - INTERVAL '1 minute'
+                   AND ((ip_address = ? AND user_agent = ?) OR LOWER(username) = ?)
+                 LIMIT 1`,
+                [app.id, ip, req.headers['user-agent'] || '', username ? username.toLowerCase() : '']
+            );
+            if (recent) return res.json({ recorded: false });
+            req.body = { app_id: app.id, username };
+            return require('./magapp.controller').recordClick(req, res);
+        } catch (e) {
+            console.warn('[MAGAPP] guide comptage:', e.message);
+            res.status(500).json({ message: 'Erreur de comptage' });
+        }
     },
 
     myRating: async (req, res) => {
