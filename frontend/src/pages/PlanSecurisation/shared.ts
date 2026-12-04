@@ -3,11 +3,13 @@ export interface Chantier {
   id: number; titre: string; description: string | null; statut: string; priorite: string; avancement: number;
   responsable: string | null; date_debut: string | null; date_echeance: string | null; prochaine_etape: string | null;
   date_prochain_jalon: string | null; blocages: string | null; updated_at: string; updated_by: string | null;
-  objectifs: Lien[]; nb_suivis: number;
+  objectifs: Lien[]; nb_suivis: number; lead_entite: string | null; entites: string[];
 }
 export interface Objectif { numero: number; pilier: string; titre: string; entites: string }
 export interface Referentiel { nom: string; version: string; date: string; statut: string; url: string; avertissement: string }
-export interface PlanData { chantiers: Chantier[]; objectifs: Objectif[]; referentiel: Referentiel }
+export interface Entite { code: string; label: string }
+export interface Agent { nom: string; entite: string }
+export interface PlanData { chantiers: Chantier[]; objectifs: Objectif[]; referentiel: Referentiel; entites: Entite[]; agents: Agent[] }
 export interface Suivi { id: number; texte: string; statut: string | null; avancement: number | null; auteur: string | null; created_at: string }
 
 export const STATUTS: Record<string, { label: string; color: string; bg: string }> = {
@@ -55,12 +57,25 @@ export function stats(chantiers: Chantier[]) {
   };
 }
 
-/** Couverture d'un objectif par les chantiers validés et non abandonnés ; les brouillons sont listés mais ne comptent pas (« prévu au plan », et non « objectif atteint »). */
+/** Couverture d'un objectif par les chantiers validés et non abandonnés, brouillons exclus (« prévu au plan », et non « objectif atteint »). */
 export function couverture(objectif: number, chantiers: Chantier[]) {
   const lies = chantiers
-    .filter(c => c.statut !== 'abandonne')
+    .filter(isPlanned)
     .flatMap(c => c.objectifs.filter(o => o.objectif === objectif).map(o => ({ chantier: c, lien: o })));
-  const valides = lies.filter(l => isPlanned(l.chantier));
-  const niveau: keyof typeof COUVERTURES = valides.some(l => l.lien.niveau === 'principal') ? 'principal' : valides.length ? 'contributif' : 'aucun';
+  const niveau: keyof typeof COUVERTURES = lies.some(l => l.lien.niveau === 'principal') ? 'principal' : lies.length ? 'contributif' : 'aucun';
   return { niveau, lies };
+}
+
+const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const entitesDe = (c: Chantier) => [...new Set([...(c.lead_entite ? [c.lead_entite] : []), ...(c.entites ?? [])])];
+
+/** Recherche sans accents sur l'intitulé, le pilote, les entités concernées et leurs agents. */
+export function matches(c: Chantier, query: string, entites: Entite[], agents: Agent[]) {
+  const codes = entitesDe(c);
+  const texte = plain([
+    c.titre, c.responsable ?? '',
+    ...entites.filter(e => codes.includes(e.code)).map(e => e.label),
+    ...agents.filter(a => codes.includes(a.entite)).map(a => a.nom),
+  ].join(' | '));
+  return plain(query).split(/\s+/).filter(Boolean).every(mot => texte.includes(mot));
 }

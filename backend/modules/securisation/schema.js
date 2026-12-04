@@ -50,6 +50,10 @@ async function setupSecurisationSchema(client) {
         )`);
     await client.query('CREATE TABLE IF NOT EXISTS hub_securisation.settings (key TEXT PRIMARY KEY, value TEXT)');
 
+    await client.query('ALTER TABLE hub_securisation.chantiers ADD COLUMN IF NOT EXISTS lead_entite TEXT');
+    await client.query("ALTER TABLE hub_securisation.chantiers ADD COLUMN IF NOT EXISTS entites TEXT[] NOT NULL DEFAULT '{}'");
+    await client.query('CREATE TABLE IF NOT EXISTS hub_securisation.agents_entites (username TEXT PRIMARY KEY, entite TEXT NOT NULL)');
+
     // Chargement initial : le drapeau évite de recréer un chantier supprimé par la suite.
     const done = await client.query("SELECT 1 FROM hub_securisation.settings WHERE key = 'seed_2026'");
     if (done.rowCount) return;

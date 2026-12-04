@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Trash2, X } from 'lucide-react';
 import { STATUTS, PRIORITES, fmtDate } from './shared';
-import type { Chantier, Objectif, Lien, Suivi } from './shared';
+import type { Chantier, Objectif, Lien, Suivi, Entite, Agent } from './shared';
 
 interface Props {
   chantier: Chantier | null; // null : nouveau chantier
   objectifs: Objectif[];
+  entites: Entite[];
+  agents: Agent[];
   token: string | null;
   onClose: () => void;
   onSaved: () => void;
@@ -16,7 +18,7 @@ const label: React.CSSProperties = { display: 'flex', flexDirection: 'column', g
 const input: React.CSSProperties = { border: '1px solid #cbd5e1', borderRadius: 8, padding: '7px 9px', fontSize: 13, fontFamily: 'inherit', fontWeight: 400, color: '#1e293b', background: '#fff' };
 const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 };
 
-export default function ChantierModal({ chantier, objectifs, token, onClose, onSaved }: Props) {
+export default function ChantierModal({ chantier, objectifs, entites, agents, token, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
     titre: chantier?.titre ?? '',
     description: chantier?.description ?? '',
@@ -30,8 +32,10 @@ export default function ChantierModal({ chantier, objectifs, token, onClose, onS
     date_prochain_jalon: chantier?.date_prochain_jalon ?? '',
     blocages: chantier?.blocages ?? '',
     commentaire: '',
+    lead_entite: chantier?.lead_entite ?? '',
   });
   const [liens, setLiens] = useState<Lien[]>(chantier?.objectifs ?? []);
+  const [concernes, setConcernes] = useState<string[]>(chantier?.entites ?? []);
   const [suivis, setSuivis] = useState<Suivi[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -60,7 +64,7 @@ export default function ChantierModal({ chantier, objectifs, token, onClose, onS
   };
 
   const save = () => {
-    const body = { ...form, objectifs: liens };
+    const body = { ...form, entites: concernes, objectifs: liens };
     run(() => chantier
       ? axios.put(`/api/securisation/chantiers/${chantier.id}`, body, { headers })
       : axios.post('/api/securisation/chantiers', body, { headers }));
@@ -107,6 +111,27 @@ export default function ChantierModal({ chantier, objectifs, token, onClose, onS
             {field('date_debut', 'Début', 'date')}
             {field('date_echeance', 'Échéance', 'date')}
             {field('date_prochain_jalon', 'Date du prochain jalon', 'date')}
+          </div>
+          <label style={label}>Entité en lead
+            <select style={input} value={form.lead_entite} onChange={e => set('lead_entite', e.target.value)}>
+              <option value="">— À définir —</option>
+              {entites.map(e => <option key={e.code} value={e.code}>{e.label}</option>)}
+            </select>
+          </label>
+          <div style={label}>Entités concernées
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 4 }}>
+              {entites.map(e => (
+                <label key={e.code} title={agents.filter(a => a.entite === e.code).map(a => a.nom).join(', ')} style={{ fontWeight: 400, color: '#1e293b' }}>
+                  <input type="checkbox" checked={concernes.includes(e.code) || form.lead_entite === e.code} disabled={form.lead_entite === e.code}
+                    onChange={ev => setConcernes(c => (ev.target.checked ? [...c, e.code] : c.filter(x => x !== e.code)))} /> {e.label}
+                </label>
+              ))}
+            </div>
+            <div style={{ fontWeight: 400, color: '#64748b' }}>
+              {entites.filter(e => e.code === form.lead_entite || concernes.includes(e.code)).map(e => (
+                <div key={e.code}>{e.label} : {agents.filter(a => a.entite === e.code).map(a => a.nom).join(', ') || 'aucun agent rattaché'}</div>
+              ))}
+            </div>
           </div>
           {area('prochaine_etape', 'Prochaine étape')}
           {area('blocages', 'Points de blocage / risques')}

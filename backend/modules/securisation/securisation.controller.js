@@ -3,6 +3,7 @@ const path = require('path');
 const { pool } = require('../../shared/database');
 const { isAdminLike } = require('../../shared/middleware');
 const { REFERENTIEL, OBJECTIFS } = require('./seed');
+const { ENTITES, CODES, loadAgents } = require('./entites');
 
 const STATUTS = ['brouillon', 'a_lancer', 'en_etude', 'planifie', 'en_cours', 'en_pause', 'termine', 'abandonne'];
 const PRIORITES = ['critique', 'haute', 'moyenne', 'basse'];
@@ -21,7 +22,7 @@ const SELECT_CHANTIER = `
            to_char(c.date_echeance, 'YYYY-MM-DD') AS date_echeance,
            c.prochaine_etape,
            to_char(c.date_prochain_jalon, 'YYYY-MM-DD') AS date_prochain_jalon,
-           c.blocages, c.updated_at, c.updated_by,
+           c.blocages, c.updated_at, c.updated_by, c.lead_entite, c.entites,
            COALESCE((SELECT json_agg(json_build_object('objectif', o.objectif, 'niveau', o.niveau, 'justification', o.justification) ORDER BY o.objectif)
                      FROM hub_securisation.chantier_objectifs o WHERE o.chantier_id = c.id), '[]'::json) AS objectifs,
            (SELECT COUNT(*)::int FROM hub_securisation.suivis s WHERE s.chantier_id = c.id) AS nb_suivis
@@ -40,6 +41,16 @@ function readFields(body) {
         const n = Number(body.avancement);
         if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('L\'avancement doit être un entier entre 0 et 100.');
         out.avancement = n;
+    }
+    if (has('lead_entite')) {
+        const lead = text(body.lead_entite);
+        if (lead && !CODES.includes(lead)) throw new Error('Entité inconnue.');
+        out.lead_entite = lead;
+    }
+    if (has('entites')) {
+        const list = Array.isArray(body.entites) ? [...new Set(body.entites)] : [];
+        if (list.some(e => !CODES.includes(e))) throw new Error('Entité inconnue.');
+        out.entites = list;
     }
     return out;
 }
@@ -102,14 +113,17 @@ async function save(id, body, author) {
     }
 }
 
-const isValidationError = (e) => /obligatoire|inconnu|avancement doit/.test(e.message);
+const isValidationError = (e) => /obligatoire|inconnu|Entité|avancement doit/.test(e.message);
 
 module.exports = {
     // GET /api/securisation — chantiers et référentiel ANSSI
     getAll: async (req, res) => {
         try {
             const { rows } = await pool.query(`${SELECT_CHANTIER} ORDER BY c.ordre, c.id`);
-            res.json({ chantiers: rows, objectifs: OBJECTIFS, referentiel: REFERENTIEL });
+            res.json({
+                chantiers: rows, objectifs: OBJECTIFS, referentiel: REFERENTIEL,
+                entites: ENTITES.map(({ code, label }) => ({ code, label })), agents: await loadAgents(pool),
+            });
         } catch (e) { serverError(res, e); }
     },
 

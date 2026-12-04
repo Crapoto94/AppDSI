@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import ChantierModal from './ChantierModal';
 import Version from './Version';
 import Sunburst from './Sunburst';
-import { STATUTS, PRIORITES, COUVERTURES, fmtDate, isLate, isMilestonePassed, stats, couverture } from './shared';
+import { STATUTS, PRIORITES, COUVERTURES, fmtDate, isLate, isMilestonePassed, stats, couverture, entitesDe, matches } from './shared';
 import type { Chantier, PlanData } from './shared';
 
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 };
@@ -21,6 +21,10 @@ export default function PlanSecurisation() {
   const [tab, setTab] = useState<'chantiers' | 'sunburst' | 'anssi'>('chantiers');
   const [statut, setStatut] = useState('');
   const [priorites, setPriorites] = useState<string[]>([]); // vide : toutes
+  const [entite, setEntite] = useState('');
+  const [leadSeul, setLeadSeul] = useState(false);
+  const [recherche, setRecherche] = useState('');
+  const [brouillons, setBrouillons] = useState(false);
   const [edited, setEdited] = useState<Chantier | null | undefined>(undefined); // undefined : fenêtre fermée
 
   const load = useCallback(() => {
@@ -33,7 +37,15 @@ export default function PlanSecurisation() {
 
   const chantiers = data?.chantiers ?? [];
   const s = stats(chantiers);
-  const visibles = chantiers.filter(c => (!statut || c.statut === statut) && (!priorites.length || priorites.includes(c.priorite)));
+  const avecBrouillons = brouillons || statut === 'brouillon';
+  const base = chantiers.filter(c =>
+    (avecBrouillons || c.statut !== 'brouillon')
+    && (!statut || c.statut === statut)
+    && (!entite || (leadSeul ? c.lead_entite === entite : entitesDe(c).includes(entite)))
+    && (!recherche.trim() || matches(c, recherche, data?.entites ?? [], data?.agents ?? [])));
+  const visibles = base.filter(c => !priorites.length || priorites.includes(c.priorite));
+  const nomEntite = (code: string) => data?.entites.find(e => e.code === code)?.label ?? code;
+  const membres = (code: string) => (data?.agents ?? []).filter(a => a.entite === code).map(a => a.nom).join(', ');
   const togglePriorite = (k: string) => setPriorites(p => (p.includes(k) ? p.filter(x => x !== k) : [...p, k]));
   const chip = (active: boolean, color: string): React.CSSProperties => ({ border: `1px solid ${active ? color : '#cbd5e1'}`, background: active ? color : '#fff', color: active ? '#fff' : color, borderRadius: 999, padding: '4px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' });
   const couvertures = (data?.objectifs ?? []).map(o => ({ objectif: o, ...couverture(o.numero, chantiers) }));
@@ -91,10 +103,19 @@ export default function PlanSecurisation() {
                 <button type="button" aria-pressed={!priorites.length} onClick={() => setPriorites([])} style={chip(!priorites.length, '#475569')}>Toutes</button>
                 {Object.entries(PRIORITES).map(([k, v]) => (
                   <button key={k} type="button" aria-pressed={priorites.includes(k)} onClick={() => togglePriorite(k)} style={chip(priorites.includes(k), v.color)}>
-                    {v.label} ({chantiers.filter(c => c.priorite === k && (!statut || c.statut === statut)).length})
+                    {v.label} ({base.filter(c => c.priorite === k).length})
                   </button>
                 ))}
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>{visibles.length} / {chantiers.length} chantiers</span>
+                <span style={{ fontSize: 12, color: '#94a3b8' }}>{visibles.length} chantier(s) affiché(s)</span>
+                <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <input type="search" value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Rechercher : agent, service, chantier…" style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', minWidth: 260 }} />
+                  <select value={entite} onChange={e => setEntite(e.target.value)} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}>
+                    <option value="">Toutes les entités concernées</option>
+                    {data.entites.map(e => <option key={e.code} value={e.code}>{e.label}</option>)}
+                  </select>
+                  <label style={{ fontSize: 12, color: '#475569' }}><input type="checkbox" checked={leadSeul} disabled={!entite} onChange={e => setLeadSeul(e.target.checked)} /> en lead seulement</label>
+                  <label style={{ fontSize: 12, color: '#475569' }}><input type="checkbox" checked={avecBrouillons} disabled={statut === 'brouillon'} onChange={e => setBrouillons(e.target.checked)} /> afficher les brouillons ({chantiers.filter(c => c.statut === 'brouillon').length})</label>
+                </div>
               </div>
             )}
 
@@ -104,13 +125,13 @@ export default function PlanSecurisation() {
               <>
                 {chantiers.some(c => c.statut === 'brouillon') && (
                   <div style={{ ...card, padding: '10px 14px', marginTop: 12, background: '#fdf2f8', borderColor: '#fbcfe8', fontSize: 12.5, color: '#9d174d' }}>
-                    {chantiers.filter(c => c.statut === 'brouillon').length} chantier(s) en brouillon, à valider. Ils ne comptent ni dans les indicateurs ni dans la couverture ANSSI. Pour valider, ouvrir le chantier et changer son statut.
+                    {chantiers.filter(c => c.statut === 'brouillon').length} chantier(s) en brouillon, à valider. Ils ne comptent ni dans les indicateurs ni dans la couverture ANSSI. Cocher « afficher les brouillons » pour les voir ; pour valider, ouvrir le chantier et changer son statut.
                   </div>
                 )}
                 <div style={{ ...card, overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
-                      <tr>{['Chantier', 'Statut', 'Avancement', 'Pilote', 'Échéance', 'Prochaine étape', 'Objectifs ANSSI', 'Mis à jour'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
+                      <tr>{['Chantier', 'Statut', 'Avancement', 'Lead / concernés', 'Échéance', 'Prochaine étape', 'Objectifs ANSSI', 'Mis à jour'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
                     </thead>
                     <tbody>
                       {visibles.map(c => (
@@ -125,7 +146,11 @@ export default function PlanSecurisation() {
                             <div style={{ height: 6, borderRadius: 4, background: '#e2e8f0' }}><div style={{ width: `${c.avancement}%`, height: '100%', borderRadius: 4, background: c.avancement === 100 ? '#16a34a' : '#4338ca' }} /></div>
                             <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{c.avancement} %</div>
                           </td>
-                          <td style={td}>{c.responsable || '—'}</td>
+                          <td style={{ ...td, minWidth: 180 }}>
+                            {c.lead_entite ? <div title={membres(c.lead_entite)} style={{ fontWeight: 700, color: '#4338ca' }}>{nomEntite(c.lead_entite)}</div> : <div>—</div>}
+                            {c.responsable && <div style={{ fontSize: 11.5 }}>Pilote : {c.responsable}</div>}
+                            {c.entites.filter(e => e !== c.lead_entite).map(e => <div key={e} title={membres(e)} style={{ fontSize: 11, color: '#64748b' }}>{nomEntite(e)}</div>)}
+                          </td>
                           <td style={{ ...td, color: isLate(c) ? '#991b1b' : undefined, fontWeight: isLate(c) ? 700 : 400 }}>{fmtDate(c.date_echeance)}</td>
                           <td style={{ ...td, minWidth: 220 }}>
                             {c.prochaine_etape || '—'}
@@ -190,7 +215,7 @@ export default function PlanSecurisation() {
       </main>
 
       {data && edited !== undefined && (
-        <ChantierModal key={edited?.id ?? 'new'} chantier={edited} objectifs={data.objectifs} token={token}
+        <ChantierModal key={edited?.id ?? 'new'} chantier={edited} objectifs={data.objectifs} entites={data.entites} agents={data.agents} token={token}
           onClose={() => setEdited(undefined)} onSaved={() => { setEdited(undefined); load(); }} />
       )}
     </div>
