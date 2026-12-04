@@ -8355,6 +8355,18 @@ async function setupPgDbFull() {
     try {
       await client.query('CREATE SCHEMA IF NOT EXISTS reunions_service;');
       await client.query(`
+        CREATE TABLE IF NOT EXISTS reunions_service.game_wins (
+          id SERIAL PRIMARY KEY,
+          game TEXT NOT NULL,
+          meeting_id INTEGER,
+          username TEXT NOT NULL,
+          name TEXT,
+          score INTEGER NOT NULL DEFAULT 0,
+          players_count INTEGER NOT NULL DEFAULT 0,
+          won_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await client.query(`
         CREATE TABLE IF NOT EXISTS reunions_service.templates (
           id SERIAL PRIMARY KEY,
           name TEXT NOT NULL,

@@ -7,6 +7,8 @@
  * grille en temps réel sur son écran.
  */
 const { TetrisGame } = require('./tetris');
+const pacmanRoom = require('./pacman-room');
+const { recordWin, leaderboard } = require('./game-wins');
 const { pgDb } = require('../../shared/database');
 
 const rooms = new Map(); // `${meetingId}:${itemId}` -> room
@@ -143,12 +145,13 @@ async function start(io, room) {
     room.ranking = null;
     room.startedAt = Date.now();
     broadcast(io, room, 'rs_tetris_started');
-    room.timer = setInterval(() => {
+    room.timer = setInterval(async () => {
         if (!room.game) { stopTimer(room); return; }
         room.game.tick();
         if (room.game.status !== 'playing') {
             stopTimer(room);
             room.ranking = room.game.ranking();
+            await recordWin('tetris', room.meetingId, winners(room));
             broadcast(io, room, 'rs_tetris_finished');
             return;
         }
@@ -156,10 +159,18 @@ async function start(io, room) {
     }, 110);
 }
 
+/** Joueurs de la partie avec leur compte, pour le classement global. */
+function winners(room) {
+    return room.game.ranking().map(p => ({ ...p, username: room.usernames?.get(p.id) || null }));
+}
+
 /** Ferme immédiatement tous les jeux de pause d'une réunion. */
 function closeMeeting(io, meetingId, message = 'La pause est terminée.') {
+    pacmanRoom.closeMeeting(io, meetingId, message);
     for (const [key, room] of rooms) {
         if (Number(room.meetingId) !== Number(meetingId)) continue;
+        // Partie interrompue par la fin de la pause : la victoire compte quand même.
+        if (room.timer && room.game) recordWin('tetris', room.meetingId, winners(room));
         stopTimer(room);
         try { room.game?.end?.(); } catch { /* ignore */ }
         room.lobby.clear();
@@ -172,7 +183,15 @@ function closeMeeting(io, meetingId, message = 'La pause est terminée.') {
     }
 }
 
-function handleConnection(io, socket) {    socket.on('tetris_join', async (data = {}) => {
+function handleConnection(io, socket) {
+    pacmanRoom.handleConnection(io, socket, { isPauseActive, pauseRemainingSeconds, PAUSE_WAIT_MESSAGE });
+    const username = String(socket.user?.username || '').toLowerCase();
+    const remember = (room) => { (room.usernames = room.usernames || new Map()).set(socket.id, username); };
+    socket.on('games_leaderboard', async (_data, reply) => {
+        if (typeof reply !== 'function') return;
+        try { reply(await leaderboard()); } catch (e) { console.warn('[REUNIONS-SERVICE] classement :', e.message); reply([]); }
+    });
+    socket.on('tetris_join', async (data = {}) => {
         const meetingId = parseInt(data.meetingId, 10);
         const itemId = parseInt(data.itemId, 10);
         if (!meetingId || !itemId) return;
@@ -181,6 +200,7 @@ function handleConnection(io, socket) {    socket.on('tetris_join', async (data 
         const name = String(data.name || socket.user?.displayName || socket.user?.username || 'Participant').slice(0, 40);
         // Un seul joueur par socket ; le nom peut être actualisé.
         room.lobby.set(socket.id, { id: socket.id, name });
+        remember(room);
         // Une partie est déjà en cours : on l'intègre avec une nouvelle grille.
         if (room.game && room.game.status === 'playing') {
             room.game.addPlayer({ id: socket.id, name });
@@ -200,6 +220,7 @@ function handleConnection(io, socket) {    socket.on('tetris_join', async (data 
         const name = String(socket.user?.displayName || socket.user?.username || 'Participant').slice(0, 40);
         socket.data.tetrisRooms = socket.data.tetrisRooms || new Set();
         socket.data.tetrisRooms.add(room.key);
+        remember(room);
         if (room.game && room.game.status === 'playing') {
             room.lobby.set(socket.id, { id: socket.id, name });
             room.game.addPlayer({ id: socket.id, name });

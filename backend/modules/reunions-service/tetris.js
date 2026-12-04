@@ -180,9 +180,9 @@ class TetrisGame {
   end() { if (this.status === 'playing') { this.status = 'done'; this.endedAt = Date.now(); } }
 
   ranking() {
+    // Toujours dans l'ordre des points.
     return this.players.slice().sort((a, b) =>
-      (b.eliminated ? 0 : 1) - (a.eliminated ? 0 : 1) ||
-      b.lines - a.lines || b.score - a.score || b.elimOrder - a.elimOrder
+      b.score - a.score || b.lines - a.lines || b.elimOrder - a.elimOrder
     ).map((p) => ({ id: p.id, name: p.name, lines: p.lines, score: p.score, eliminated: p.eliminated }));
   }
 

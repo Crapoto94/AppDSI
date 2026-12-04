@@ -5,6 +5,7 @@ import {
     Gamepad2, Pause, Play, Trophy, X, RotateCw, ArrowLeft, ArrowRight, ArrowDown, ChevronsDown,
     Volume2, VolumeX, Hourglass,
 } from 'lucide-react';
+import GameLeaderboard from './GameLeaderboard';
 
 interface ClearInfo { seq: number; rows: number[]; count: number; at: number }
 
@@ -137,11 +138,10 @@ export default function TetrisPause({
         lastSfxSeq.current = myClearSeq;
         playLineSfx(myClearCount || 1);
     }, [myClearSeq, myClearCount, soundOn]);
-    const others = (state?.players || []).filter(p => p.id !== myId);
     const inLobby = !!snap?.lobby?.some(p => p.id === myId);
     const players = state?.players || [];
     const sorted = [...players].sort((a, b) =>
-        (b.eliminated ? 0 : 1) - (a.eliminated ? 0 : 1) || b.lines - a.lines || b.score - a.score
+        b.score - a.score || b.lines - a.lines
     );
     const alive = sorted.filter(p => !p.eliminated);
     const leader = sorted[0] || null;
@@ -260,6 +260,7 @@ export default function TetrisPause({
                                 )}
                             </div>
                             <div style={{ color: '#64748b', fontSize: '.75rem' }}>La partie démarre pour tout le monde. Vous verrez votre écran et celui du 1er.</div>
+                            <GameLeaderboard socket={socket} refreshKey="lobby" />
                         </div>
                     )}
 
@@ -344,16 +345,16 @@ export default function TetrisPause({
 
                                 <div style={{ minWidth: 200, flex: '1 1 200px', maxWidth: 280 }}>
                                     <div style={{ color: '#94a3b8', fontSize: '.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6 }}>Classement live</div>
-                                    {[me, ...others].filter(Boolean).map((p, i) => (
-                                        <div key={p!.id} style={{
+                                    {sorted.map((p, i) => (
+                                        <div key={p.id} style={{
                                             display: 'flex', alignItems: 'center', gap: 8, padding: '.4rem .55rem', borderRadius: 8,
-                                            marginBottom: 5, background: p!.id === myId ? '#1e3a8a' : '#1e293b',
-                                            opacity: p!.eliminated ? 0.55 : 1,
+                                            marginBottom: 5, background: p.id === myId ? '#1e3a8a' : '#1e293b',
+                                            opacity: p.eliminated ? 0.55 : 1,
                                         }}>
                                             <span style={{ width: 18, color: '#94a3b8', fontSize: '.72rem', fontWeight: 800 }}>{i + 1}</span>
-                                            <span style={{ flex: 1, color: '#f8fafc', fontSize: '.8rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p!.id === myId ? 'Vous' : p!.name}</span>
-                                            <span style={{ color: '#fbbf24', fontSize: '.75rem', fontWeight: 800 }}>{p!.score}</span>
-                                            <span style={{ color: '#94a3b8', fontSize: '.68rem' }}>{p!.lines}L</span>
+                                            <span style={{ flex: 1, color: '#f8fafc', fontSize: '.8rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.id === myId ? 'Vous' : p.name}</span>
+                                            <span style={{ color: '#fbbf24', fontSize: '.75rem', fontWeight: 800 }}>{p.score}</span>
+                                            <span style={{ color: '#94a3b8', fontSize: '.68rem' }}>{p.lines}L</span>
                                         </div>
                                     ))}
                                 </div>
@@ -366,7 +367,7 @@ export default function TetrisPause({
                             <Trophy size={44} color="#fbbf24" />
                             <div style={{ color: '#f8fafc', fontWeight: 900, fontSize: '1.1rem' }}>Partie terminée</div>
                             <div style={{ width: 'min(100%, 380px)' }}>
-                                {(snap.ranking || snap.state?.ranking || []).map((r, i) => (
+                                {[...(snap.ranking || snap.state?.ranking || [])].sort((a, b) => b.score - a.score).map((r, i) => (
                                     <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '.45rem .6rem', borderRadius: 8, marginBottom: 5, background: r.id === myId ? '#1e3a8a' : '#1e293b' }}>
                                         <span style={{ width: 20, color: '#fbbf24', fontWeight: 900 }}>{i + 1}</span>
                                         <span style={{ flex: 1, color: '#f8fafc', fontSize: '.85rem', fontWeight: 700 }}>{r.id === myId ? 'Vous' : r.name}</span>
@@ -379,6 +380,7 @@ export default function TetrisPause({
                                 <button onClick={join} style={btn('#f59e0b', '#78350f')}><Gamepad2 size={15} /> Rejoindre le lobby</button>
                                 <button onClick={start} style={btn('#22c55e', '#052e16')}><Play size={15} /> Nouvelle partie</button>
                             </div>
+                            <GameLeaderboard socket={socket} refreshKey="done" />
                         </div>
                     )}
                 </div>

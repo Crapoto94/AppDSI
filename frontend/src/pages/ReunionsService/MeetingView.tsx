@@ -12,6 +12,7 @@ import { ReunionServiceRichEditor, ReunionRichContent } from '../../components/R
 import { PollComposerModal, PollCard, PollAnswerForm } from './InteractPoll';
 import type { Poll } from './InteractPoll';
 import TetrisPause from './TetrisPause';
+import PacmanPause from './PacmanPause';
 import KpiSnapshots from './KpiSnapshots';
 import type { KpiSnapshot } from './KpiSnapshots';
 import type { KpiConfig } from './KpiConfigurator';
@@ -218,6 +219,7 @@ export default function ReunionServiceMeetingView() {
     const [joinToasts, setJoinToasts] = useState<{ id: string; text: string }[]>([]);
     const [itemModal, setItemModal] = useState<{ sectionId: number; item?: Item } | null>(null);
     const [showTetris, setShowTetris] = useState<{ itemId: number; sectionId: number; title?: string } | null>(null);
+    const [showPacman, setShowPacman] = useState<{ itemId: number; sectionId: number } | null>(null);
     const [dragSectionId, setDragSectionId] = useState<number | null>(null);
     const [dragItemId, setDragItemId] = useState<number | null>(null);
     const [showStartModal, setShowStartModal] = useState(false);
@@ -1431,7 +1433,7 @@ export default function ReunionServiceMeetingView() {
                                                 <Pause size={24} />
                                             </div>
                                             <div style={{ flex: 1, minWidth: 200 }}>
-                                                <div style={{ fontWeight: 900, color: '#92400e', fontSize: '1rem' }}>Pause — Tetris multijoueur</div>
+                                                <div style={{ fontWeight: 900, color: '#92400e', fontSize: '1rem' }}>Pause — jeux multijoueurs</div>
                                                 <div style={{ color: '#a16207', fontSize: '.82rem', marginTop: 2 }}>
                                                     Chacun joue sur son écran. Le premier lance la partie, les autres rejoignent le lobby.
                                                 </div>
@@ -1439,7 +1441,12 @@ export default function ReunionServiceMeetingView() {
                                             <button className="rsv-btn"
                                                 onClick={() => setShowTetris({ itemId: displayedSection.id, sectionId: displayedSection.id, title: displayedSection.title })}
                                                 style={{ background: '#b45309', color: '#fff', fontWeight: 800 }}>
-                                                <Gamepad2 size={16} /> Rejoindre la partie
+                                                <Gamepad2 size={16} /> Tetris
+                                            </button>
+                                            <button className="rsv-btn"
+                                                onClick={() => setShowPacman({ itemId: displayedSection.id, sectionId: displayedSection.id })}
+                                                style={{ background: '#1d4ed8', color: '#fff', fontWeight: 800 }}>
+                                                <Gamepad2 size={16} /> Pac-Man
                                             </button>
                                         </div>
                                     ) : (
@@ -1780,6 +1787,17 @@ export default function ReunionServiceMeetingView() {
                     token={token || ''}
                     onClose={() => setItemModal(null)}
                     onSaved={() => { setItemModal(null); reload(); }}
+                />
+            )}
+
+            {showPacman && (
+                <PacmanPause
+                    socket={socketRef.current}
+                    meetingId={Number(meetingId)}
+                    itemId={showPacman.itemId}
+                    allowed={isPauseLive(showPacman.sectionId)}
+                    playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
+                    onClose={() => setShowPacman(null)}
                 />
             )}
 
