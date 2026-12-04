@@ -1,8 +1,22 @@
 {
   "module": "securisation",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "date": "2026-12-04",
   "releases": [
+    {
+      "version": "0.3.0",
+      "date": "2026-12-04",
+      "commit": "90bc8ea8",
+      "groups": {
+        "nouveautes": [
+          "Entité en lead et entités concernées par chantier",
+          "Filtres et recherche par concerné",
+          "Brouillons exclus des indicateurs"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.2.0",
       "date": "2026-12-04",
