@@ -4,9 +4,11 @@ export interface Chantier {
   responsable: string | null; date_debut: string | null; date_echeance: string | null; prochaine_etape: string | null;
   date_prochain_jalon: string | null; blocages: string | null; updated_at: string; updated_by: string | null;
   objectifs: Lien[]; nb_suivis: number; lead_entite: string | null; entites: string[];
+  roles: Record<string, string>; indicateurs: Indicateur[];
 }
 export interface Objectif { numero: number; pilier: string; titre: string; entites: string }
 export interface Referentiel { nom: string; version: string; date: string; statut: string; url: string; avertissement: string }
+export interface Indicateur { libelle: string; cible: string | null; frequence: string | null; methode: string | null; valeur: string | null; date_mesure: string | null }
 export interface Entite { code: string; label: string }
 export interface Agent { nom: string; entite: string }
 export interface PlanData { chantiers: Chantier[]; objectifs: Objectif[]; referentiel: Referentiel; entites: Entite[]; agents: Agent[] }

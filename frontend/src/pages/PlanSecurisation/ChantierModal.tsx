@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Trash2, X } from 'lucide-react';
 import { STATUTS, PRIORITES, fmtDate } from './shared';
-import type { Chantier, Objectif, Lien, Suivi, Entite, Agent } from './shared';
+import type { Chantier, Objectif, Lien, Suivi, Entite, Agent, Indicateur } from './shared';
 
 interface Props {
   chantier: Chantier | null; // null : nouveau chantier
@@ -36,6 +36,9 @@ export default function ChantierModal({ chantier, objectifs, entites, agents, to
   });
   const [liens, setLiens] = useState<Lien[]>(chantier?.objectifs ?? []);
   const [concernes, setConcernes] = useState<string[]>(chantier?.entites ?? []);
+  const [roles, setRoles] = useState<Record<string, string>>(chantier?.roles ?? {});
+  const [indicateurs, setIndicateurs] = useState<Indicateur[]>(chantier?.indicateurs ?? []);
+  const setIndicateur = (i: number, k: keyof Indicateur, v: string) => setIndicateurs(l => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const [suivis, setSuivis] = useState<Suivi[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -64,7 +67,7 @@ export default function ChantierModal({ chantier, objectifs, entites, agents, to
   };
 
   const save = () => {
-    const body = { ...form, entites: concernes, objectifs: liens };
+    const body = { ...form, entites: concernes, roles, indicateurs, objectifs: liens };
     run(() => chantier
       ? axios.put(`/api/securisation/chantiers/${chantier.id}`, body, { headers })
       : axios.post('/api/securisation/chantiers', body, { headers }));
@@ -127,11 +130,37 @@ export default function ChantierModal({ chantier, objectifs, entites, agents, to
                 </label>
               ))}
             </div>
-            <div style={{ fontWeight: 400, color: '#64748b' }}>
-              {entites.filter(e => e.code === form.lead_entite || concernes.includes(e.code)).map(e => (
-                <div key={e.code}>{e.label} : {agents.filter(a => a.entite === e.code).map(a => a.nom).join(', ') || 'aucun agent rattaché'}</div>
-              ))}
-            </div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginTop: 8 }}>Rôle de chaque entité concernée</div>
+            {entites.filter(e => e.code === form.lead_entite || concernes.includes(e.code)).map(e => (
+              <div key={e.code} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 8 }}>
+                <div style={{ color: '#1e293b' }}>{e.label}{e.code === form.lead_entite && <span style={{ marginLeft: 6, color: '#4338ca' }}>· LEAD</span>}</div>
+                <textarea rows={2} aria-label={`Rôle : ${e.label}`} placeholder="Ce que cette entité doit faire sur ce chantier" value={roles[e.code] ?? ''}
+                  onChange={ev => setRoles(r => ({ ...r, [e.code]: ev.target.value }))} style={{ ...input, width: '100%', boxSizing: 'border-box', resize: 'vertical', margin: '4px 0' }} />
+                <div style={{ fontWeight: 400, fontSize: 11, color: '#94a3b8' }}>{agents.filter(a => a.entite === e.code).map(a => a.nom).join(', ') || 'aucun agent rattaché'}</div>
+              </div>
+            ))}
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>Indicateurs de contrôle</div>
+            {indicateurs.map((ind, i) => {
+              const cell = (k: keyof Indicateur, title: string, type = 'text') => (
+                <label style={label}>{title}<input type={type} style={input} value={ind[k] ?? ''} onChange={e => setIndicateur(i, k, e.target.value)} /></label>
+              );
+              return (
+                <div key={i} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 8, marginBottom: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {cell('libelle', 'Indicateur')}
+                  <label style={label}>Méthode d’obtention<textarea rows={2} style={{ ...input, resize: 'vertical' }} value={ind.methode ?? ''} onChange={e => setIndicateur(i, 'methode', e.target.value)} /></label>
+                  <div style={grid}>
+                    {cell('cible', 'Cible')}
+                    {cell('frequence', 'Fréquence')}
+                    {cell('valeur', 'Dernière valeur')}
+                    {cell('date_mesure', 'Mesurée le', 'date')}
+                  </div>
+                  <button type="button" onClick={() => setIndicateurs(l => l.filter((_, j) => j !== i))} style={{ alignSelf: 'flex-end', border: 'none', background: 'none', cursor: 'pointer', color: '#991b1b', fontSize: 12 }}>Retirer l’indicateur</button>
+                </div>
+              );
+            })}
+            <button type="button" onClick={() => setIndicateurs(l => [...l, { libelle: '', cible: '', frequence: '', methode: '', valeur: '', date_mesure: '' }])} style={{ ...input, cursor: 'pointer' }}>+ Ajouter un indicateur</button>
           </div>
           {area('prochaine_etape', 'Prochaine étape')}
           {area('blocages', 'Points de blocage / risques')}

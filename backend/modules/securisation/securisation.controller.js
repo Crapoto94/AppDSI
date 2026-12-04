@@ -22,7 +22,9 @@ const SELECT_CHANTIER = `
            to_char(c.date_echeance, 'YYYY-MM-DD') AS date_echeance,
            c.prochaine_etape,
            to_char(c.date_prochain_jalon, 'YYYY-MM-DD') AS date_prochain_jalon,
-           c.blocages, c.updated_at, c.updated_by, c.lead_entite, c.entites,
+           c.blocages, c.updated_at, c.updated_by, c.lead_entite, c.entites, c.roles,
+           COALESCE((SELECT json_agg(json_build_object('libelle', i.libelle, 'cible', i.cible, 'frequence', i.frequence, 'methode', i.methode, 'valeur', i.valeur, 'date_mesure', to_char(i.date_mesure, 'YYYY-MM-DD')) ORDER BY i.ordre, i.id)
+                     FROM hub_securisation.indicateurs i WHERE i.chantier_id = c.id), '[]'::json) AS indicateurs,
            COALESCE((SELECT json_agg(json_build_object('objectif', o.objectif, 'niveau', o.niveau, 'justification', o.justification) ORDER BY o.objectif)
                      FROM hub_securisation.chantier_objectifs o WHERE o.chantier_id = c.id), '[]'::json) AS objectifs,
            (SELECT COUNT(*)::int FROM hub_securisation.suivis s WHERE s.chantier_id = c.id) AS nb_suivis
@@ -52,6 +54,14 @@ function readFields(body) {
         if (list.some(e => !CODES.includes(e))) throw new Error('Entité inconnue.');
         out.entites = list;
     }
+    if (has('roles')) {
+        const roles = {};
+        for (const [code, role] of Object.entries(body.roles || {})) {
+            if (!CODES.includes(code)) throw new Error('Entité inconnue.');
+            if (text(role)) roles[code] = text(role);
+        }
+        out.roles = JSON.stringify(roles);
+    }
     return out;
 }
 
@@ -65,10 +75,17 @@ function readLinks(list) {
     return [...seen.values()];
 }
 
+function readIndicateurs(list) {
+    return (Array.isArray(list) ? list : []).filter(i => text(i.libelle)).map(i => [
+        text(i.libelle), text(i.cible), text(i.frequence), text(i.methode), text(i.valeur), date(i.date_mesure),
+    ]);
+}
+
 /** Écrit le chantier (création si id nul), ses objectifs et, si utile, une ligne d'historique, dans une même transaction. */
 async function save(id, body, author) {
     const fields = readFields(body);
     const links = body.objectifs === undefined ? null : readLinks(body.objectifs);
+    const indicateurs = body.indicateurs === undefined ? null : readIndicateurs(body.indicateurs);
     if (!id && !fields.titre) throw new Error('Le titre est obligatoire.');
     const client = await pool.connect();
     try {
@@ -94,6 +111,12 @@ async function save(id, body, author) {
             await client.query('DELETE FROM hub_securisation.chantier_objectifs WHERE chantier_id = $1', [id]);
             for (const l of links) {
                 await client.query('INSERT INTO hub_securisation.chantier_objectifs (chantier_id, objectif, niveau, justification) VALUES ($1,$2,$3,$4)', [id, l.objectif, l.niveau, l.justification]);
+            }
+        }
+        if (indicateurs) {
+            await client.query('DELETE FROM hub_securisation.indicateurs WHERE chantier_id = $1', [id]);
+            for (const [i, v] of indicateurs.entries()) {
+                await client.query('INSERT INTO hub_securisation.indicateurs (chantier_id, ordre, libelle, cible, frequence, methode, valeur, date_mesure) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [id, i, ...v]);
             }
         }
         const after = (await client.query('SELECT statut, avancement FROM hub_securisation.chantiers WHERE id = $1', [id])).rows[0];

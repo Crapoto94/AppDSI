@@ -49,6 +49,7 @@ const ReunionsServiceKpiWidget = lazy(() => import('./ReunionsServiceKpiWidget')
 const ReunionsServiceGroupWorkloadWidget = lazy(() => import('./ReunionsServiceGroupWorkloadWidget'));
 const ReunionsServiceServiceWorkloadWidget = lazy(() => import('./ReunionsServiceServiceWorkloadWidget'));
 const RhDepartsWidget = lazy(() => import('./RhDepartsWidget'));
+const SecurisationIndicateursWidget = lazy(() => import('./SecurisationIndicateursWidget'));
 const SecurisationKpiWidget = lazy(() => import('./SecurisationKpiWidget'));
 const SecurisationChantiersWidget = lazy(() => import('./SecurisationChantiersWidget'));
 const SecurisationCouvertureWidget = lazy(() => import('./SecurisationCouvertureWidget'));
@@ -113,6 +114,7 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   reunions_service_service_workload: ReunionsServiceServiceWorkloadWidget,
   rh_departs:              RhDepartsWidget,
   securisation_kpi:        SecurisationKpiWidget,
+  securisation_indicateurs: SecurisationIndicateursWidget,
   securisation_chantiers:  SecurisationChantiersWidget,
   securisation_couverture: SecurisationCouvertureWidget,
   // Alias rétro-compatibilité : les tableaux existants enregistrés avec l'ancienne clé

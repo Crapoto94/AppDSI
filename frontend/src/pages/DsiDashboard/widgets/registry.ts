@@ -460,6 +460,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 4, h: 2 },
   },
   {
+    key: 'securisation_indicateurs',
+    label: 'Indicateurs de sécurisation',
+    description: 'Dernières valeurs des indicateurs de contrôle des chantiers validés',
+    module: 'Sécurité',
+    defaultSize: { w: 6, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  {
     key: 'securisation_chantiers',
     label: 'Chantiers de sécurisation',
     description: 'Statut et avancement de chaque chantier',

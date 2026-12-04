@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import ChantierModal from './ChantierModal';
 import Version from './Version';
 import Sunburst from './Sunburst';
+import Indicateurs from './Indicateurs';
 import { STATUTS, PRIORITES, COUVERTURES, fmtDate, isLate, isMilestonePassed, stats, couverture, entitesDe, matches } from './shared';
 import type { Chantier, PlanData } from './shared';
 
@@ -18,7 +19,7 @@ export default function PlanSecurisation() {
   const { token } = useAuth();
   const [data, setData] = useState<PlanData | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'chantiers' | 'sunburst' | 'anssi'>('chantiers');
+  const [tab, setTab] = useState<'chantiers' | 'sunburst' | 'indicateurs' | 'anssi'>('chantiers');
   const [statut, setStatut] = useState('');
   const [priorites, setPriorites] = useState<string[]>([]); // vide : toutes
   const [entite, setEntite] = useState('');
@@ -90,6 +91,7 @@ export default function PlanSecurisation() {
             <div style={{ display: 'flex', gap: 20, marginTop: 18, borderBottom: '1px solid #e2e8f0' }}>
               {tabButton('chantiers', 'Suivi des chantiers')}
               {tabButton('sunburst', 'Vue sunburst NIS2')}
+              {tabButton('indicateurs', 'Indicateurs de contrôle')}
               {tabButton('anssi', 'Correspondance ANSSI / NIS2')}
             </div>
 
@@ -119,6 +121,8 @@ export default function PlanSecurisation() {
               </div>
             )}
 
+            {tab === 'indicateurs' && <Indicateurs chantiers={visibles} onOpen={setEdited} />}
+
             {tab === 'sunburst' && <Sunburst objectifs={data.objectifs} chantiers={chantiers} visibles={visibles} onOpen={setEdited} />}
 
             {tab === 'chantiers' && (
@@ -147,9 +151,10 @@ export default function PlanSecurisation() {
                             <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{c.avancement} %</div>
                           </td>
                           <td style={{ ...td, minWidth: 180 }}>
-                            {c.lead_entite ? <div title={membres(c.lead_entite)} style={{ fontWeight: 700, color: '#4338ca' }}>{nomEntite(c.lead_entite)}</div> : <div>—</div>}
+                            {c.lead_entite ? <div title={[c.roles[c.lead_entite], membres(c.lead_entite)].filter(Boolean).join(' — ')} style={{ fontWeight: 700, color: '#4338ca' }}>{nomEntite(c.lead_entite)}</div> : <div>—</div>}
                             {c.responsable && <div style={{ fontSize: 11.5 }}>Pilote : {c.responsable}</div>}
-                            {c.entites.filter(e => e !== c.lead_entite).map(e => <div key={e} title={membres(e)} style={{ fontSize: 11, color: '#64748b' }}>{nomEntite(e)}</div>)}
+                            {entite && c.roles[entite] && <div style={{ fontSize: 11.5, background: '#eef2ff', borderRadius: 6, padding: '3px 6px', margin: '3px 0' }}>{c.roles[entite]}</div>}
+                            {c.entites.filter(e => e !== c.lead_entite).map(e => <div key={e} title={[c.roles[e], membres(e)].filter(Boolean).join(' — ')} style={{ fontSize: 11, color: '#64748b' }}>{nomEntite(e)}</div>)}
                           </td>
                           <td style={{ ...td, color: isLate(c) ? '#991b1b' : undefined, fontWeight: isLate(c) ? 700 : 400 }}>{fmtDate(c.date_echeance)}</td>
                           <td style={{ ...td, minWidth: 220 }}>
