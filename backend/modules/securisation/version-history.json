@@ -1,8 +1,22 @@
 {
   "module": "securisation",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "date": "2026-12-04",
   "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-04",
+      "commit": "ae22707d",
+      "groups": {
+        "nouveautes": [
+          "Chantiers en brouillon à valider",
+          "Filtres par priorité",
+          "Vue sunburst avec lecture NIS2"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-04",
