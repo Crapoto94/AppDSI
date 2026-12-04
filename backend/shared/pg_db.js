@@ -1045,6 +1045,25 @@ async function setupPgDbFull() {
             DELETE FROM hub_tickets.ticket_group_members
             WHERE group_id NOT IN (SELECT id FROM hub_tickets.ticket_groups)
         `);
+        // Tables recopiées sans leur numérotation ni leur clé étrangère : plus aucun groupe ne pouvait être créé.
+        await client.query(`
+        DO $$
+        DECLARE t TEXT;
+        BEGIN
+          FOREACH t IN ARRAY ARRAY['ticket_groups', 'ticket_group_members'] LOOP
+            IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'hub_tickets' AND table_name = t
+                       AND column_name = 'id' AND column_default IS NULL AND is_identity = 'NO') THEN
+              EXECUTE format('CREATE SEQUENCE IF NOT EXISTS hub_tickets.%I OWNED BY hub_tickets.%I.id', t || '_id_seq', t);
+              EXECUTE format('SELECT setval(%L, COALESCE((SELECT MAX(id) FROM hub_tickets.%I), 0) + 1, false)', 'hub_tickets.' || t || '_id_seq', t);
+              EXECUTE format('ALTER TABLE hub_tickets.%I ALTER COLUMN id SET DEFAULT nextval(%L)', t, 'hub_tickets.' || t || '_id_seq');
+            END IF;
+          END LOOP;
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'hub_tickets.ticket_group_members'::regclass AND contype = 'f'
+                         AND confrelid = 'hub_tickets.ticket_groups'::regclass) THEN
+            ALTER TABLE hub_tickets.ticket_group_members ADD CONSTRAINT ticket_group_members_group_id_fkey
+              FOREIGN KEY (group_id) REFERENCES hub_tickets.ticket_groups(id) ON DELETE CASCADE;
+          END IF;
+        END $$;`);
     } catch (e) { console.error('[MIGRATIONS] ticket_groups:', e.message); }
     try { await client.query("ALTER TABLE hub_tickets.tickets ADD COLUMN IF NOT EXISTS resolution_method TEXT"); } catch (e) {}
     try { await client.query("ALTER TABLE hub_tickets.tickets ADD COLUMN IF NOT EXISTS knowledge_article TEXT"); } catch (e) {}
