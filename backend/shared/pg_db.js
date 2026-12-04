@@ -367,17 +367,29 @@ async function setupPgDbFull() {
     // elles, les imports GLPI (statuts, suivis) échouent silencieusement sur
     // leur clause ON CONFLICT. Réparation idempotente.
     try { await client.query(`ALTER TABLE hub_tickets.ticket_status ADD PRIMARY KEY (id)`); } catch (e) {}
+    // L'ajout est conditionnel : un `ADD UNIQUE` sans test recréait une contrainte
+    // (et son index) à chaque démarrage. On retire aussi les doublons numérotés.
     try {
-        // Déduplication préalable : quelques suivis partagent le même triplet.
-        await client.query(`
-            DELETE FROM hub_tickets.ticket_followups a
-             USING hub_tickets.ticket_followups b
-             WHERE a.id > b.id
-               AND a.ticket_id = b.ticket_id
-               AND a.content_hash IS NOT DISTINCT FROM b.content_hash
-               AND a.date_creation IS NOT DISTINCT FROM b.date_creation
+        const uniques = await client.query(`
+            SELECT conname FROM pg_constraint
+             WHERE conrelid = 'hub_tickets.ticket_followups'::regclass AND contype = 'u'
+               AND pg_get_constraintdef(oid) = 'UNIQUE (ticket_id, content_hash, date_creation)'
+             ORDER BY length(conname), conname
         `);
-        await client.query(`ALTER TABLE hub_tickets.ticket_followups ADD UNIQUE (ticket_id, content_hash, date_creation)`);
+        const enTrop = uniques.rows.slice(1).map(r => `DROP CONSTRAINT "${r.conname}"`);
+        if (enTrop.length) await client.query(`ALTER TABLE hub_tickets.ticket_followups ${enTrop.join(', ')}`);
+        if (uniques.rows.length === 0) {
+            // Déduplication préalable : quelques suivis partagent le même triplet.
+            await client.query(`
+                DELETE FROM hub_tickets.ticket_followups a
+                 USING hub_tickets.ticket_followups b
+                 WHERE a.id > b.id
+                   AND a.ticket_id = b.ticket_id
+                   AND a.content_hash IS NOT DISTINCT FROM b.content_hash
+                   AND a.date_creation IS NOT DISTINCT FROM b.date_creation
+            `);
+            await client.query(`ALTER TABLE hub_tickets.ticket_followups ADD UNIQUE (ticket_id, content_hash, date_creation)`);
+        }
     } catch (e) { console.warn('[PG DB] contrainte ticket_followups:', e.message); }
 
     // ─── hub_tickets — Tables d'extension ─────────────────────────
