@@ -451,6 +451,30 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     defaultSize: { w: 5, h: 3 },
     minSize: { w: 3, h: 2 },
   },
+  {
+    key: 'securisation_kpi',
+    label: 'Plan de sécurisation — KPIs',
+    description: 'Avancement, chantiers en cours, retards, blocages, objectifs non couverts',
+    module: 'Sécurité',
+    defaultSize: { w: 6, h: 2 },
+    minSize: { w: 4, h: 2 },
+  },
+  {
+    key: 'securisation_chantiers',
+    label: 'Chantiers de sécurisation',
+    description: 'Statut et avancement de chaque chantier',
+    module: 'Sécurité',
+    defaultSize: { w: 6, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  {
+    key: 'securisation_couverture',
+    label: 'Couverture ReCyF (NIS2)',
+    description: 'Objectifs ANSSI couverts, partiels ou non couverts par le plan',
+    module: 'Sécurité',
+    defaultSize: { w: 4, h: 3 },
+    minSize: { w: 3, h: 2 },
+  },
 ];
 
 export const WIDGET_MODULES = [...new Set(WIDGET_REGISTRY.map(w => w.module))];

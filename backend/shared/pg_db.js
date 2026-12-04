@@ -38,6 +38,7 @@ async function applyDataqueryGrants(client) {
                  AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') AND n.nspname NOT LIKE 'pg\\_%' LOOP
         CONTINUE WHEN r.relname ~* deny_tbl;
         CONTINUE WHEN r.nspname = 'journal'; -- contient le texte des requêtes
+        CONTINUE WHEN r.nspname = 'hub_securisation'; -- plan de sécurisation : accès réservé au module
         IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = r.oid AND attnum > 0 AND NOT attisdropped AND attname ~* deny_col) THEN
           SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
             FROM pg_attribute WHERE attrelid = r.oid AND attnum > 0 AND NOT attisdropped AND attname !~* deny_col;
@@ -8619,6 +8620,13 @@ async function setupPgDbFull() {
       }
     } catch (e) {
       console.error('[PG DB] reunions_service schema:', e.message);
+    }
+
+    // Plan de sécurisation (module securisation) : tables et chargement initial
+    try {
+      await require('../modules/securisation/schema').setupSecurisationSchema(client);
+    } catch (e) {
+      console.error('[PG DB] hub_securisation schema:', e.message);
     }
 
     // Réaligne les séquences des tables migrées depuis SQLite avec des id explicites

@@ -136,3 +136,6 @@ chat/dist/
 pulldmz.ini
 pulldmz.ps1
 pulldmz.bat
+
+# Plan de sécurisation : chantiers internes, ne jamais commiter (dépôt public)
+backend/modules/securisation/seed.local.js

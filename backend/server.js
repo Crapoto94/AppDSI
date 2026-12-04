@@ -6821,6 +6821,9 @@ app.use('/api/backup', require('./modules/backup/backup.routes'));
 // DSI Dashboard module (le contrôleur est déjà requis plus haut pour l'injection mail/cron)
 app.use('/api/dsi-dashboard', require('./modules/dsi-dashboard/dsi-dashboard.routes'));
 
+// Plan de sécurisation (suivi des chantiers cybersécurité, correspondance ReCyF / NIS2)
+app.use('/api/securisation', require('./modules/securisation/securisation.routes'));
+
 // Entretiens professionnels annuels (module public : chaque agent voit son EP)
 app.use('/api/entretiens', require('./modules/entretiens/entretiens.routes'));
 app.use('/api/reunions-service', require('./modules/reunions-service/reunions-service.routes'));

@@ -1,0 +1,18 @@
+{
+  "module": "securisation",
+  "version": "0.1.0",
+  "date": "2026-12-04",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-04",
+      "groups": {
+        "nouveautes": [
+          "Suivi des chantiers de sécurisation et correspondance avec le référentiel ReCyF de l'ANSSI"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}

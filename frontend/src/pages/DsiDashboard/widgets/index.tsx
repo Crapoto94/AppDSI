@@ -49,6 +49,9 @@ const ReunionsServiceKpiWidget = lazy(() => import('./ReunionsServiceKpiWidget')
 const ReunionsServiceGroupWorkloadWidget = lazy(() => import('./ReunionsServiceGroupWorkloadWidget'));
 const ReunionsServiceServiceWorkloadWidget = lazy(() => import('./ReunionsServiceServiceWorkloadWidget'));
 const RhDepartsWidget = lazy(() => import('./RhDepartsWidget'));
+const SecurisationKpiWidget = lazy(() => import('./SecurisationKpiWidget'));
+const SecurisationChantiersWidget = lazy(() => import('./SecurisationChantiersWidget'));
+const SecurisationCouvertureWidget = lazy(() => import('./SecurisationCouvertureWidget'));
 
 const ConsommablesWidget = lazy(() => import('./CounterWidget').then(m => ({ default: m.ConsommablesWidget })));
 const CertificatsWidget  = lazy(() => import('./CounterWidget').then(m => ({ default: m.CertificatsWidget })));
@@ -109,6 +112,9 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   reunions_service_group_workload: ReunionsServiceGroupWorkloadWidget,
   reunions_service_service_workload: ReunionsServiceServiceWorkloadWidget,
   rh_departs:              RhDepartsWidget,
+  securisation_kpi:        SecurisationKpiWidget,
+  securisation_chantiers:  SecurisationChantiersWidget,
+  securisation_couverture: SecurisationCouvertureWidget,
   // Alias rétro-compatibilité : les tableaux existants enregistrés avec l'ancienne clé
   // unique (carte monde + carte pays empilées) affichent désormais la carte monde.
   mail_analyse_map:        MailAnalyseMapWorldWidget,

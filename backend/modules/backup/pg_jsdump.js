@@ -36,6 +36,7 @@ const APP_SCHEMAS = [
   'hub_copieurs',
   'hub_rencontres',
   'hub_calendrier',
+  'hub_securisation',
   'hub_docs',
   'glpi',
   'oracle',
