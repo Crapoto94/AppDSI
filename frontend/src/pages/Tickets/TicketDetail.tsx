@@ -505,6 +505,32 @@ export default function TicketDetail() {
   const [solutionCcRequester, setSolutionCcRequester] = useState(true);
   const [solutionCcObservers, setSolutionCcObservers] = useState(false);
   const [solutionCcTechnicians, setSolutionCcTechnicians] = useState(false);
+
+  // Échap ferme la modale de résolution, sauf pendant l'envoi.
+  useEffect(() => {
+    if (!showSolutionModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || solutionSubmitting) return;
+      e.preventDefault();
+      setShowSolutionModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSolutionModal, solutionSubmitting]);
+
+  // Échap ferme la modale d'abandon d'une tâche, sauf pendant l'enregistrement.
+  useEffect(() => {
+    if (abandonTaskId === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || abandoningTask) return;
+      e.preventDefault();
+      setAbandonTaskId(null);
+      setAbandonReason('');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [abandonTaskId, abandoningTask]);
+
   const [showPasswordChangeModal, setShowPasswordChangeModal] = useState(false);
   const [observers, setObservers] = useState<any[]>([]);
   const [showAddObserver, setShowAddObserver] = useState(false);
@@ -2434,6 +2460,12 @@ export default function TicketDetail() {
                                 <textarea
                                   value={arbitrationComment}
                                   onChange={(e) => setArbitrationComment(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                      e.preventDefault();
+                                      if (!submittingArbitration) submitArbitration(task);
+                                    }
+                                  }}
                                   placeholder={arbitrationChoice === 'negatif' ? 'Justification (obligatoire)…' : 'Commentaire (facultatif)…'}
                                   rows={2}
                                   autoFocus
@@ -3912,7 +3944,16 @@ export default function TicketDetail() {
       {/* ── Abandon d'une tâche (motif obligatoire) ──────────────────────── */}
       {abandonTaskId !== null && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }} onClick={e => e.stopPropagation()}>
+          <div
+            style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                if (!abandoningTask) handleAbandonTask();
+              }
+            }}
+          >
             <h3 style={{ margin: '0 0 6px', color: '#475569', fontSize: 16, fontWeight: 800 }}>
               <Ban size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
               Abandonner la tâche
@@ -3949,14 +3990,22 @@ export default function TicketDetail() {
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 820, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+          <div
+            style={{ background: '#fff', borderRadius: 16, padding: 24, width: 820, maxWidth: 'calc(100vw - 32px)', maxHeight: '90vh', overflowY: 'auto' }}
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                if (!isCommentEmpty(solutionText) && !solutionSubmitting) handleSolutionSubmit();
+              }
+            }}
+          >
             <h3 style={{ margin: '0 0 8px 0', fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
             <p style={{ margin: '0 0 16px 0', fontSize: 14, color: '#64748b' }}>
               Décrivez la solution apportée : le message sera publié dans l'activité et envoyé au demandeur.
             </p>
             {/* Même éditeur et mêmes destinataires que la zone de réponse (mode Résolution). */}
             <div data-mentions
-              onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!isCommentEmpty(solutionText) && !solutionSubmitting) handleSolutionSubmit(); } }}
               style={{ border: `1px solid ${REPLY_MODES[3].border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 8, background: faintTintOf(REPLY_MODES[3].accent) }}>
               <ReplyEditor value={solutionText} onChange={setSolutionText} placeholder="Solution... (Ctrl+Entrée pour envoyer)" resizable />
             </div>

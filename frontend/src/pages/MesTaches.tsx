@@ -252,9 +252,30 @@ function ReasonModal({ task, statut, onConfirm, onClose }: {
   const [raison, setRaison] = useState('');
   const abandon = statut === 'abandonnee';
   const accent = abandon ? '#64748b' : '#dc2626';
+
+  // Échap ferme la modale de motif (refus ou abandon).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 9300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div style={{ background: 'white', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }} onClick={e => e.stopPropagation()}>
+      <div
+        style={{ background: 'white', borderRadius: 12, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}
+        onClick={e => e.stopPropagation()}
+        onKeyDown={e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            if (raison.trim()) onConfirm(raison.trim());
+          }
+        }}
+      >
         <h3 style={{ margin: '0 0 6px', color: accent, fontSize: 16, fontWeight: 800 }}>
           {abandon ? <Ban size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} /> : <XCircle size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />}
           {abandon ? 'Abandonner la tâche' : 'Refuser la tâche'}
@@ -1697,6 +1718,12 @@ const MesTaches: React.FC = () => {
                             <textarea
                               value={arbitrationComment}
                               onChange={e => setArbitrationComment(e.target.value)}
+                              onKeyDown={e => {
+                                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (!submittingArbitration) submitArbitration(task);
+                                }
+                              }}
                               placeholder={arbitrationChoice === 'negatif' ? 'Justification (obligatoire)…' : 'Commentaire (facultatif)…'}
                               rows={2}
                               autoFocus

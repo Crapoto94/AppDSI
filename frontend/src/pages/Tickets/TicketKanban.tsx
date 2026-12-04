@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../../contexts/AuthContext';
 import AgentPresenceBadge from '../../components/AgentPresenceBadge';
@@ -69,6 +69,19 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
   const [pendingSolutionTicket, setPendingSolutionTicket] = useState<number | null>(null);
   const [solutionText, setSolutionText] = useState('');
 
+  // Échap ferme la modale de résolution, sauf pendant l'envoi.
+  useEffect(() => {
+    if (!showSolutionModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || moving) return;
+      e.preventDefault();
+      setShowSolutionModal(false);
+      setPendingSolutionTicket(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSolutionModal, moving]);
+
   // Distribute tickets per column
   const grouped: Record<number, any[]> = {};
   COLUMNS.forEach(c => grouped[c] = []);
@@ -138,6 +151,8 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
     }
 
     if (newStatus === 6) {
+      // Le blocage éventuel doit être traité AVANT d'ouvrir la modale de résolution.
+      if (!(await ensureClosable(ticketId))) return;
       setPendingSolutionTicket(ticketId);
       setSolutionText('');
       setShowSolutionModal(true);
@@ -216,7 +231,7 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
 
   async function handleSolutionSubmit() {
     if (!pendingSolutionTicket) return;
-    if (!(await ensureClosable(pendingSolutionTicket))) return;
+    // Le contrôle de blocage a déjà été effectué avant l'ouverture de cette modale.
     setMoving(true);
     setShowSolutionModal(false);
     try {
@@ -598,7 +613,16 @@ export default function TicketKanban({ tickets, loading, total, totalPages, page
       {/* ── Solution Modal ──────────────────────────────────────────────── */}
       {showSolutionModal && (
         <div style={modalOverlay}>
-          <div style={modalBox} onClick={e => e.stopPropagation()}>
+          <div
+            style={modalBox}
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                if (!moving && solutionText.trim()) handleSolutionSubmit();
+              }
+            }}
+          >
             <h3 style={{ margin: '0 0 8px 0', fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
             <p style={{ margin: '0 0 16px 0', fontSize: 14, color: '#64748b' }}>
               Décrivez la solution apportée

@@ -109,9 +109,34 @@ export function useClosureCheck() {
     }
   }, [hasConserver]);
 
+  // Échap ferme la modale de blocage (sans lancer la clôture), sauf pendant l'enregistrement.
+  useEffect(() => {
+    if (!tasks) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || saving) return;
+      e.preventDefault();
+      finish(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tasks, saving]);
+
   const closureModal = tasks && (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20000, padding: 20 }}>
-      <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', textAlign: 'left' }}>
+      <div
+        style={{ background: '#fff', borderRadius: 12, padding: 24, width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', textAlign: 'left' }}
+        onKeyDown={e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            if (saving) return;
+            if (hasConserver) {
+              setShowConserverWarning(true);
+              return;
+            }
+            confirm();
+          }
+        }}
+      >
         <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#18181b' }}>
           {tasks.length > 1 ? `${tasks.length} tâches sont encore ouvertes` : 'Une tâche est encore ouverte'}
         </h3>

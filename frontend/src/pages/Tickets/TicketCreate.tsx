@@ -67,6 +67,12 @@ export default function TicketCreate() {
   const [timeSpentMinutes, setTimeSpentMinutes] = useState('');
   const [dsiAgents, setDsiAgents] = useState<{ emails: Set<string>; usernames: Set<string> } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
+  // Navigation clavier dans les listes personnalisées (logiciels / observateurs).
+  const [softwareActiveIndex, setSoftwareActiveIndex] = useState(-1);
+  const [observerActiveIndex, setObserverActiveIndex] = useState(-1);
+  const softwareListRef = useRef<HTMLDivElement>(null);
+  const observerListRef = useRef<HTMLDivElement>(null);
 
   function addFiles(list: FileList | null) {
     if (!list) return;
@@ -181,14 +187,25 @@ export default function TicketCreate() {
     const byName = (a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' });
     if (searchNorm.trim()) {
       const filtered = apps.filter(app => normalize(app.name).includes(searchNorm));
-      setSoftwareResults([...filtered].sort(byName));
+      const results = [...filtered].sort(byName);
+      setSoftwareResults(results);
+      setSoftwareActiveIndex(results.length ? 0 : -1);
     } else {
-      setSoftwareResults([...apps].sort(byName));
+      const results = [...apps].sort(byName);
+      setSoftwareResults(results);
+      setSoftwareActiveIndex(results.length ? 0 : -1);
     }
   }, [softwareSearch, apps]);
 
   useEffect(() => {
-    if (!observerSearch || observerSearch.length < 2) { setObserverResults([]); return; }
+    if (softwareActiveIndex >= 0 && softwareListRef.current) {
+      const el = softwareListRef.current.children[softwareActiveIndex] as HTMLElement | undefined;
+      el?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [softwareActiveIndex]);
+
+  useEffect(() => {
+    if (!observerSearch || observerSearch.length < 2) { setObserverResults([]); setObserverActiveIndex(-1); return; }
     const timer = setTimeout(async () => {
       setObserverSearching(true);
       try {
@@ -206,11 +223,22 @@ export default function TicketCreate() {
         const seen = new Set(hubUsers.map(u => u.username?.toLowerCase()));
         const merged = [...hubUsers, ...adUsers.filter(u => !seen.has(u.username?.toLowerCase()))];
         setObserverResults(merged);
-      } catch { setObserverResults([]); }
+        setObserverActiveIndex(merged.length ? 0 : -1);
+      } catch {
+        setObserverResults([]);
+        setObserverActiveIndex(-1);
+      }
       finally { setObserverSearching(false); }
     }, 300);
     return () => clearTimeout(timer);
   }, [observerSearch]);
+
+  useEffect(() => {
+    if (observerActiveIndex >= 0 && observerListRef.current) {
+      const el = observerListRef.current.children[observerActiveIndex] as HTMLElement | undefined;
+      el?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [observerActiveIndex]);
 
   function addObserver(user: any) {
     if (!observers.some(o => o.username && o.username.toLowerCase() === (user.username || '').toLowerCase())) {
@@ -218,6 +246,7 @@ export default function TicketCreate() {
     }
     setObserverSearch('');
     setObserverResults([]);
+    setObserverActiveIndex(-1);
   }
 
   function removeObserver(username: string) {
@@ -228,6 +257,7 @@ export default function TicketCreate() {
     setSelectedSoftware(app);
     setSoftwareSearch(app.name);
     setSoftwareResults([]);
+    setSoftwareActiveIndex(-1);
     setForm(f => ({ ...f, software_id: app.id.toString() }));
   }
 
@@ -235,6 +265,7 @@ export default function TicketCreate() {
     setSelectedSoftware(null);
     setSoftwareSearch('');
     setSoftwareResults([]);
+    setSoftwareActiveIndex(-1);
     setForm(f => ({ ...f, software_id: '' }));
   }
 
@@ -248,10 +279,12 @@ export default function TicketCreate() {
     setForm(f => ({ ...f, location: '' }));
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitTicket() {
+    if (submittingRef.current) return;
     if (!form.title.trim()) { setError('Le titre est requis'); return; }
+    if (isQuillEmpty(form.content)) { setError('La description est requise'); return; }
     if (!form.requester_phone.trim()) { setError('Le numéro de téléphone du demandeur est requis'); return; }
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
     try {
@@ -311,6 +344,7 @@ export default function TicketCreate() {
       setError(err.response?.data?.message || 'Erreur lors de la création');
     } finally {
       setSubmitting(false);
+      submittingRef.current = false;
     }
   }
 
@@ -327,7 +361,15 @@ export default function TicketCreate() {
 
       {error && <div style={{ background: '#fef2f2', color: '#dc2626', padding: '12px 16px', borderRadius: 8, marginBottom: 16, fontSize: 14 }}>{error}</div>}
 
-      <form onSubmit={handleSubmit}>
+      <form
+        onSubmit={e => e.preventDefault()}
+        onKeyDown={e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            submitTicket();
+          }
+        }}
+      >
         <div style={{ display: 'grid', gap: 16, background: requesterVip.vip ? (requesterVip.elu ? '#f0fdf4' : '#fefce8') : '#fff', border: `1px solid ${requesterVip.vip ? (requesterVip.elu ? '#86efac' : '#fde68a') : '#e2e8f0'}`, borderRadius: 12, padding: 24, transition: 'background 0.2s, border-color 0.2s' }}>
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Type de demande *</label>
@@ -392,7 +434,7 @@ export default function TicketCreate() {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Description</label>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Description *</label>
             <div style={{ border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
               <ReactQuill theme="snow" value={form.content} onChange={v => setForm(f => ({ ...f, content: v }))}
                 modules={QUILL_MODULES}
@@ -478,24 +520,46 @@ export default function TicketCreate() {
               <div style={{ position: 'relative' }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input value={softwareSearch} onChange={e => setSoftwareSearch(e.target.value)}
+                    onFocus={() => { if (!selectedSoftware && softwareResults.length > 0) setSoftwareActiveIndex(prev => prev >= 0 ? prev : 0); }}
+                    onKeyDown={e => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return;
+                      const dropdownOpen = !selectedSoftware && softwareResults.length > 0;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (!dropdownOpen) return;
+                        setSoftwareActiveIndex(prev => prev < 0 ? 0 : (prev + 1) % softwareResults.length);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        if (!dropdownOpen) return;
+                        setSoftwareActiveIndex(prev => prev <= 0 ? softwareResults.length - 1 : prev - 1);
+                      } else if (e.key === 'Enter') {
+                        if (dropdownOpen && softwareActiveIndex >= 0 && softwareResults[softwareActiveIndex]) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          selectSoftware(softwareResults[softwareActiveIndex]);
+                        }
+                      } else if (e.key === 'Escape') {
+                        setSoftwareResults([]);
+                        setSoftwareActiveIndex(-1);
+                      }
+                    }}
                     placeholder="Rechercher un logiciel..."
                     disabled={loadingData}
                     style={{ flex: 1, padding: '10px 14px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, outline: 'none', boxSizing: 'border-box', cursor: loadingData ? 'not-allowed' : 'text' }} />
                   {selectedSoftware && (
-                    <button onClick={clearSoftware} style={{ padding: '6px 12px', background: '#ef4444', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>✕</button>
+                    <button type="button" onClick={clearSoftware} style={{ padding: '6px 12px', background: '#ef4444', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>✕</button>
                   )}
                 </div>
                 {!selectedSoftware && softwareResults.length > 0 && (
-                  <div style={{ marginTop: 4, border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden', position: 'absolute', width: '100%', background: '#fff', zIndex: 10, maxHeight: 300, overflowY: 'auto', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    {softwareResults.map(app => (
+                  <div ref={softwareListRef} style={{ marginTop: 4, border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden', position: 'absolute', width: '100%', background: '#fff', zIndex: 10, maxHeight: 300, overflowY: 'auto', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    {softwareResults.map((app, i) => (
                       <div key={app.id} onClick={() => selectSoftware(app)}
+                        onMouseEnter={() => setSoftwareActiveIndex(i)}
                         style={{
                           padding: '10px 12px', cursor: 'pointer', fontSize: 13,
                           borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                          transition: 'background 0.1s'
-                        }}
-                        onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                        onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+                          transition: 'background 0.1s', background: i === softwareActiveIndex ? '#eff6ff' : '#fff'
+                        }}>
                         <span style={{ fontWeight: 500, color: '#1e293b' }}>{app.name}</span>
                         <span style={{ color: '#6366f1', fontSize: 12 }}>+</span>
                       </div>
@@ -539,20 +603,42 @@ export default function TicketCreate() {
               </div>
             )}
             <input value={observerSearch} onChange={e => setObserverSearch(e.target.value)}
+              onFocus={() => { if (observerResults.length > 0) setObserverActiveIndex(prev => prev >= 0 ? prev : 0); }}
+              onKeyDown={e => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return;
+                const dropdownOpen = observerResults.length > 0;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  if (!dropdownOpen) return;
+                  setObserverActiveIndex(prev => prev < 0 ? 0 : (prev + 1) % observerResults.length);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  if (!dropdownOpen) return;
+                  setObserverActiveIndex(prev => prev <= 0 ? observerResults.length - 1 : prev - 1);
+                } else if (e.key === 'Enter') {
+                  if (dropdownOpen && observerActiveIndex >= 0 && observerResults[observerActiveIndex]) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    addObserver(observerResults[observerActiveIndex]);
+                  }
+                } else if (e.key === 'Escape') {
+                  setObserverResults([]);
+                  setObserverActiveIndex(-1);
+                }
+              }}
               placeholder="Rechercher un utilisateur par nom ou email..."
               style={{ width: '100%', padding: '10px 14px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
             {observerSearching && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>Recherche...</div>}
             {observerResults.length > 0 && (
-              <div style={{ marginTop: 4, border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
-                {observerResults.map(u => (
+              <div ref={observerListRef} style={{ marginTop: 4, border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                {observerResults.map((u, i) => (
                   <div key={u.username || u.email || u.id} onClick={() => addObserver(u)}
+                    onMouseEnter={() => setObserverActiveIndex(i)}
                     style={{
                       padding: '8px 12px', cursor: 'pointer', fontSize: 13,
                       borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between',
-                      transition: 'background 0.1s'
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                    onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+                      transition: 'background 0.1s', background: i === observerActiveIndex ? '#eff6ff' : '#fff'
+                    }}>
                     <div>
                       <div style={{ fontWeight: 500, color: '#1e293b' }}>{u.name}</div>
                       <div style={{ fontSize: 11, color: '#64748b' }}>{u.email}{u.service ? ` · ${u.service}` : ''}</div>
@@ -649,7 +735,8 @@ export default function TicketCreate() {
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', borderTop: '1px solid #e2e8f0', paddingTop: 20, marginTop: 8 }}>
             <a href="/tickets" style={{ padding: '10px 24px', border: '1px solid #e2e8f0', borderRadius: 8, textDecoration: 'none', color: '#475569', fontWeight: 500, fontSize: 14 }}>Annuler</a>
-            <button type="submit" disabled={submitting}
+            <button type="button" onClick={submitTicket} disabled={submitting}
+              title="Ctrl + Entrée pour créer le ticket"
               style={{
                 padding: '10px 24px', background: alreadyResolved ? '#16a34a' : '#6366f1', color: '#fff', border: 'none', borderRadius: 8,
                 fontWeight: 600, fontSize: 14, cursor: 'pointer', opacity: submitting ? 0.6 : 1

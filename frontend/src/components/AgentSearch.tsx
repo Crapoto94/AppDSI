@@ -41,16 +41,27 @@ export default function AgentSearch({ onSelect, onClear, initialName, initialEma
     initialName ? { name: initialName, email: initialEmail || '' } : null
   );
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const ref = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    if (activeIndex >= 0 && itemRefs.current[activeIndex]) {
+      itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex, results.length]);
 
   function filterLocal(q: string): AgentOption[] {
     const s = norm(q.trim());
@@ -59,15 +70,27 @@ export default function AgentSearch({ onSelect, onClear, initialName, initialEma
   }
 
   function search(q: string) {
-    if (agents) { setResults(filterLocal(q)); setOpen(true); return; }
-    if (q.length < 2) { setResults([]); return; }
     clearTimeout(debounceRef.current);
+    if (agents) {
+      const list = filterLocal(q);
+      setResults(list);
+      setOpen(true);
+      setActiveIndex(list.length ? 0 : -1);
+      return;
+    }
+    if (q.length < 2) {
+      setResults([]);
+      setActiveIndex(-1);
+      return;
+    }
     debounceRef.current = setTimeout(async () => {
       try {
         const token = localStorage.getItem('token');
         const res = await axios.get(`/api/ad/search?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${token}` } });
-        setResults(res.data);
+        const list: AgentOption[] = res.data || [];
+        setResults(list);
         setOpen(true);
+        setActiveIndex(list.length ? 0 : -1);
       } catch (e) { console.error(e); }
     }, 300);
   }
@@ -77,12 +100,14 @@ export default function AgentSearch({ onSelect, onClear, initialName, initialEma
     setQuery(u.displayName);
     onSelect(u);
     setOpen(false);
+    setActiveIndex(-1);
   }
 
   function clearUser() {
     setSelected(null);
     setQuery('');
     setResults([]);
+    setActiveIndex(-1);
     onClear?.();
   }
 
@@ -94,7 +119,43 @@ export default function AgentSearch({ onSelect, onClear, initialName, initialEma
             value={query}
             disabled={loading}
             onChange={e => { setQuery(e.target.value); search(e.target.value); if (selected) clearUser(); }}
-            onFocus={() => { if (selected) return; if (agents) { setResults(filterLocal(query)); setOpen(true); } else if (results.length) setOpen(true); }}
+            onFocus={() => {
+              if (selected) return;
+              if (agents) {
+                const list = filterLocal(query);
+                setResults(list);
+                setOpen(true);
+                setActiveIndex(list.length ? 0 : -1);
+              } else if (results.length) {
+                setOpen(true);
+                setActiveIndex(prev => prev >= 0 ? prev : 0);
+              }
+            }}
+            onKeyDown={e => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return;
+              const dropdownOpen = open && results.length > 0 && !selected;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (selected) return;
+                if (!open) setOpen(true);
+                if (results.length) setActiveIndex(prev => prev < 0 ? 0 : (prev + 1) % results.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (selected) return;
+                if (!open) setOpen(true);
+                if (results.length) setActiveIndex(prev => prev <= 0 ? results.length - 1 : prev - 1);
+              } else if (e.key === 'Enter') {
+                if (dropdownOpen && activeIndex >= 0 && results[activeIndex]) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  selectUser(results[activeIndex]);
+                }
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setOpen(false);
+                setActiveIndex(-1);
+              }
+            }}
             placeholder={loading ? 'Chargement…' : (placeholder || 'Rechercher un agent par nom, email...')}
             style={{
               width: '100%', padding: compact ? '6px 9px' : '10px 14px', border: '1px solid #e2e8f0',
@@ -108,11 +169,16 @@ export default function AgentSearch({ onSelect, onClear, initialName, initialEma
               boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 100, marginTop: 4,
               maxHeight: 250, overflow: 'auto'
             }}>
-              {results.map((u) => (
-                <div key={u.username || u.email} onClick={() => selectUser(u)}
-                  style={{ padding: '10px 14px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', transition: 'background 0.1s' }}
-                  onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                  onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+              {results.map((u, i) => (
+                <div
+                  key={u.username || u.email}
+                  ref={el => { itemRefs.current[i] = el; }}
+                  onClick={() => selectUser(u)}
+                  onMouseEnter={() => setActiveIndex(i)}
+                  style={{
+                    padding: '10px 14px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9',
+                    transition: 'background 0.1s', background: i === activeIndex ? '#eff6ff' : '#fff'
+                  }}>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>{u.displayName}</div>
                   <div style={{ fontSize: 12, color: '#64748b' }}>{u.email}{u.service ? ` · ${u.service}` : ''}</div>
                 </div>

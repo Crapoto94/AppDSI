@@ -141,6 +141,8 @@ export default function SiteSelectField({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Ctrl/Cmd + Entrée est réservé à la soumission du formulaire parent.
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return;
     const resultsOpen = open && shown.length > 0;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
