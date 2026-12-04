@@ -139,3 +139,6 @@ pulldmz.bat
 
 # Plan de sécurisation : chantiers internes, ne jamais commiter (dépôt public)
 backend/modules/securisation/seed.local.js
+
+# Pièces jointes : données, jamais dans le dépôt
+backend/file_*/
