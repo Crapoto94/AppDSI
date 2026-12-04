@@ -1,8 +1,20 @@
 {
   "module": "securisation",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "date": "2026-12-04",
   "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2026-12-04",
+      "commit": "4810537a",
+      "groups": {
+        "nouveautes": [
+          "Rôle de chaque entité concernée et indicateurs de contrôle avec leur méthode d'obtention"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.3.0",
       "date": "2026-12-04",
