@@ -62,7 +62,7 @@ function computePeriodes(typjourDeb, typjourFin, hrDeb, hrFin) {
     // Heures reçues en texte « HH:MM » (miroir alimenté par l'API) ou en Date
     const heure = (v) => {
       if (v instanceof Date) return [v.getHours(), v.getMinutes()];
-      const m = String(v || '').match(/(d{1,2}):(d{2})/);
+      const m = String(v || '').match(/(\d{1,2}):(\d{2})/);
       return m ? [Number(m[1]), Number(m[2])] : [12, 0];
     };
     const [startHour] = heure(hrDeb);
@@ -78,6 +78,17 @@ function computePeriodes(typjourDeb, typjourFin, hrDeb, hrFin) {
   }
 
   // Default: full day
+  return ['matin', 'apres-midi'];
+}
+
+/**
+ * Demi-journées d'une demande pour UN jour de la période. Sur plusieurs jours, « Matin/Après-midi »
+ * ne vaut que pour le premier (début) et le dernier (fin) : les jours intermédiaires sont entiers.
+ */
+function periodesDuJour(date, startDate, endDate, typjourDeb, typjourFin, hrDeb, hrFin) {
+  if (startDate === endDate) return computePeriodes(typjourDeb, typjourFin, hrDeb, hrFin);
+  if (date === startDate && /^APRES/i.test(String(typjourDeb || '').trim())) return ['apres-midi'];
+  if (date === endDate && /^MATIN$/i.test(String(typjourFin || '').trim())) return ['matin'];
   return ['matin', 'apres-midi'];
 }
 
@@ -134,7 +145,7 @@ async function getDemabsEventsForRange(debut, fin) {
       return null;
     };
 
-    const typeLabels = { '1': 'Congé annuel', '2': 'Maladie', '3': 'Maternité', '4': 'PAT', '5': 'Sans solde', '6': 'Formation', '7': 'Convenance', '8': 'Autorisation absence' };
+    const typeLabels = { '1': 'Congé / RTT / absence', '2': 'Maladie', '3': 'Maternité', '4': 'PAT', '5': 'Sans solde', '6': 'Formation', '7': 'Convenance', '8': 'Autorisation absence' };
 
     const seenKeys = new Set();
 
@@ -150,18 +161,18 @@ async function getDemabsEventsForRange(debut, fin) {
       );
       if (dates.length === 0) continue;
 
-      const periodes = computePeriodes(row.TPS_DMDA_TYPJOUR_DEB, row.TPS_DMDA_TYPJOUR_FIN, row.TPS_DMDA_HR_DEBUT, row.TPS_DMDA_HR_FIN);
-      const periode = periodes.length === 2 ? '' : periodes[0] || '';
       const typeNum = String(row.TPS_DMDA_TYPE || '').trim();
       const typeLabel = typeLabels[typeNum] || `Type ${typeNum}`;
       const etat = String(row.TPS_DMDA_ETAT || '').trim();
       const chrono = String(row.TPS_DMDA_CHRONO || '').trim();
       const etatLabel = etat === 'A' ? 'En attente' : etat === 'E' ? 'En cours' : '';
       const isPending = etat === 'A' || etat === 'E';
-      const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
-      const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
 
       for (const date of dates) {
+        const periodes = periodesDuJour(date, startDate, endDate, row.TPS_DMDA_TYPJOUR_DEB, row.TPS_DMDA_TYPJOUR_FIN, row.TPS_DMDA_HR_DEBUT, row.TPS_DMDA_HR_FIN);
+        const periode = periodes.length === 2 ? '' : periodes[0] || '';
+        const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
+        const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
         const dedupeKey = `${row.username}|${date}|${periode}`;
         if (seenKeys.has(dedupeKey)) continue;
         seenKeys.add(dedupeKey);
@@ -744,24 +755,23 @@ async function buildRangeEvents(debut, fin) {
           );
           if (dates.length === 0) continue;
 
-          const periodes = computePeriodes(de.TPS_DMDA_TYPJOUR_DEB, de.TPS_DMDA_TYPJOUR_FIN, de.TPS_DMDA_HR_DEBUT, de.TPS_DMDA_HR_FIN);
-          // If both matin and apres-midi => full day (periode = '')
-          const periode = periodes.length === 2 ? '' : periodes[0] || '';
           const typeNum = String(de.TPS_DMDA_TYPE || '').trim();
           const etat = String(de.TPS_DMDA_ETAT || '').trim();
           const chrono = String(de.TPS_DMDA_CHRONO || '').trim();
 
           // Type 1=congé annuel, 2=maladie, etc.
-          const typeLabels = { '1': 'Congé annuel', '2': 'Maladie', '3': 'Maternité', '4': 'PAT', '5': 'Sans solde', '6': 'Formation', '7': 'Convenance', '8': 'Autorisation absence' };
+          const typeLabels = { '1': 'Congé / RTT / absence', '2': 'Maladie', '3': 'Maternité', '4': 'PAT', '5': 'Sans solde', '6': 'Formation', '7': 'Convenance', '8': 'Autorisation absence' };
           const typeLabel = typeLabels[typeNum] || `Type ${typeNum}`;
 
           // ETAT: T=Validé, A=En attente, E=En cours
           const etatLabel = etat === 'A' ? 'En attente' : etat === 'E' ? 'En cours' : '';
           const isPending = etat === 'A' || etat === 'E';
-          const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
-          const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
 
           for (const date of dates) {
+            const periodes = periodesDuJour(date, startDate, endDate, de.TPS_DMDA_TYPJOUR_DEB, de.TPS_DMDA_TYPJOUR_FIN, de.TPS_DMDA_HR_DEBUT, de.TPS_DMDA_HR_FIN);
+            const periode = periodes.length === 2 ? '' : periodes[0] || '';
+            const periodeStr = periode === 'matin' ? 'Matin' : periode === 'apres-midi' ? 'Après-midi' : '';
+            const description = `${typeLabel}${periodeStr ? ' (' + periodeStr + ')' : ''}${chrono ? ' - ' + chrono : ''}${etatLabel ? ' ⏳ ' + etatLabel : ''}`;
             const dedupeKey = `${de.username}|${date}|absence|${periode}`;
             if (!manualKeys.has(dedupeKey)) {
               events.push({
@@ -1363,7 +1373,8 @@ module.exports = {
       try {
         const demabsAbsences = await pool.query(`
           SELECT a.username, d."TPS_DMDA_DT_DEBUT", d."TPS_DMDA_DT_FIN",
-                 d."TPS_DMDA_TYPJOUR_DEB", d."TPS_DMDA_TYPJOUR_FIN"
+                 d."TPS_DMDA_TYPJOUR_DEB", d."TPS_DMDA_TYPJOUR_FIN",
+                 d."TPS_DMDA_HR_DEBUT", d."TPS_DMDA_HR_FIN"
           FROM hub_calendrier.agents_dsi a
           JOIN oracle.rh_tps_demabs d ON TRIM(a.matricule) = TRIM(d."RH_AGENT_MATRICULE")
           WHERE a.matricule IS NOT NULL AND a.matricule != ''
@@ -1392,10 +1403,8 @@ module.exports = {
           if (endDate < date || startDate > date) continue; // Not in date range
 
           // Check periode: if it covers the requested period, add to absent set
-          const typDeb = (row.TPS_DMDA_TYPJOUR_DEB || '').trim().toLowerCase();
-          const typFin = (row.TPS_DMDA_TYPJOUR_FIN || '').trim().toLowerCase();
-          const covers = typDeb.includes('matin') && typFin.includes('apres') ? '' :
-                         typFin.includes('apres') || typDeb.includes('apres') ? 'apres-midi' : 'matin';
+          const jour = periodesDuJour(date, startDate, endDate, row.TPS_DMDA_TYPJOUR_DEB, row.TPS_DMDA_TYPJOUR_FIN, row.TPS_DMDA_HR_DEBUT, row.TPS_DMDA_HR_FIN);
+          const covers = jour.length === 2 ? '' : jour[0];
 
           // Add if full day (periode '') or specific period matches
           if (covers === '' || covers === periodeVal) {

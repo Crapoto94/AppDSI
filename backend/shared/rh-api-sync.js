@@ -112,6 +112,29 @@ const congeRow = (d) => [
     text(d.etat), text(d.date_demande), '0',   // l'API ne renvoie que les demandes non supprimées
 ];
 
+/**
+ * Un agent du calendrier DSI sans matricule n'a aucune absence : on le retrouve par son nom dans le
+ * référentiel RH (sans tenir compte des accents ni de la casse), seulement si un seul matricule correspond.
+ */
+async function completerMatricules() {
+    const sans = await pool.query("SELECT username, nom FROM hub_calendrier.agents_dsi WHERE COALESCE(TRIM(matricule), '') = ''");
+    if (!sans.rows.length) return 0;
+    const rh = await pool.query('SELECT "MATRICULE" AS m, "NOM" AS nom, "PRENOM" AS prenom FROM oracle.rh_v_extract_dsi');
+    const parNom = new Map();
+    for (const a of rh.rows) {
+        const k = sedit.nameKey(a.prenom, a.nom);
+        parNom.set(k, (parNom.get(k) || new Set()).add(String(a.m).trim()));
+    }
+    let n = 0;
+    for (const a of sans.rows) {
+        const found = parNom.get(sedit.nameKey('', a.nom));
+        if (found?.size !== 1) continue;
+        await pool.query('UPDATE hub_calendrier.agents_dsi SET matricule = $1 WHERE username = $2', [[...found][0], a.username]);
+        n++;
+    }
+    return n;
+}
+
 /** Reconstruit oracle.rh_tps_demabs depuis l'API. Erreur ou réponse vide : les données précédentes sont conservées. */
 async function syncCongesFromApi({ fetchDemandes = sedit.demandesConges, dryRun = false } = {}) {
     const demandes = await fetchDemandes();
@@ -130,7 +153,8 @@ async function syncCongesFromApi({ fetchDemandes = sedit.demandesConges, dryRun 
     } finally {
         client.release();
     }
+    await completerMatricules().catch(e => console.warn('[conges-api-sync] matricules :', e.message));
     return { demandes: rows.length, dry_run: false };
 }
 
-module.exports = { syncRhFromApi, syncCongesFromApi };
+module.exports = { syncRhFromApi, syncCongesFromApi, completerMatricules };
