@@ -1,10 +1,10 @@
 import WidgetWrapper from './WidgetWrapper';
 import usePlanSecurisation from './usePlanSecurisation';
-import { STATUTS, isLate } from '../../PlanSecurisation/shared';
+import { STATUTS, isLate, isPlanned } from '../../PlanSecurisation/shared';
 
 export default function SecurisationChantiersWidget() {
   const { data, loading, error } = usePlanSecurisation();
-  const chantiers = (data?.chantiers ?? []).filter(c => c.statut !== 'abandonne');
+  const chantiers = (data?.chantiers ?? []).filter(isPlanned);
 
   return (
     <WidgetWrapper title="Chantiers de sécurisation" loading={loading} error={error}>

@@ -4,7 +4,7 @@ const { pool } = require('../../shared/database');
 const { isAdminLike } = require('../../shared/middleware');
 const { REFERENTIEL, OBJECTIFS } = require('./seed');
 
-const STATUTS = ['a_lancer', 'en_etude', 'planifie', 'en_cours', 'en_pause', 'termine', 'abandonne'];
+const STATUTS = ['brouillon', 'a_lancer', 'en_etude', 'planifie', 'en_cours', 'en_pause', 'termine', 'abandonne'];
 const PRIORITES = ['critique', 'haute', 'moyenne', 'basse'];
 const NIVEAUX = ['principal', 'contributif'];
 

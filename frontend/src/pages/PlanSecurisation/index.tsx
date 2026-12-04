@@ -5,6 +5,7 @@ import Header from '../../components/Header';
 import { useAuth } from '../../contexts/AuthContext';
 import ChantierModal from './ChantierModal';
 import Version from './Version';
+import Sunburst from './Sunburst';
 import { STATUTS, PRIORITES, COUVERTURES, fmtDate, isLate, isMilestonePassed, stats, couverture } from './shared';
 import type { Chantier, PlanData } from './shared';
 
@@ -17,8 +18,9 @@ export default function PlanSecurisation() {
   const { token } = useAuth();
   const [data, setData] = useState<PlanData | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'chantiers' | 'anssi'>('chantiers');
+  const [tab, setTab] = useState<'chantiers' | 'sunburst' | 'anssi'>('chantiers');
   const [statut, setStatut] = useState('');
+  const [priorites, setPriorites] = useState<string[]>([]); // vide : toutes
   const [edited, setEdited] = useState<Chantier | null | undefined>(undefined); // undefined : fenêtre fermée
 
   const load = useCallback(() => {
@@ -31,7 +33,9 @@ export default function PlanSecurisation() {
 
   const chantiers = data?.chantiers ?? [];
   const s = stats(chantiers);
-  const visibles = chantiers.filter(c => !statut || c.statut === statut);
+  const visibles = chantiers.filter(c => (!statut || c.statut === statut) && (!priorites.length || priorites.includes(c.priorite)));
+  const togglePriorite = (k: string) => setPriorites(p => (p.includes(k) ? p.filter(x => x !== k) : [...p, k]));
+  const chip = (active: boolean, color: string): React.CSSProperties => ({ border: `1px solid ${active ? color : '#cbd5e1'}`, background: active ? color : '#fff', color: active ? '#fff' : color, borderRadius: 999, padding: '4px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' });
   const couvertures = (data?.objectifs ?? []).map(o => ({ objectif: o, ...couverture(o.numero, chantiers) }));
   const nb = (niveau: string) => couvertures.filter(c => c.niveau === niveau).length;
 
@@ -73,15 +77,36 @@ export default function PlanSecurisation() {
 
             <div style={{ display: 'flex', gap: 20, marginTop: 18, borderBottom: '1px solid #e2e8f0' }}>
               {tabButton('chantiers', 'Suivi des chantiers')}
+              {tabButton('sunburst', 'Vue sunburst NIS2')}
               {tabButton('anssi', 'Correspondance ANSSI / NIS2')}
             </div>
 
-            {tab === 'chantiers' && (
-              <>
-                <select value={statut} onChange={e => setStatut(e.target.value)} style={{ margin: '12px 0', padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}>
+            {tab !== 'anssi' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '12px 0' }}>
+                <select value={statut} onChange={e => setStatut(e.target.value)} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}>
                   <option value="">Tous les statuts</option>
                   {Object.entries(STATUTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
+                <span style={{ fontSize: 12, color: '#64748b', marginLeft: 6 }}>Priorité :</span>
+                <button type="button" aria-pressed={!priorites.length} onClick={() => setPriorites([])} style={chip(!priorites.length, '#475569')}>Toutes</button>
+                {Object.entries(PRIORITES).map(([k, v]) => (
+                  <button key={k} type="button" aria-pressed={priorites.includes(k)} onClick={() => togglePriorite(k)} style={chip(priorites.includes(k), v.color)}>
+                    {v.label} ({chantiers.filter(c => c.priorite === k && (!statut || c.statut === statut)).length})
+                  </button>
+                ))}
+                <span style={{ fontSize: 12, color: '#94a3b8' }}>{visibles.length} / {chantiers.length} chantiers</span>
+              </div>
+            )}
+
+            {tab === 'sunburst' && <Sunburst objectifs={data.objectifs} chantiers={chantiers} visibles={visibles} onOpen={setEdited} />}
+
+            {tab === 'chantiers' && (
+              <>
+                {chantiers.some(c => c.statut === 'brouillon') && (
+                  <div style={{ ...card, padding: '10px 14px', marginTop: 12, background: '#fdf2f8', borderColor: '#fbcfe8', fontSize: 12.5, color: '#9d174d' }}>
+                    {chantiers.filter(c => c.statut === 'brouillon').length} chantier(s) en brouillon, à valider. Ils ne comptent ni dans les indicateurs ni dans la couverture ANSSI. Pour valider, ouvrir le chantier et changer son statut.
+                  </div>
+                )}
                 <div style={{ ...card, overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>

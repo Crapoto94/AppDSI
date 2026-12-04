@@ -11,6 +11,7 @@ export interface PlanData { chantiers: Chantier[]; objectifs: Objectif[]; refere
 export interface Suivi { id: number; texte: string; statut: string | null; avancement: number | null; auteur: string | null; created_at: string }
 
 export const STATUTS: Record<string, { label: string; color: string; bg: string }> = {
+  brouillon: { label: 'Brouillon (à valider)', color: '#9d174d', bg: '#fce7f3' },
   a_lancer: { label: 'À lancer', color: '#475569', bg: '#f1f5f9' },
   en_etude: { label: 'En étude', color: '#6b21a8', bg: '#f3e8ff' },
   planifie: { label: 'Planifié', color: '#1e40af', bg: '#dbeafe' },
@@ -36,12 +37,14 @@ export const COUVERTURES = {
 export const fmtDate = (d?: string | null) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('fr-FR') : '—');
 
 const today = () => new Date().toLocaleDateString('sv-SE');
-const isOpen = (c: Chantier) => c.statut !== 'termine' && c.statut !== 'abandonne';
+/** Un chantier compte dans le plan s'il est validé (hors brouillon) et non abandonné. */
+export const isPlanned = (c: Chantier) => c.statut !== 'brouillon' && c.statut !== 'abandonne';
+const isOpen = (c: Chantier) => isPlanned(c) && c.statut !== 'termine';
 export const isLate = (c: Chantier) => isOpen(c) && !!c.date_echeance && c.date_echeance < today();
 export const isMilestonePassed = (c: Chantier) => isOpen(c) && !!c.date_prochain_jalon && c.date_prochain_jalon < today();
 
 export function stats(chantiers: Chantier[]) {
-  const actifs = chantiers.filter(c => c.statut !== 'abandonne');
+  const actifs = chantiers.filter(isPlanned);
   return {
     total: actifs.length,
     enCours: actifs.filter(c => c.statut === 'en_cours').length,
@@ -52,11 +55,12 @@ export function stats(chantiers: Chantier[]) {
   };
 }
 
-/** Couverture d'un objectif par les chantiers non abandonnés (« prévu au plan », et non « objectif atteint »). */
+/** Couverture d'un objectif par les chantiers validés et non abandonnés ; les brouillons sont listés mais ne comptent pas (« prévu au plan », et non « objectif atteint »). */
 export function couverture(objectif: number, chantiers: Chantier[]) {
   const lies = chantiers
     .filter(c => c.statut !== 'abandonne')
     .flatMap(c => c.objectifs.filter(o => o.objectif === objectif).map(o => ({ chantier: c, lien: o })));
-  const niveau: keyof typeof COUVERTURES = lies.some(l => l.lien.niveau === 'principal') ? 'principal' : lies.length ? 'contributif' : 'aucun';
+  const valides = lies.filter(l => isPlanned(l.chantier));
+  const niveau: keyof typeof COUVERTURES = valides.some(l => l.lien.niveau === 'principal') ? 'principal' : valides.length ? 'contributif' : 'aucun';
   return { niveau, lies };
 }
