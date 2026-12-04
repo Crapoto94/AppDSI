@@ -135,7 +135,7 @@ export default function PlanSecurisation() {
                 <div style={{ ...card, overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
-                      <tr>{['Chantier', 'Statut', 'Avancement', 'Lead / concernés', 'Échéance', 'Prochaine étape', 'Objectifs ANSSI', 'Mis à jour'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
+                      <tr>{['Chantier', 'Statut', 'Avancement', 'Lead / concernés', 'Échéance', 'Prochaine étape', 'Indicateurs de contrôle', 'Objectifs ANSSI', 'Mis à jour'].map(h => <th key={h} style={th}>{h}</th>)}</tr>
                     </thead>
                     <tbody>
                       {visibles.map(c => (
@@ -161,6 +161,17 @@ export default function PlanSecurisation() {
                             {c.prochaine_etape || '—'}
                             {c.date_prochain_jalon && <div style={{ fontSize: 11, color: isMilestonePassed(c) ? '#991b1b' : '#64748b' }}>Jalon : {fmtDate(c.date_prochain_jalon)}{isMilestonePassed(c) ? ' (dépassé)' : ''}</div>}
                           </td>
+                          <td style={{ ...td, minWidth: 230 }}>
+                            {c.indicateurs.map((i, n) => (
+                              <div key={n} title={[i.methode, i.frequence && `Fréquence : ${i.frequence}`, i.date_mesure && `Mesuré le ${fmtDate(i.date_mesure)}`].filter(Boolean).join(' — ')} style={{ fontSize: 11.5, marginBottom: 5 }}>
+                                {i.libelle}
+                                <div style={{ fontSize: 11, color: '#64748b' }}>
+                                  <strong style={{ color: i.valeur ? '#4338ca' : '#94a3b8' }}>{i.valeur || 'non mesuré'}</strong>{i.cible && ` · cible : ${i.cible}`}
+                                </div>
+                              </div>
+                            ))}
+                            {!c.indicateurs.length && '—'}
+                          </td>
                           <td style={{ ...td, minWidth: 130 }}>
                             {c.objectifs.map(o => (
                               <span key={o.objectif} title={`${data.objectifs.find(x => x.numero === o.objectif)?.titre} — ${o.niveau}${o.justification ? ` : ${o.justification}` : ''}`}
@@ -170,7 +181,7 @@ export default function PlanSecurisation() {
                           <td style={{ ...td, fontSize: 11, color: '#94a3b8' }}>{fmtDate(c.updated_at)}<div>{c.updated_by}</div></td>
                         </tr>
                       ))}
-                      {!visibles.length && <tr><td colSpan={8} style={{ ...td, textAlign: 'center', color: '#94a3b8' }}>Aucun chantier.</td></tr>}
+                      {!visibles.length && <tr><td colSpan={9} style={{ ...td, textAlign: 'center', color: '#94a3b8' }}>Aucun chantier.</td></tr>}
                     </tbody>
                   </table>
                 </div>
