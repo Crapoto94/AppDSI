@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import Header from '../../components/Header';
 import LiveChatAnalysis from './LiveChatAnalysis';
+import ClosuresPerAgentCard from './ClosuresPerAgentKpi';
 import axios from 'axios';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -313,6 +314,9 @@ export default function TicketsStats() {
             </div>
           </div>
         </div>
+
+        {/* Tickets fermés par jour et par agent présent (support N1 / autres agents) */}
+        <ClosuresPerAgentCard token={tok} />
 
         {/* Évolution des modes de soumission (source), pleine largeur, 12 mois par défaut */}
         <SourcesEvolutionCard headers={headers} groupId={fGroup} />

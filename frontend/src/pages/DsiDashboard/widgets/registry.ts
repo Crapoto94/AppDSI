@@ -75,6 +75,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 3, h: 2 },
   },
   {
+    key: 'tickets_closures_per_agent',
+    label: 'Tickets fermés / jour / agent présent',
+    description: 'Support N1 et autres agents : semaine en cours vs précédente, courbe sur 12 mois (calendrier DSI)',
+    module: 'Tickets',
+    defaultSize: { w: 8, h: 4 },
+    minSize: { w: 5, h: 3 },
+  },
+  {
     key: 'tickets_perf',
     label: 'Performance techniciens',
     description: 'Tickets, résolus, délai moyen, taux',

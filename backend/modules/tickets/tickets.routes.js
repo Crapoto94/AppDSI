@@ -127,6 +127,16 @@ router.get('/escalade/targets', authenticateJWT, async (req, res) => {
 
 // ─── Dashboard & Stats ───────────────────────────────────────────
 router.get('/ticket-stats', authenticateJWT, (req, res) => controller.getTicketCountsBySoftware(req, res));
+// KPI « tickets fermés par jour et par agent présent » (support N1 / autres agents)
+router.get('/stats/closures-per-agent', authenticateJWT, async (req, res) => {
+  try {
+    const { getClosuresPerAgent } = require('./services/closures-per-agent.service');
+    res.json(await getClosuresPerAgent({ to: req.query.to, weeks: req.query.weeks }));
+  } catch (err) {
+    console.error('[Tickets] closures-per-agent:', err);
+    res.status(500).json({ message: 'Erreur lors du calcul des fermetures par agent présent' });
+  }
+});
 router.get('/stats/sources', authenticateJWT, (req, res) => controller.getSourceEvolution(req, res));
 router.get('/stats', authenticateJWT, (req, res) => controller.getTicketsStats(req, res));
 router.get('/dashboard/stats', authenticateJWT, (req, res) => controller.getDashboardStats(req, res));

@@ -512,6 +512,50 @@ def('Tickets', 'tickets.semaine', 'Tickets créés cette semaine', {
     return { value: num(w.this_week), sub: `semaine dernière : ${num(w.last_week)}${w.change_pct != null ? ` (${w.change_pct > 0 ? '+' : ''}${w.change_pct} %)` : ''}` };
   },
 });
+
+// — Tickets fermés par jour et par agent présent (support N1 / autres) ─────
+// Même source que /tickets/stats et le widget « tickets_closures_per_agent ».
+const closuresPerAgent = (ctx) => {
+  const to = ymd(ctx.meetingDate) || ymd(new Date());
+  return api(ctx, `/api/tickets/stats/closures-per-agent${qs({ to })}`);
+};
+const ratioText = (v) => (v == null ? '—' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const closuresRun = (groupKey) => async (ctx) => {
+  const d = await closuresPerAgent(ctx);
+  const g = d?.[groupKey] || {};
+  const cur = g.currentWeek || {};
+  const prev = g.previousWeek || {};
+  const arrow = g.trend === 'up' ? '↗' : g.trend === 'down' ? '↘' : '→';
+  const ecart = g.delta == null ? '' : ` · écart ${g.delta > 0 ? '+' : ''}${ratioText(g.delta)}${g.deltaPct != null ? ` (${g.deltaPct > 0 ? '+' : ''}${Number(g.deltaPct).toLocaleString('fr-FR')} %)` : ''} ${arrow}`;
+  return {
+    value: cur.ratio == null ? null : num(cur.ratio),
+    sub: `semaine préc. : ${ratioText(prev.ratio)}${ecart} — ${num(cur.closed)} fermés / ${ratioText(cur.present)} agents·jours`,
+  };
+};
+def('Tickets', 'tickets.fermes_agent_support', 'Tickets fermés / jour / agent présent — support N1', {
+  periodic: false, unit: 'decimal', run: closuresRun('support'),
+  description: 'Semaine en cours : fermetures réelles (hors tickets supprimés) ÷ agents du support présents (calendrier DSI), comparées à la semaine précédente',
+});
+def('Tickets', 'tickets.fermes_agent_autres', 'Tickets fermés / jour / agent présent — autres agents', {
+  periodic: false, unit: 'decimal', run: closuresRun('others'),
+  description: 'Semaine en cours : fermetures réelles des agents hors support ÷ ces agents présents (calendrier DSI), comparées à la semaine précédente',
+});
+def('Tickets', 'tickets.fermes_agent_courbe', 'Tickets fermés / jour / agent présent (12 mois)', {
+  periodic: false, kind: 'chart', chart: 'line',
+  description: 'Suivi hebdomadaire sur un an : support N1 et autres agents',
+  run: async (ctx) => {
+    const d = await closuresPerAgent(ctx);
+    const sup = Array.isArray(d?.support?.weeks) ? d.support.weeks : [];
+    const oth = new Map((Array.isArray(d?.others?.weeks) ? d.others.weeks : []).map(w => [w.week_start, w.ratio]));
+    return {
+      series: sup.map(w => ({ label: shortDate(w.week_start), support: w.ratio, autres: oth.get(w.week_start) ?? null })),
+      seriesKeys: [
+        { key: 'support', label: 'Support N1', color: '#2563eb', type: 'line' },
+        { key: 'autres', label: 'Autres agents', color: '#f59e0b', type: 'line' },
+      ],
+    };
+  },
+});
 def('Tickets', 'tickets.backlog_evolution', 'Évolution du backlog de tickets', {
   periodic: true, kind: 'chart', chart: 'composed',
   description: 'Créés / résolus et backlog cumulé sur la période choisie',
