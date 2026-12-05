@@ -1,8 +1,32 @@
 {
   "module": "projets",
-  "version": "0.79.0",
+  "version": "0.80.0",
   "date": "2026-12-05",
   "releases": [
+    {
+      "version": "0.80.0",
+      "date": "2026-12-05",
+      "commit": "2e5301a4",
+      "groups": {
+        "nouveautes": [
+          "Guide de la méthode projets consultable dans le Hub (/projets/guide)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.79.1",
+      "date": "2026-12-05",
+      "commit": "fe4eb750",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.79.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.79.0",
       "date": "2026-12-05",
