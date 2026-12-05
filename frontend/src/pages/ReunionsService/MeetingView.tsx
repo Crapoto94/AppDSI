@@ -13,6 +13,7 @@ import { PollComposerModal, PollCard, PollAnswerForm } from './InteractPoll';
 import type { Poll } from './InteractPoll';
 import TetrisPause from './TetrisPause';
 import PacmanPause from './PacmanPause';
+import MarioKartPause from './MarioKartPause';
 import KpiSnapshots from './KpiSnapshots';
 import type { KpiSnapshot } from './KpiSnapshots';
 import type { KpiConfig } from './KpiConfigurator';
@@ -22,7 +23,7 @@ import {
     Star, ArrowLeft, Play, Square, Timer, ListChecks, FileText, Plus, Pencil, Trash2,
     ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ZoomIn, ZoomOut, Eye, EyeOff, Paperclip, Upload, X,
     Calendar, RotateCcw, Save, Radio, Video, Building2, Link2, ExternalLink, Search, RefreshCw, Sparkles,
-    Pause, Gamepad2, GripVertical, User,
+    Pause, Gamepad2, GripVertical, User, Car,
 } from 'lucide-react';
 
 interface Attachment {
@@ -220,6 +221,7 @@ export default function ReunionServiceMeetingView() {
     const [itemModal, setItemModal] = useState<{ sectionId: number; item?: Item } | null>(null);
     const [showTetris, setShowTetris] = useState<{ itemId: number; sectionId: number; title?: string } | null>(null);
     const [showPacman, setShowPacman] = useState<{ itemId: number; sectionId: number } | null>(null);
+    const [showMarioKart, setShowMarioKart] = useState<{ sectionId: number } | null>(null);
     const [dragSectionId, setDragSectionId] = useState<number | null>(null);
     const [dragItemId, setDragItemId] = useState<number | null>(null);
     const [showStartModal, setShowStartModal] = useState(false);
@@ -524,8 +526,8 @@ export default function ReunionServiceMeetingView() {
             }, auth);
             setEditForm(null);
             reload();
-        } catch (e: any) {
-            setEditError(e?.response?.data?.error || 'Enregistrement impossible');
+        } catch (e) {
+            setEditError((e as ApiErrorLike)?.response?.data?.error || 'Enregistrement impossible');
         } finally {
             setSavingEdit(false);
         }
@@ -1401,7 +1403,7 @@ export default function ReunionServiceMeetingView() {
                                                 <RefreshCw size={15} className={refreshingKpis ? 'spin' : ''} />
                                             </button>
                                         )}
-                                        <button className="rsv-ibtn" title="Ajouter une rubrique de pause (Tetris)" onClick={addPauseSection} style={{ color: '#b45309' }}>
+                                        <button className="rsv-ibtn" title="Ajouter une rubrique de pause (jeux multijoueurs)" onClick={addPauseSection} style={{ color: '#b45309' }}>
                                             <Gamepad2 size={15} />
                                         </button>
                                         {displayedSection && !displayedSection.is_meta && (
@@ -1447,6 +1449,11 @@ export default function ReunionServiceMeetingView() {
                                                 onClick={() => setShowPacman({ itemId: displayedSection.id, sectionId: displayedSection.id })}
                                                 style={{ background: '#1d4ed8', color: '#fff', fontWeight: 800 }}>
                                                 <Gamepad2 size={16} /> Glouton
+                                            </button>
+                                            <button className="rsv-btn"
+                                                onClick={() => setShowMarioKart({ sectionId: displayedSection.id })}
+                                                style={{ background: '#dc2626', color: '#fff', fontWeight: 800 }}>
+                                                <Car size={16} /> Mario Kart
                                             </button>
                                         </div>
                                     ) : (
@@ -1809,6 +1816,14 @@ export default function ReunionServiceMeetingView() {
                     allowed={isPauseLive(showTetris.sectionId)}
                     playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
                     onClose={() => setShowTetris(null)}
+                />
+            )}
+
+            {showMarioKart && (
+                <MarioKartPause
+                    allowed={isPauseLive(showMarioKart.sectionId)}
+                    playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
+                    onClose={() => setShowMarioKart(null)}
                 />
             )}
 

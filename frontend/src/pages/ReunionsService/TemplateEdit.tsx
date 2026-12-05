@@ -382,7 +382,7 @@ export default function ReunionServiceTemplateEdit() {
                                             <div key={idx}>
                                             <div className="rst-sec-row" style={s.is_pause ? { background: '#fffbeb', borderColor: '#fcd34d' } : undefined}>
                                                 <div className="rst-badge" style={s.is_pause ? { background: '#f59e0b' } : undefined}>{s.is_pause ? <Pause size={12} /> : idx + 1}</div>
-                                                <input className="rst-title-input" value={s.title} onChange={e => updateSection(idx, { title: e.target.value })} placeholder={s.is_pause ? 'Pause (Tetris)' : `Rubrique ${idx + 1}`} />
+                                                <input className="rst-title-input" value={s.title} onChange={e => updateSection(idx, { title: e.target.value })} placeholder={s.is_pause ? 'Pause (jeux multijoueurs)' : `Rubrique ${idx + 1}`} />
                                                 <div className="rst-dur">
                                                     <input type="number" min={0} step={5} value={s.duration_minutes} onChange={e => updateSection(idx, { duration_minutes: Number(e.target.value) })} title="Durée théorique (minutes)" />
                                                     <span>min</span>
@@ -405,7 +405,7 @@ export default function ReunionServiceTemplateEdit() {
                                                     <button
                                                         className="rst-icon-btn"
                                                         onClick={() => updateSection(idx, { is_pause: !s.is_pause, title: s.is_pause ? s.title : (s.title || 'Pause'), kpis: s.is_pause ? s.kpis : [] })}
-                                                        title={s.is_pause ? 'Repasser en rubrique normale' : 'Marquer comme pause (Tetris multijoueur)'}
+                                                        title={s.is_pause ? 'Repasser en rubrique normale' : 'Marquer comme pause (jeux multijoueurs)'}
                                                         style={s.is_pause ? { color: '#b45309', background: '#fef3c7' } : undefined}
                                                     ><Pause size={15} /></button>
                                                     <button className="rst-icon-btn" onClick={() => moveSection(idx, -1)} disabled={idx === 0} title="Monter"><ChevronUp size={15} /></button>
@@ -428,7 +428,7 @@ export default function ReunionServiceTemplateEdit() {
 
                                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                         <button className="rst-add" onClick={addSection}><Plus size={15} /> Ajouter une rubrique</button>
-                                        <button className="rst-add" onClick={addPauseSection} style={{ color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb' }}><Gamepad2 size={15} /> Ajouter une pause (Tetris)</button>
+                                        <button className="rst-add" onClick={addPauseSection} style={{ color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb' }}><Gamepad2 size={15} /> Ajouter une pause (jeux multijoueurs)</button>
                                     </div>
 
                                     <div className="rst-total">
