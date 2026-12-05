@@ -29,11 +29,13 @@ const DECISIONS = {
 // Livrables de la méthode, reconnus par leur type normalisé ou, à défaut, par leur intitulé
 // (type libre, description ou nom de fichier), car beaucoup de dépôts ont un type saisi à la main.
 const LIVRABLES = {
-    note_opportunite: { libelle: 'Note d’opportunité / charte projet', motif: /fiche_demande|charte_projet|opportunit|charte projet|cadrage/i },
+    note_opportunite: { libelle: 'Note d’opportunité ou charte projet', motif: /fiche_demande|charte_projet|opportunit|charte projet|cadrage/i },
     note_arbitrage: { libelle: 'Note d’arbitrage', motif: /note_arbitrage|arbitrage/i },
     plan_projet: { libelle: 'Plan projet', motif: /plan_projet|plan projet|r[ée]tro.?planning|gantt|planning/i },
     plan_communication: { libelle: 'Plan de communication', motif: /plan_communication|plan de com|communication/i },
-    bilan_cloture: { libelle: 'Bilan de clôture', motif: /bilan_cloture|bilan|retex|cl[ôo]ture/i },
+    bilan_cloture: { libelle: 'Fiche de clôture', motif: /bilan_cloture|bilan|retex|cl[ôo]ture/i },
+    dat: { libelle: 'DAT (document d’architecture technique)', motif: /doc_technique|(?<![a-z])DAT(?![a-z])|architecture technique|documentation technique/i },
+    dex: { libelle: 'DEX (document d’exploitation)', motif: /doc_exploitation|(?<![a-z])DEX(?![a-z])|d[’']exploitation|fiches? d.exploitation/i },
 };
 // Entrées de journal écrites par l'équipe (les autres sont automatiques)
 const TYPES_JOURNAL_MANUEL = ['note', 'decision', 'action', 'evenement', 'alerte'];
@@ -119,7 +121,12 @@ function completude(p, extras = {}) {
         }
     }
     if (atteint(phase, 'en_cloture') && !aLivrable(extras, 'bilan_cloture') && !extras.cloture_validee) {
-        ajoute('doc_bilan', 'Bilan de clôture non déposé', s === 'en_cloture' ? 'critique' : 'warning');
+        ajoute('doc_bilan', 'Fiche de clôture non déposée', s === 'en_cloture' ? 'critique' : 'warning');
+    }
+    // Transfert en exploitation : DAT et DEX, deux documents distincts remis au support et au SIRS
+    if (atteint(phase, 'en_cloture') && !extras.cloture_validee) {
+        if (!aLivrable(extras, 'dat')) ajoute('doc_dat', 'DAT (document d’architecture technique) non déposé', s === 'en_cloture' ? 'critique' : 'warning');
+        if (!aLivrable(extras, 'dex')) ajoute('doc_dex', 'DEX (document d’exploitation et fiches d’exploitation) non déposé', s === 'en_cloture' ? 'critique' : 'warning');
     }
     if (s === 'en_pause' && !rempli(p.pause_conditions)) ajoute('pause', 'Pause sans conditions de réouverture');
 

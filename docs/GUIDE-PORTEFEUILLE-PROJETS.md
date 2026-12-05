@@ -106,12 +106,12 @@ Chaque projet dispose d'un espace de travail complet découpé en 10 onglets :
 
 ## 5. Matrice de scoring, projets DG et contrôles de complétude
 
-La méthode de référence est [la méthode projets](../Process%20projets/PROJETS-METHODE.md) (consultable dans le Hub : Portefeuille projets › Guide, `/projets/guide`) (version imprimable : Exporter › « Imprimer la méthode projets »).
+La méthode de référence est [la méthode projets](../Process%20projets/PROJETS-METHODE.md) (consultable dans le Hub : Portefeuille projets › Guide, `/projets/guide`).
 
 - **Notation** : 10 critères notés de 1 à 5, pondérés (alignement 15, valeur métier 15, obligation 15, urgence 10, risque 10, faisabilité 10, impact transverse 10, dépendances 5, complexité 5, coût 5). Score = Σ note ÷ 5 × poids.
 - **Projet DG** : score ≥ 70/100, ou cas de saisine coché dans la fiche (« Coût et arbitrage »), ou investissement > 100 000 € TTC, ou coût récurrent > 25 000 €/an. Badge **DG** dans la liste, filtre « Arbitrage : Projets DG / Autres projets », cartes « Projets DG » et « À arbitrer par la DG ».
 - **Décision d’arbitrage** : retenu, retenu sous conditions, différé, refusé, avec date et commentaire, saisis dans la fiche.
-- **Contrôles de complétude** : selon la phase, le Hub vérifie commanditaire, chef de projet, référent métier, objectif, bénéfices, coût, notation, décision, dates, jalons, COPIL, météo, journal, et la présence des livrables (note d’opportunité / charte, note d’arbitrage, plan projet, plan de communication, bilan de clôture). Alerte ⚠️ (à compléter) ou ⛔ (bloquant) dans la colonne d’alertes et en tête de la fiche ; bouton « ⚠️ Infos manquantes ».
+- **Contrôles de complétude** : selon la phase, le Hub vérifie commanditaire, chef de projet, référent métier, objectif, bénéfices, coût, notation, décision, dates, jalons, COPIL, météo, journal, et la présence des livrables (note d’opportunité / charte, note d’arbitrage, plan projet, plan de communication, bilan de clôture ; à la clôture, DAT et DEX). Alerte ⚠️ (à compléter) ou ⛔ (bloquant) dans la colonne d’alertes et en tête de la fiche ; bouton « ⚠️ Infos manquantes ».
 - **Revue trimestrielle DG** : Exporter › « Imprimer la revue trimestrielle DG ».
 - **Audit** : `node backend/scripts/audit-completude-projets.js` écrit `docs/AUDIT-COMPLETUDE-PROJETS-AAAA-MM-JJ.md`.
 - **Tableau de bord DSI** : widget « Gouvernance des projets » (clé `projets_gouvernance`).

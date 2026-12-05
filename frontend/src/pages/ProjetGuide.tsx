@@ -1,20 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import Header from '../components/Header';
 import { GuideMarkdown, GUIDE_PAGE_CSS, buildToc } from './Tickets/TicketGuide';
 // Documents de référence de la méthode projets, dans le dossier « Process projets »
 // à la racine du dépôt (autorisé dans vite.config.ts → server.fs.allow, copié dans
 // l'image Docker du frontend). Même visionneuse que le guide du support (/tickets/guide).
+// Les gabarits des livrables sont en annexe de la méthode (ancienne adresse /projets/guide/trames redirigée).
 import methodeMd from '../../../Process projets/PROJETS-METHODE.md?raw';
 import noteDgMd from '../../../Process projets/PROJETS-NOTE-DG.md?raw';
-import tramesMd from '../../../Process projets/PROJETS-TRAMES.md?raw';
 import noteDocx from '../../../Process projets/NOTE-DG-GOUVERNANCE-PROJETS-v5.docx?url';
 import notePdf from '../../../Process projets/NOTE-DG-GOUVERNANCE-PROJETS-v5.pdf?url';
 
 const DOCS = {
   methode: { path: '/projets/guide', label: 'Méthode projets', icon: '📘', md: methodeMd },
   note: { path: '/projets/guide/note-dg', label: 'Note à la Direction générale', icon: '🏛️', md: noteDgMd },
-  trames: { path: '/projets/guide/trames', label: 'Trames des livrables', icon: '📝', md: tramesMd },
 } as const;
 type DocKey = keyof typeof DOCS;
 
@@ -25,8 +24,7 @@ const lienTelechargement: React.CSSProperties = {
 
 export default function ProjetGuide() {
   const location = useLocation();
-  const current: DocKey = location.pathname.startsWith(DOCS.note.path) ? 'note'
-    : location.pathname.startsWith(DOCS.trames.path) ? 'trames' : 'methode';
+  const current: DocKey = location.pathname.startsWith(DOCS.note.path) ? 'note' : 'methode';
   const md = DOCS[current].md;
   const toc = useMemo(() => buildToc(md), [md]);
   const [active, setActive] = useState('');
@@ -56,6 +54,8 @@ export default function ProjetGuide() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     window.history.replaceState(null, '', `${location.pathname}#${id}`);
   };
+
+  if (location.pathname.startsWith('/projets/guide/trames')) return <Navigate to="/projets/guide#annexes" replace />;
 
   return (
     <div style={{ minHeight: '100vh', background: '#e2e8f0' }}>

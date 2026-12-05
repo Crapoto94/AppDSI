@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { FolderOpen, Plus, Search, Download, Printer, ChevronDown, FileSpreadsheet, Settings, Users, UserCog, CalendarRange, ClipboardList, ScrollText, Archive, ArrowLeft, X, BookOpen } from 'lucide-react';
+import { FolderOpen, Plus, Search, Download, Printer, ChevronDown, FileSpreadsheet, Settings, Users, UserCog, CalendarRange, ClipboardList, ScrollText, Archive, ArrowLeft, X} from 'lucide-react';
 import Header from '../components/Header';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
 import ClotureProjetModal from '../components/projets/ClotureProjetModal';
@@ -9,7 +9,7 @@ import { useADSearch } from '../utils/useADSearch';
 import { useAuth } from '../contexts/AuthContext';
 import { isSuperAdmin, isAdminLike } from '../utils/roles';
 import AgentPresenceBadge from '../components/AgentPresenceBadge';
-import { imprimerPortefeuille, imprimerMethodoProjets, imprimerRevueTrimestrielleDG } from '../utils/printProjets';
+import { imprimerPortefeuille, imprimerRevueTrimestrielleDG } from '../utils/printProjets';
 
 interface Projet {
   id: number; code: string; titre: string; statut: string; description?: string;
@@ -431,17 +431,6 @@ const PortefeuilleProjets: React.FC = () => {
   // Revue trimestrielle DG : sur l'ensemble du portefeuille chargé, sans les filtres DG / infos manquantes
   const handlePrintRevueDG = () => imprimerRevueTrimestrielleDG(projetsBruts);
 
-  const handlePrintMethodo = async () => {
-    try {
-      const r = await fetch('/api/projets/criteres-scoring', { headers: { Authorization: `Bearer ${token}` } });
-      const criteres = await r.json();
-      if (!r.ok || !Array.isArray(criteres)) throw new Error(criteres?.error || `HTTP ${r.status}`);
-      imprimerMethodoProjets(criteres);
-    } catch (e) {
-      console.error('Erreur impression méthode projets:', e);
-      alert('Impossible de préparer la méthode projets. Réessayez dans un instant.');
-    }
-  };
 
   const thStyle = (col: string) => ({
     padding: '10px 16px',
@@ -468,10 +457,13 @@ const PortefeuilleProjets: React.FC = () => {
           <h1 style={{ margin: 0, fontSize: '22px', fontWeight: '800', color: '#1e293b', flex: 1 }}>
             📁 Portefeuille Projets
           </h1>
+          <a href="/projets/guide" title="Guide de la méthode projets : principes PRINCE2, livrables, rôles, instances, trames"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 18px', height: 36, border: '1px solid #a7f3d0', borderRadius: 8, background: '#ecfdf5', color: '#065f46', fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>
+            📘 Guide
+          </a>
           <MenuActions label="Exporter" icone={<Download size={16} />} entrees={[
             { label: 'Export Excel', icone: <FileSpreadsheet size={16} />, action: handleExportExcel },
             { label: 'Imprimer le portefeuille', icone: <Printer size={16} />, action: handlePrintPortefeuille, disabled: loading },
-            { label: 'Imprimer la méthode projets', icone: <Printer size={16} />, action: handlePrintMethodo },
             { label: 'Imprimer la revue trimestrielle DG', icone: <Printer size={16} />, action: handlePrintRevueDG, disabled: loading || voirArchives },
           ]} />
           <MenuActions label="Gestion" icone={<Settings size={16} />} entrees={[
@@ -489,7 +481,6 @@ const PortefeuilleProjets: React.FC = () => {
           {([
             ['/planning-general', 'Planning général', <CalendarRange size={16} />],
             ['/projets-log', 'Journal général', <ScrollText size={16} />],
-            ['/projets/guide', 'Guide de la méthode', <BookOpen size={16} />],
             ...(isPMO ? [['/revue-de-projets', 'Revue de projets', <ClipboardList size={16} />]] : []),
           ] as [string, string, React.ReactNode][]).map(([chemin, label, icone]) => (
             <button key={chemin} onClick={() => navigate(chemin)} style={{ ...boutonStyle, border: 'none', background: 'transparent', color: '#475569' }}>
