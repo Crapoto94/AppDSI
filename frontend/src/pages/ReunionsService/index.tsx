@@ -10,6 +10,7 @@ import TetrisPause from './TetrisPause';
 import PacmanPause from './PacmanPause';
 import PacmanClassicPause from './PacmanClassicPause';
 import MarioKartPause from './MarioKartPause';
+import { PAUSE_GAMES, usePauseGames } from './usePauseGames';
 import {
     Plus, Calendar, Clock, Users, ListChecks, Presentation, Pencil, Copy,
     Trash2, Play, ArrowRight, X, CheckCircle2, Timer, FileText, Search,
@@ -161,6 +162,9 @@ export default function ReunionsServiceIndex() {
     const [testGame, setTestGame] = useState<'menu' | 'tetris' | 'pacman' | 'pacmanclassic' | 'mariokart' | null>(null);
     const [testSocket, setTestSocket] = useState<Socket | null>(null);
     const testSocketRef = useRef<Socket | null>(null);
+    // Admin jeux : jeux proposés à la pause (réglage du module)
+    const pauseGames = usePauseGames(isAdmin ? token : null);
+    const [gamesError, setGamesError] = useState<string | null>(null);
     useEffect(() => {
         if (!testGame || !token) return;
         if (!testSocketRef.current) {
@@ -585,8 +589,8 @@ export default function ReunionsServiceIndex() {
                             <Search size={16} /> Recherche transverse
                         </button>
                         {isAdmin && (
-                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris, Glouton, Pac-Man et Mario Kart sans réunion en cours">
-                                <Gamepad2 size={16} /> Test jeux
+                            <button className="rsx-btn rsx-btn-secondary" onClick={() => { setGamesError(null); setTestGame('menu'); }} title="Choisir les jeux proposés à la pause et les tester sans réunion en cours">
+                                <Gamepad2 size={16} /> Admin jeux
                             </button>
                         )}
                         {isAdmin && (
@@ -757,21 +761,49 @@ export default function ReunionsServiceIndex() {
             {isAdmin && testGame === 'menu' && (
                 <div className="rsx-modal-overlay"
                     onClick={e => { if (e.target === e.currentTarget) setTestGame(null); }}>
-                    <div style={{ background: '#fff', borderRadius: 14, padding: '1.25rem 1.5rem', minWidth: 320, boxShadow: '0 20px 50px rgba(0,0,0,.25)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}><Gamepad2 size={18} /> Test jeux</h3>
+                    <div style={{ background: '#fff', borderRadius: 14, padding: '1.25rem 1.5rem', minWidth: 320, maxWidth: 620, width: '100%', boxShadow: '0 20px 50px rgba(0,0,0,.25)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
+                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}><Gamepad2 size={18} /> Admin jeux</h3>
                             <button onClick={() => setTestGame(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={18} /></button>
                         </div>
-                        <p style={{ margin: '0 0 14px', fontSize: '.85rem', color: '#64748b' }}>
-                            Tetris et Glouton : partie de 2 minutes, hors réunion, sans classement. Mario Kart 64 ouvre le jeu
-                            auto-hébergé (2 à 8 joueurs, chacun sur son écran).
+                        <p style={{ margin: '0 0 12px', fontSize: '.85rem', color: '#64748b' }}>
+                            Cochez les jeux proposés pendant les pauses des réunions. « Tester » lance une partie hors réunion, sans classement.
                         </p>
-                        <div style={{ display: 'flex', gap: 10 }}>
-                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('tetris')}><Gamepad2 size={16} /> Tetris</button>
-                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Glouton</button>
-                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacmanclassic')}><Gamepad2 size={16} /> Pac-Man</button>
-                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('mariokart')}><Gamepad2 size={16} /> Mario Kart</button>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {PAUSE_GAMES.map(g => {
+                                const on = pauseGames.isEnabled(g.key);
+                                return (
+                                    <div key={g.key} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 10, background: on ? '#f0f9ff' : '#f8fafc' }}>
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, cursor: 'pointer', minWidth: 0 }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={on}
+                                                disabled={!pauseGames.loaded}
+                                                onChange={e => {
+                                                    setGamesError(null);
+                                                    pauseGames.toggle(g.key, e.target.checked).catch(() => setGamesError("Impossible d'enregistrer le choix des jeux."));
+                                                }}
+                                                style={{ width: 18, height: 18 }}
+                                            />
+                                            <span style={{ minWidth: 0 }}>
+                                                <span style={{ fontWeight: 700, color: '#0f172a' }}>{g.label}</span>
+                                                <span style={{ display: 'block', fontSize: '.78rem', color: '#64748b' }}>{g.description}</span>
+                                            </span>
+                                        </label>
+                                        <span style={{ fontSize: '.72rem', fontWeight: 700, borderRadius: 999, padding: '2px 8px', background: on ? '#dcfce7' : '#f1f5f9', color: on ? '#166534' : '#64748b', whiteSpace: 'nowrap' }}>
+                                            {on ? 'Proposé à la pause' : 'Non proposé'}
+                                        </span>
+                                        <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame(g.key)}><Gamepad2 size={16} /> Tester</button>
+                                    </div>
+                                );
+                            })}
                         </div>
+                        {gamesError && <div style={{ color: '#b91c1c', fontSize: '.8rem', marginTop: 10 }}>{gamesError}</div>}
+                        {pauseGames.enabled.length === 0 && (
+                            <div style={{ color: '#92400e', background: '#fef9c3', borderRadius: 8, padding: '6px 10px', fontSize: '.8rem', marginTop: 10 }}>
+                                Aucun jeu n'est proposé : les pauses n'afficheront pas de jeu.
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

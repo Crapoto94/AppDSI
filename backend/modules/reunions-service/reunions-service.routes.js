@@ -39,6 +39,42 @@ const authJwtOrQuery = (req, res, next) => {
 router.get('/access', authenticateJWT, async (req, res) => {
     res.json({ admin: isAdminLike(req.user) || await isModuleAdmin(req.user, MODULE_KEY) });
 });
+// ===== Jeux de pause proposés (« Admin jeux ») =====
+// Réglage reunions_service.settings, clé « pause_games » : tableau JSON des jeux
+// activés. Absent = tous les jeux sont proposés.
+const PAUSE_GAMES = ['tetris', 'pacman', 'pacmanclassic', 'mariokart'];
+const { pool: pgPool } = require('../../shared/pg_db');
+router.get('/pause-games', authenticateJWT, async (req, res) => {
+    try {
+        const r = await pgPool.query(`SELECT value FROM reunions_service.settings WHERE key = 'pause_games'`);
+        let enabled = PAUSE_GAMES;
+        try {
+            const v = r.rows[0] ? JSON.parse(r.rows[0].value) : null;
+            if (Array.isArray(v)) enabled = PAUSE_GAMES.filter(g => v.includes(g));
+        } catch { /* valeur illisible : tous les jeux */ }
+        res.json({ games: PAUSE_GAMES, enabled });
+    } catch (e) {
+        console.error('[Réunions de service] pause-games:', e);
+        res.json({ games: PAUSE_GAMES, enabled: PAUSE_GAMES });
+    }
+});
+router.put('/pause-games', authenticateJWT, requireModuleAdmin, async (req, res) => {
+    try {
+        const list = Array.isArray(req.body?.enabled) ? req.body.enabled : null;
+        if (!list) return res.status(400).json({ message: 'enabled (tableau) requis' });
+        const enabled = PAUSE_GAMES.filter(g => list.includes(g));
+        await pgPool.query(
+            `INSERT INTO reunions_service.settings (key, value) VALUES ('pause_games', $1)
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+            [JSON.stringify(enabled)]
+        );
+        res.json({ games: PAUSE_GAMES, enabled });
+    } catch (e) {
+        console.error('[Réunions de service] pause-games (maj):', e);
+        res.status(500).json({ message: "Erreur lors de l'enregistrement des jeux" });
+    }
+});
+
 router.get('/templates', authenticateJWT, ctrl.listTemplates);
 router.get('/templates/:id', authenticateJWT, ctrl.getTemplate);
 router.post('/templates', authenticateJWT, requireModuleAdmin, ctrl.createTemplate);

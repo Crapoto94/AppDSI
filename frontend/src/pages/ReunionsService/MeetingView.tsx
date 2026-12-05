@@ -15,6 +15,7 @@ import TetrisPause from './TetrisPause';
 import PacmanPause from './PacmanPause';
 import PacmanClassicPause from './PacmanClassicPause';
 import MarioKartPause from './MarioKartPause';
+import { usePauseGames } from './usePauseGames';
 import KpiSnapshots from './KpiSnapshots';
 import type { KpiSnapshot } from './KpiSnapshots';
 import type { KpiConfig } from './KpiConfigurator';
@@ -274,6 +275,8 @@ export default function ReunionServiceMeetingView() {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const auth = useMemo(() => ({ headers: { Authorization: `Bearer ${token}` } }), [token]);
+    // Jeux proposés à la pause (réglage « Admin jeux » de la page des réunions)
+    const pauseGames = usePauseGames(token);
     const me = String(user?.username || '').toLowerCase();
 
     useEffect(() => { followingRef.current = following; }, [following]);
@@ -1439,29 +1442,31 @@ export default function ReunionServiceMeetingView() {
                                             <div style={{ flex: 1, minWidth: 200 }}>
                                                 <div style={{ fontWeight: 900, color: '#92400e', fontSize: '1rem' }}>Pause — jeux multijoueurs</div>
                                                 <div style={{ color: '#a16207', fontSize: '.82rem', marginTop: 2 }}>
-                                                    Chacun joue sur son écran. Le premier lance la partie, les autres rejoignent le lobby.
+                                                    {pauseGames.enabled.length > 0
+                                                        ? 'Chacun joue sur son écran. Le premier lance la partie, les autres rejoignent le lobby.'
+                                                        : "Aucun jeu n'est proposé pour les pauses."}
                                                 </div>
                                             </div>
-                                            <button className="rsv-btn"
+                                            {pauseGames.isEnabled('tetris') && <button className="rsv-btn"
                                                 onClick={() => setShowTetris({ itemId: displayedSection.id, sectionId: displayedSection.id, title: displayedSection.title })}
                                                 style={{ background: '#b45309', color: '#fff', fontWeight: 800 }}>
                                                 <Gamepad2 size={16} /> Tetris
-                                            </button>
-                                            <button className="rsv-btn"
+                                            </button>}
+                                            {pauseGames.isEnabled('pacman') && <button className="rsv-btn"
                                                 onClick={() => setShowPacman({ itemId: displayedSection.id, sectionId: displayedSection.id })}
                                                 style={{ background: '#1d4ed8', color: '#fff', fontWeight: 800 }}>
                                                 <Gamepad2 size={16} /> Glouton
-                                            </button>
-                                            <button className="rsv-btn"
+                                            </button>}
+                                            {pauseGames.isEnabled('pacmanclassic') && <button className="rsv-btn"
                                                 onClick={() => setShowPacmanClassic({ itemId: displayedSection.id, sectionId: displayedSection.id })}
                                                 style={{ background: '#ca8a04', color: '#fff', fontWeight: 800 }}>
                                                 <Gamepad2 size={16} /> Pac-Man
-                                            </button>
-                                            <button className="rsv-btn"
+                                            </button>}
+                                            {pauseGames.isEnabled('mariokart') && <button className="rsv-btn"
                                                 onClick={() => setShowMarioKart({ sectionId: displayedSection.id })}
                                                 style={{ background: '#dc2626', color: '#fff', fontWeight: 800 }}>
                                                 <Car size={16} /> Mario Kart
-                                            </button>
+                                            </button>}
                                         </div>
                                     ) : (
                                         <div style={{
