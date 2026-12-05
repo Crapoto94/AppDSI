@@ -7,6 +7,18 @@
  * Lectures : pgDb (wrapper). Écritures : pool (paramétré $1… pour UUID/JSONB).
  */
 const { pgDb, pool } = require('../../shared/database');
+const live = require('./reseau.live');
+
+// Une information de switch plus vieille que ce seuil est signalée « ancienne ».
+const STALE_MINUTES = 60;
+const rootCode = (code) => String(code || '').replace(/(B|L|EXT|ESP).*$/, '');
+const isStale = (iso, now = Date.now()) => !iso || now - new Date(iso).getTime() > STALE_MINUTES * 60000;
+
+/** Dernière synchronisation en base de l'API Liens réseau (cron quotidien 04h30) : date des données en repli. */
+async function fraicheur() {
+    const r = await pgDb.get(`SELECT last_sync_at, last_sync_status FROM hub.infra_apis WHERE key = 'reseau_links'`);
+    return { donnees_du: r?.last_sync_at || null, sync_statut: r?.last_sync_status || null };
+}
 
 // ─── Valeurs ENUM (validation) ────────────────────────────────────
 const LINK_TYPES = ['FIBRE', 'WAN', 'OPERATEUR', 'LASER'];
@@ -423,8 +435,35 @@ module.exports = {
     // ─── Sites avec état des switchs ─────────────────────────────────
     getSitesWithSwitches: async (req, res) => {
         try {
-            // Uniquement les sites racines (Sxxx, pas les sous-sites SxxxBxx, SxxxLxx, etc.)
-            // Tous les équipements des sous-sites sont agrégés sous le site parent via LIKE.
+            // Sites racines (Sxxx) ; les switchs des sous-sites (SxxxBxx, SxxxLxx…) y sont agrégés.
+            const roots = (await pool.query(`
+                SELECT code_bien AS site_code, nom, categorie, lat, lng FROM hub.sites
+                WHERE code_bien IS NOT NULL AND code_bien <> '' AND code_bien = regexp_replace(code_bien, '(B|L|EXT|ESP).*$', '')
+                ORDER BY code_bien`)).rows;
+            try {
+                const { switches, fetched_at } = await live.switches();
+                const now = Date.now();
+                const bySite = new Map(roots.map((r) => [r.site_code, { ...r, total_switchs: 0, switchs_ok: 0, switchs_ko: 0, switchs_anciens: 0, info_at: null, info_oldest: null, switchs: [] }]));
+                for (const sw of switches) {
+                    for (const code of new Set(sw.site_codes.map(rootCode))) {
+                        const site = bySite.get(code);
+                        if (!site) continue;
+                        site.total_switchs++;
+                        if (sw.online) site.switchs_ok++; else site.switchs_ko++;
+                        const stale = isStale(sw.info_at, now);
+                        if (stale) site.switchs_anciens++;
+                        if (sw.info_at && (!site.info_at || sw.info_at > site.info_at)) site.info_at = sw.info_at;
+                        if (sw.info_at && (!site.info_oldest || sw.info_at < site.info_oldest)) site.info_oldest = sw.info_at;
+                        site.switchs.push({ hostname: sw.hostname, status: sw.status, info_at: sw.info_at, ancien: stale });
+                    }
+                }
+                return res.json([...bySite.values()].filter((x) => x.total_switchs > 0)
+                    .map((x) => ({ ...x, source: 'live', fetched_at, stale_minutes: STALE_MINUTES,
+                        derniere_remontee: x.info_at, ne_remonte_plus: x.switchs_anciens === x.total_switchs })));
+            } catch (e) {
+                console.warn('[reseau] API switchs indisponible, repli sur la base :', e.message);
+            }
+            const { donnees_du: synced, sync_statut } = await fraicheur();
             const { rows } = await pool.query(`
                 SELECT
                     p.code_bien AS site_code,
@@ -445,13 +484,20 @@ module.exports = {
                 HAVING COUNT(e.id) > 0
                 ORDER BY p.code_bien
             `);
-            res.json(rows);
+            res.json(rows.map((r) => ({ ...r, source: 'base', sync_statut, info_at: synced, info_oldest: synced, fetched_at: synced, derniere_remontee: synced,
+                ne_remonte_plus: false, switchs_anciens: 0, stale_minutes: 26 * 60 })));
         } catch (e) { res.status(500).json({ message: e.message }); }
     },
 
     // ─── Liens switchs (alimentés par l'API Infra) ─────────────────
     getSwitchLinks: async (req, res) => {
         try {
+            try {
+                const { links } = await live.links();
+                return res.json(links.sort((a, b) => String(a.local_hostname || '').localeCompare(String(b.local_hostname || '')) || String(a.remote_hostname || '').localeCompare(String(b.remote_hostname || ''))));
+            } catch (e) {
+                console.warn('[reseau] API liens indisponible, repli sur la base :', e.message);
+            }
             const rows = await pgDb.all('SELECT * FROM hub_reseau.switch_links ORDER BY local_hostname, remote_hostname');
             res.json(rows);
         } catch (e) { res.status(500).json({ message: e.message }); }
@@ -507,26 +553,52 @@ module.exports = {
     // ─── Stats réseau ───────────────────────────────────────────────
     getStats: async (req, res) => {
         try {
-            const [nb_switch_links, nb_intra, nb_inter, nb_equip, nb_vlans, nb_sites] = await Promise.all([
-                pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links'),
-                pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links WHERE is_intra_site = true'),
-                pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links WHERE is_intra_site = false'),
-                pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.equipements'),
-                pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.vlans WHERE actif = true'),
-                pgDb.get(`SELECT COUNT(*)::int AS c FROM (
+            const nb_vlans = await pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.vlans WHERE actif = true');
+            let linksData = null, swData = null;
+            try { linksData = await live.links(); } catch (e) { console.warn('[reseau] stats : API liens indisponible :', e.message); }
+            try { swData = await live.switches(); } catch (e) { console.warn('[reseau] stats : API switchs indisponible :', e.message); }
+            const { donnees_du: synced, sync_statut: syncStatut } = await fraicheur();
+            let liens;
+            if (linksData) {
+                const l = linksData.links;
+                const sites = new Set();
+                l.forEach((x) => { if (x.local_site_id) sites.add(x.local_site_id); if (x.remote_site_id) sites.add(x.remote_site_id); });
+                liens = { liens_total: l.length, liens_intra: l.filter((x) => x.is_intra_site).length, liens_inter: l.filter((x) => !x.is_intra_site).length, sites_connectes: sites.size, liens_at: linksData.fetched_at, liens_source: 'live' };
+            } else {
+                const [t, i2, x, st] = await Promise.all([
+                    pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links'),
+                    pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links WHERE is_intra_site = true'),
+                    pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.switch_links WHERE is_intra_site = false'),
+                    pgDb.get(`SELECT COUNT(*)::int AS c FROM (
                             SELECT local_site_id AS s FROM hub_reseau.switch_links WHERE local_site_id IS NOT NULL
                             UNION
                             SELECT remote_site_id AS s FROM hub_reseau.switch_links WHERE remote_site_id IS NOT NULL
                           ) q`),
-            ]);
-            res.json({
-                liens_total: nb_switch_links.c,
-                liens_intra: nb_intra.c,
-                liens_inter: nb_inter.c,
-                equipements: nb_equip.c,
-                vlans_actifs: nb_vlans.c,
-                sites_connectes: (nb_sites.c || 0),
-            });
+                ]);
+                liens = { liens_total: t.c, liens_intra: i2.c, liens_inter: x.c, sites_connectes: st.c || 0, liens_at: synced, liens_source: 'base' };
+            }
+            let sw;
+            if (swData) {
+                const now = Date.now();
+                const dates = swData.switches.map((x) => x.info_at).filter(Boolean).sort();
+                sw = {
+                    equipements: swData.switches.length,
+                    switchs_online: swData.switches.filter((x) => x.online).length,
+                    switchs_offline: swData.switches.filter((x) => !x.online).length,
+                    switchs_anciens: swData.switches.filter((x) => isStale(x.info_at, now)).length,
+                    switchs_at: swData.fetched_at, switchs_info_max: dates[dates.length - 1] || null, switchs_source: 'live',
+                };
+            } else {
+                const e = await pgDb.get('SELECT COUNT(*)::int AS c FROM hub_reseau.equipements');
+                sw = { equipements: e.c, switchs_at: synced, switchs_source: 'base' };
+            }
+            const enDirect = sw.switchs_source === 'live' && liens.liens_source === 'live';
+            res.json({ ...liens, ...sw, vlans_actifs: nb_vlans.c, synchro_base_at: synced,
+                // date des données affichées : instant de la lecture live, sinon dernière synchro en base
+                donnees_du: enDirect ? sw.switchs_at : synced,
+                sync_statut: enDirect ? 'OK (live)' : syncStatut,
+                source: enDirect ? 'live' : 'base',
+                stale_minutes: enDirect ? STALE_MINUTES : 26 * 60 });
         } catch (e) { res.status(500).json({ message: e.message }); }
     },
 };

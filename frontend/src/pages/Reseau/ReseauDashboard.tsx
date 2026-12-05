@@ -12,7 +12,23 @@ import DxfImportDialog from './DxfImportDialog';
 import NetworkTopology from './NetworkTopology';
 import SynoptiqueReseau from './SynoptiqueReseau';
 import { useAuth } from '../../contexts/AuthContext';
-import { linkStyle } from './utils';
+import { linkStyle, fraicheur, dureeSeuil, DONNEE_ANCIENNE_HEURES } from './utils';
+
+/** « Données du … » : date/heure de la donnée, en ambre au-delà du seuil, en rouge si la dernière synchro a échoué. */
+function DateDonnees({ date, statut, prefixe = 'Données du', seuilMinutes = DONNEE_ANCIENNE_HEURES * 60, live = false }: { date?: string | null; statut?: string | null; prefixe?: string; seuilMinutes?: number; live?: boolean }) {
+  const f = fraicheur(date, seuilMinutes);
+  const echec = !!statut && /^ERREUR/i.test(statut);
+  const color = echec ? '#991b1b' : f.ancienne ? '#854d0e' : '#64748b';
+  const bg = echec ? '#fee2e2' : f.ancienne ? '#fef9c3' : 'transparent';
+  const titre = echec ? `Dernière synchronisation en échec : ${statut}`
+    : f.ancienne ? (live ? `Aucune information reçue depuis plus de ${dureeSeuil(seuilMinutes)} : équipement injoignable ou collecte arrêtée.`
+      : `Donnée de plus de ${dureeSeuil(seuilMinutes)} : la synchronisation quotidienne (04h30) n'a pas eu lieu ou ce site ne remonte plus.`) : undefined;
+  return (
+    <span title={titre} style={{ fontSize: 11.5, color, background: bg, borderRadius: 6, padding: bg === 'transparent' ? 0 : '1px 6px', whiteSpace: 'nowrap' }}>
+      {prefixe} {f.texte}{echec ? ' — synchro en échec' : f.ancienne ? ' — ancienne' : ''}
+    </span>
+  );
+}
 import type {
   NetworkLink, NetworkAccess, Duct, SiteRef, LinkType, Operator,
   IrfStack, Equipement, Vlan, LiaisonFO, ReseauStats, SwitchLink,
@@ -428,7 +444,13 @@ export default function ReseauDashboard() {
             <Network size={26} color="#2563eb" />
             <div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>Réseau Ville d'Ivry</h1>
-              <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>Infrastructure réseau — switchs &amp; liens synchronisés depuis l'API Infra (live)</p>
+              <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>
+                {stats?.source === 'live'
+                  ? "Infrastructure réseau — switchs & liens lus en direct dans l'API Liens réseau"
+                  : "Infrastructure réseau — switchs & liens de la synchronisation quotidienne (API Liens réseau injoignable)"}
+              </p>
+              {stats && <DateDonnees date={stats.donnees_du} statut={stats.sync_statut} prefixe={stats.source === 'live' ? 'Lu le' : 'Données du'}
+                seuilMinutes={stats.stale_minutes} live={stats.source === 'live'} />}
             </div>
           </div>
           {stats && (
@@ -996,8 +1018,8 @@ export default function ReseauDashboard() {
                   const hasSwitch = site.total_switchs > 0;
                   const allOk = site.switchs_ok === site.total_switchs;
                   const allKo = site.switchs_ko === site.total_switchs;
-                  const siteColor = !hasSwitch ? '#94a3b8' : allOk ? '#22c55e' : allKo ? '#ef4444' : '#f97316';
-                  const siteLabel = !hasSwitch ? 'Aucun switch' : allOk ? 'Tous OK' : allKo ? 'Tous HS' : 'Mixte';
+                  const siteColor = site.ne_remonte_plus ? '#f59e0b' : !hasSwitch ? '#94a3b8' : allOk ? '#22c55e' : allKo ? '#ef4444' : '#f97316';
+                  const siteLabel = site.ne_remonte_plus ? 'Ne remonte plus' : !hasSwitch ? 'Aucun switch' : allOk ? 'Tous OK' : allKo ? 'Tous HS' : 'Mixte';
                   return (
                     <div key={site.site_code} style={{
                       ...card, borderLeft: `4px solid ${siteColor}`,
@@ -1011,6 +1033,15 @@ export default function ReseauDashboard() {
                             <span style={{ width: 10, height: 10, borderRadius: '50%', background: siteColor, flexShrink: 0 }} />
                           </div>
                           <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.nom}</div>
+                          <DateDonnees date={site.derniere_remontee} statut={site.source === 'live' ? null : stats?.sync_statut}
+                            prefixe={site.ne_remonte_plus ? 'Dernière remontée le' : site.source === 'live' ? 'Infos du' : 'Données du'}
+                            seuilMinutes={site.stale_minutes} live={site.source === 'live'} />
+                          {!site.ne_remonte_plus && (site.switchs_anciens || 0) > 0 && (
+                            <div title={(site.switchs || []).filter(x => x.ancien).map(x => `${x.hostname} (${x.status}) : ${fraicheur(x.info_at).texte}`).join('\n')}
+                              style={{ fontSize: 11.5, color: '#854d0e', background: '#fef9c3', borderRadius: 6, padding: '1px 6px', marginTop: 2, display: 'inline-block' }}>
+                              {site.switchs_anciens} switch{(site.switchs_anciens || 0) > 1 ? 's' : ''} sans info depuis le {fraicheur(site.info_oldest).texte}
+                            </div>
+                          )}
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
                           <div style={{ fontSize: 24, fontWeight: 800, color: siteColor, lineHeight: 1 }}>{site.total_switchs}</div>
@@ -1043,7 +1074,9 @@ export default function ReseauDashboard() {
                         </div>
                       )}
                       {!hasSwitch && (
-                        <div style={{ fontSize: 12, color: '#94a3b8', fontStyle: 'italic' }}>Aucun switch référencé sur ce site</div>
+                        <div style={{ fontSize: 12, color: site.ne_remonte_plus ? '#854d0e' : '#94a3b8', fontStyle: 'italic' }}>
+                          {site.ne_remonte_plus ? "Plus aucun switch de ce site ne remonte de l'API Liens réseau" : 'Aucun switch référencé sur ce site'}
+                        </div>
                       )}
                     </div>
                   );
@@ -1055,19 +1088,22 @@ export default function ReseauDashboard() {
         {/* ══════════════════ TAB STATS ══════════════════ */}
         {tab === 'stats' && stats && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div><DateDonnees date={stats.donnees_du} statut={stats.sync_statut} seuilMinutes={stats.stale_minutes} live={stats.source === 'live'}
+              prefixe={stats.source === 'live' ? 'Indicateurs calculés en direct le' : 'Indicateurs calculés sur les données du'} /></div>
             {/* KPIs */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
               {[
-                ['Liens total',     stats.liens_total,     '#0f172a', 'Liens switch-à-switch'],
-                ['Intra-site',      stats.liens_intra,     '#6366f1', 'Liens entre switchs d’un même site'],
-                ['Inter-sites',     stats.liens_inter,     '#16a34a', 'Liens entre sites différents'],
-                ['Switchs',         stats.equipements,     '#8b5cf6', 'Équipements switch'],
-                ['Sites connectés', stats.sites_connectes, '#2563eb', 'Sites reliés par un lien'],
-              ].map(([label, value, color, desc]) => (
+                ['Liens total',     stats.liens_total,     '#0f172a', 'Liens switch-à-switch', stats.liens_at],
+                ['Intra-site',      stats.liens_intra,     '#6366f1', 'Liens entre switchs d’un même site', stats.liens_at],
+                ['Inter-sites',     stats.liens_inter,     '#16a34a', 'Liens entre sites différents', stats.liens_at],
+                ['Switchs',         stats.equipements,     '#8b5cf6', stats.switchs_offline != null ? `Équipements switch — ${stats.switchs_offline} hors ligne` : 'Équipements switch', stats.switchs_at],
+                ['Sites connectés', stats.sites_connectes, '#2563eb', 'Sites reliés par un lien', stats.liens_at],
+              ].map(([label, value, color, desc, at]) => (
                 <div key={label as string} style={{ ...card, borderTop: `3px solid ${color}`, textAlign: 'center' }}>
                   <div style={{ fontSize: 32, fontWeight: 800, color: color as string, lineHeight: 1.1 }}>{value}</div>
                   <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', marginTop: 4 }}>{label}</div>
                   <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{desc}</div>
+                  <div style={{ marginTop: 4 }}><DateDonnees date={(at as string) || stats.donnees_du} prefixe="au" seuilMinutes={stats.stale_minutes} live={stats.source === 'live'} /></div>
                 </div>
               ))}
             </div>

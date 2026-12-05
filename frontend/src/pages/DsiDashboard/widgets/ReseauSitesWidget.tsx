@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../../../contexts/AuthContext';
 import WidgetWrapper from './WidgetWrapper';
+import { fraicheur } from '../../Reseau/utils';
 
 interface SiteRow {
   site_code: string;
@@ -9,6 +10,12 @@ interface SiteRow {
   total_switchs: number;
   switchs_ok: number;
   switchs_ko: number;
+  source?: 'live' | 'base';
+  fetched_at?: string | null;
+  derniere_remontee?: string | null;
+  info_oldest?: string | null;
+  switchs_anciens?: number;
+  stale_minutes?: number;
 }
 
 export default function ReseauSitesWidget() {
@@ -38,6 +45,9 @@ export default function ReseauSitesWidget() {
   });
 
   const koSites = sites.filter(s => s.switchs_ko === s.total_switchs);
+  // date des données : instant de la lecture live (ou dernière synchro en repli)
+  const lu = fraicheur(sites[0]?.fetched_at, sites[0]?.stale_minutes);
+  const anciens = sites.reduce((n, s) => n + (s.switchs_anciens || 0), 0);
 
   return (
     <WidgetWrapper title="État des sites Réseau" loading={loading} error={error}>
@@ -62,6 +72,12 @@ export default function ReseauSitesWidget() {
             ))}
           </div>
 
+          {/* Date des données */}
+          <div style={{ fontSize: 18, color: lu.ancienne ? '#854d0e' : '#64748b' }}>
+            {sites[0]?.source === 'live' ? 'Lu en direct le' : 'Données du'} {lu.texte}
+            {anciens > 0 && <span style={{ marginLeft: 12, color: '#854d0e', background: '#fef9c3', borderRadius: 6, padding: '1px 8px' }}>{anciens} switch{anciens > 1 ? 's' : ''} sans info récente</span>}
+          </div>
+
           {/* Légende */}
           <div style={{ display: 'flex', gap: 24, fontSize: 22 }}>
             <span style={{ color: '#16a34a' }}>⬤ {allGreen} OK</span>
@@ -75,12 +91,13 @@ export default function ReseauSitesWidget() {
               const isMixed = site.switchs_ko > 0 && site.switchs_ok > 0;
               const color = isMixed ? '#f97316' : site.switchs_ko === site.total_switchs ? '#ef4444' : '#22c55e';
               return (
-                <div key={site.site_code} style={{
+                <div key={site.site_code} title={`${site.nom}\nInfos du ${fraicheur(site.derniere_remontee).texte}${site.switchs_anciens ? `\n${site.switchs_anciens} switch(s) sans info depuis le ${fraicheur(site.info_oldest).texte}` : ''}`} style={{
                   display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px',
                   background: `${color}15`, borderRadius: 7, border: `1px solid ${color}30`,
                 }}>
                   <span style={{ width: 16, height: 16, borderRadius: '50%', flexShrink: 0, background: color }} />
                   <span style={{ fontFamily: 'monospace', fontSize: 20, fontWeight: 600, color: '#1e293b', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.site_code}</span>
+                  {(site.switchs_anciens || 0) > 0 && <span title="Switch(s) sans information récente" style={{ fontSize: 16 }}>⏱</span>}
                   <span style={{ fontSize: 20, fontWeight: 700, color }}>{site.total_switchs}</span>
                 </div>
               );

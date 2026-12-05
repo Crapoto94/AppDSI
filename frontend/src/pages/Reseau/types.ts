@@ -158,6 +158,18 @@ export interface SiteWithSwitches {
   total_switchs: number;
   switchs_ok: number;
   switchs_ko: number;
+  /** Dernière fois qu'un switch du site est apparu dans l'API Liens réseau */
+  derniere_remontee?: string | null;
+  /** Plus aucun switch du site ne remonte de l'API */
+  ne_remonte_plus?: boolean;
+  /** 'live' : lu en direct dans l'API ; 'base' : repli sur la synchro quotidienne */
+  source?: 'live' | 'base';
+  /** Information la plus ancienne parmi les switchs du site */
+  info_oldest?: string | null;
+  /** Switchs du site sans information depuis plus de stale_minutes */
+  switchs_anciens?: number;
+  stale_minutes?: number;
+  switchs?: { hostname: string; status: string; info_at: string | null; ancien: boolean }[];
 }
 
 export interface ReseauStats {
@@ -167,6 +179,17 @@ export interface ReseauStats {
   equipements: number;
   vlans_actifs: number;
   sites_connectes: number;
+  /** Dernière synchronisation de l'API Liens réseau */
+  donnees_du?: string | null;
+  sync_statut?: string | null;
+  source?: 'live' | 'base';
+  stale_minutes?: number;
+  /** Instant de lecture des liens / des switchs (live) ou de la dernière synchro (base) */
+  liens_at?: string | null;
+  switchs_at?: string | null;
+  switchs_online?: number;
+  switchs_offline?: number;
+  switchs_anciens?: number;
 }
 
 export interface DxfCalque {
