@@ -1,5 +1,6 @@
-import { defineConfig } from 'vite'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import react from '@vitejs/plugin-react'
+import path from 'node:path'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -13,6 +14,11 @@ export default defineConfig({
     host: true,
     port: 5173,
     hmr: false,
+    // Le guide du support (/tickets/guide) importe ses Markdown depuis le dossier
+    // « Process tickets » à la racine du dépôt : on n'ouvre que ce dossier, en plus du projet.
+    fs: {
+      allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../Process tickets')],
+    },
     allowedHosts: ['po22038', 'PO22038', 'dsihub.ivry.local', 'magapp.ivry.local'],
     proxy: {
       // Lobby WebSocket du jeu Mario Kart 64 (doit précéder /api pour le ws).

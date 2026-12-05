@@ -66,6 +66,7 @@ import TicketCreate from './pages/Tickets/TicketCreate';
 import TicketAdmin from './pages/Tickets/TicketAdmin';
 import TicketAdminPage from './pages/Tickets/TicketAdminPage';
 import TicketsStats from './pages/Tickets/TicketsStats';
+import TicketGuide from './pages/Tickets/TicketGuide';
 import ChatEcole from './pages/Tickets/ChatEcole';
 import AdminGED from './pages/AdminGED';
 import PublicTicketReply from './pages/PublicTicketReply';
@@ -257,6 +258,9 @@ function App() {
         <Route path="/tickets" element={<PrivateRoute path="/tickets"><TicketsDashboard /></PrivateRoute>} />
         <Route path="/tickets/stats" element={<PrivateRoute path="/tickets"><TicketsStats /></PrivateRoute>} />
         <Route path="/tickets/admin" element={<PrivateRoute path="/tickets"><TicketAdminPage /></PrivateRoute>} />
+        <Route path="/tickets/guide" element={<PrivateRoute path="/tickets"><TicketGuide /></PrivateRoute>} />
+        <Route path="/tickets/guide/arbitrages" element={<PrivateRoute path="/tickets"><TicketGuide /></PrivateRoute>} />
+        <Route path="/tickets/guide/itil" element={<PrivateRoute path="/tickets"><TicketGuide /></PrivateRoute>} />
         <Route path="/tickets/new" element={<PrivateRoute path="/tickets"><TicketCreate /></PrivateRoute>} />
         <Route path="/tickets/:id" element={<PrivateRoute path="/tickets"><TicketDetail /></PrivateRoute>} />
         <Route path="/chatecole" element={<PrivateRoute path="/tickets"><ChatEcole /></PrivateRoute>} />

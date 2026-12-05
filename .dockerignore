@@ -1,5 +1,5 @@
-# Contexte de build racine (utilisé par parapheur-dmz/Dockerfile).
-# On garde le contexte léger : le build n'a besoin que du dossier frontend/.
+# Contexte de build racine (utilisé par parapheur-dmz/Dockerfile et frontend/Dockerfile).
+# On garde le contexte léger : ces builds n'ont besoin que de frontend/ et « Process tickets/ ».
 
 **/node_modules
 **/dist
@@ -20,3 +20,6 @@ backend/prets
 backend/service-fait
 vol
 dip
+tmp
+uploads
+graphify-out

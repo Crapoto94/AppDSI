@@ -1086,6 +1086,12 @@ export default function TicketsDashboard() {
             </a>
           )}
           {['superadmin', 'superadmins', 'admin', 'supervisor', 'superviseur', 'technician', 'tech'].includes((resolvedRole ?? user?.role ?? '').toLowerCase().trim()) && (
+            <a href="/tickets/guide" title="Guide du support : traiter un ticket de bout en bout"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 18px', border: '1px solid #a7f3d0', borderRadius: 8, background: '#ecfdf5', color: '#065f46', fontWeight: 700, fontSize: 14, textDecoration: 'none', cursor: 'pointer' }}>
+              📘 Guide
+            </a>
+          )}
+          {['superadmin', 'superadmins', 'admin', 'supervisor', 'superviseur', 'technician', 'tech'].includes((resolvedRole ?? user?.role ?? '').toLowerCase().trim()) && (
             <button onClick={() => { setShowAutoActions(true); setAaStep(0); setAaSelected(null); setAaSearch(''); setAaError(''); setAaSuccess(''); setAaAdWarning(''); const tk = localStorage.getItem('token'); axios.get('/api/tickets/auto-actions/settings', { headers: { Authorization: `Bearer ${tk}` } }).then(r => { setAaSettings(r.data); setAaSettingsDraft(r.data); }).catch(() => {}); }}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 18px', border: '1px solid #fbbf24', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
               ⚡ Actions auto

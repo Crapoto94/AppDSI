@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" font-family="Segoe UI, system-ui, sans-serif">
+  <title>Incidents et problème : soigner le symptôme, puis la cause</title>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+  <rect width="900" height="300" fill="#ffffff"/>
+  <text x="450" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#1e3a5f">Incident ou problème ?</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="30" y="64" width="190" height="52" rx="10" fill="#e0f2fe" stroke="#0284c7"/><text x="125" y="88" fill="#0c4a6e" font-weight="700">Incident n°1</text><text x="125" y="105" font-size="11" fill="#0369a1">lundi · impression KO</text>
+    <rect x="30" y="126" width="190" height="52" rx="10" fill="#e0f2fe" stroke="#0284c7"/><text x="125" y="150" fill="#0c4a6e" font-weight="700">Incident n°2</text><text x="125" y="167" font-size="11" fill="#0369a1">mardi · impression KO</text>
+    <rect x="30" y="188" width="190" height="52" rx="10" fill="#e0f2fe" stroke="#0284c7"/><text x="125" y="212" fill="#0c4a6e" font-weight="700">Incident n°3</text><text x="125" y="229" font-size="11" fill="#0369a1">jeudi · impression KO</text>
+    <rect x="350" y="110" width="200" height="86" rx="12" fill="#fef9c3" stroke="#ca8a04"/><text x="450" y="142" fill="#713f12" font-weight="700">Problème</text><text x="450" y="162" fill="#713f12">la cause commune</text><text x="450" y="180" font-size="11" fill="#a16207">dès 3 tickets : on l'ouvre</text>
+    <rect x="680" y="110" width="190" height="86" rx="12" fill="#dcfce7" stroke="#16a34a"/><text x="775" y="142" fill="#14532d" font-weight="700">Correction définitive</text><text x="775" y="162" fill="#14532d">la panne ne revient plus</text>
+  </g>
+  <g stroke="#94a3b8" stroke-width="2" marker-end="url(#a)" fill="none">
+    <path d="M221 90 C290 90, 300 140, 348 145"/><path d="M221 152 L348 152"/><path d="M221 214 C290 214, 300 165, 348 160"/>
+    <line x1="551" y1="153" x2="678" y2="153"/>
+  </g>
+  <g font-size="12" text-anchor="middle">
+    <text x="125" y="270" fill="#0369a1">Gestion des incidents : rétablir vite</text>
+    <text x="125" y="286" fill="#64748b">(contournement accepté)</text>
+    <text x="610" y="270" fill="#a16207">Gestion des problèmes : supprimer la cause</text>
+    <text x="610" y="286" fill="#64748b">pour tous ceux qui pourraient être touchés</text>
+  </g>
+</svg>

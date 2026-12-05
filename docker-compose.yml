@@ -92,8 +92,9 @@ services:
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      # Racine du dépôt : le frontend embarque aussi le dossier « Process tickets » (guide du support)
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: appdsi-frontend
     ports:
       # Mappe le port 5173 du conteneur (configuré dans nginx.conf) vers le port 5173 de l'hôte
