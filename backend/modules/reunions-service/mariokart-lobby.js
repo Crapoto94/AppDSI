@@ -43,14 +43,22 @@ const CHAR_NAMES = {
 };
 const CHAR_ORDER = Object.keys(CHAR_NAMES);
 
+/** Personnages attribués automatiquement, dans l'ordre d'arrivée (pas de choix). */
 function playersOf(room) {
-    return room.members.map(p => ({ id: p.id, name: p.name, char: p.char })).sort((a, b) => a.id - b.id);
+    const used = new Set();
+    const list = room.members.map(p => {
+        let c = CHAR_ORDER.includes(p.char) ? p.char : '';
+        if (!c || used.has(c)) c = CHAR_ORDER.find(x => !used.has(x)) || CHAR_ORDER[0];
+        used.add(c);
+        return { id: p.id, name: p.name, char: c };
+    });
+    return list.sort((a, b) => a.id - b.id);
 }
 
-/** Joueurs simulés (mode test) : remplissent le lobby/la grille jusqu'au nombre choisi. */
+/** Joueurs simulés (mode test) : complètent le lobby/la grille jusqu'à 8. */
 function botsOf(room) {
     if (!room.test) return [];
-    const used = new Set(room.members.map(p => p.char));
+    const used = new Set(playersOf(room).map(p => p.char));
     const free = CHAR_ORDER.filter(c => !used.has(c));
     const count = Math.max(0, Math.min(room.max, MAX_ROOM_PLAYERS) - room.members.length);
     return free.slice(0, count).map((c, i) => ({
@@ -75,7 +83,8 @@ function broadcastRoom(room) {
     const countdown = room.deadline ? Math.max(0, Math.ceil((room.deadline - Date.now()) / 1000)) : -1;
     const players = displayPlayers(room);
     const host = Math.min(...room.members.map(p => p.id));
-    for (const p of room.members) send(p, { t: 'room', code: room.code, you: p.id, host, players, countdown, max: room.max });
+    // max = nombre réel de joueurs présents : le lobby n'affiche pas de places vides.
+    for (const p of room.members) send(p, { t: 'room', code: room.code, you: p.id, host, players, countdown, max: players.length });
 }
 
 function startMsg(room, p) {
@@ -160,32 +169,38 @@ function hello(c, m) {
     c.char = clean(m.char, 12);
     c.meeting = clean(m.meeting, 48);
     const version = clean(m.version, 16);
-    const max = Math.min(MAX_ROOM_PLAYERS, Math.max(2, Number(m.players) || 2));
     const mode = clean(m.mode, 16) || 'vs';
     const test = m.test === '1' || m.test === 'true' || m.test === true;
+
+    // Le nombre de joueurs n'est plus choisi : une seule salle ouverte par
+    // réunion/mode, capacité 8, et la course démarre avec les présents à la fin
+    // du compte à rebours.
     let room = null;
+    let blocked = null;
     for (const r of rooms.values()) {
-        if (!r.started && r.meeting === c.meeting && r.version === version && r.max === max && r.mode === mode && r.members.length < r.max) {
-            room = r;
-            break;
-        }
+        if (r.meeting !== c.meeting || r.version !== version || r.mode !== mode) continue;
+        if (!r.started && r.members.length < r.max) { room = r; break; }
+        blocked = blocked || r;
+    }
+    if (!room && blocked) {
+        send(c, { t: 'error', message: blocked.started ? 'Partie déjà en cours.' : 'Partie complète (8 joueurs maximum).' });
+        return;
     }
     if (!room) {
         room = {
-            code: freshCode(), max, mode, version, meeting: c.meeting, test,
+            code: freshCode(), max: MAX_ROOM_PLAYERS, mode, version, meeting: c.meeting, test,
             course: clean(m.course, 40), seed: 0, members: [],
             started: false, go: false, deadline: 0, timer: null, created: Date.now(), startedAt: 0,
         };
         rooms.set(room.code, room);
-        // Mode test : démarre seul (1 vrai joueur + IA) après 3 s.
-        room.deadline = Date.now() + (test ? 3000 : AUTO_START_SECS * 1000);
     }
     const used = new Set(room.members.map(p => p.id));
     c.id = 1;
     while (used.has(c.id)) c.id++;
     c.room = room.code;
     room.members.push(c);
-    if (room.members.length >= room.max) return start(room);
+    // Chaque nouvel arrivant relance le compte à rebours.
+    room.deadline = Date.now() + (room.test ? 3000 : AUTO_START_SECS * 1000);
     broadcastRoom(room);
     schedule(room);
 }

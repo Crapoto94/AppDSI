@@ -172,11 +172,10 @@ function handleConnection(io, socket) {
     socket.on('rs_mariokart_setup', (payload = {}) => {
         const id = parseInt(payload.meetingId, 10);
         if (!id) return;
-        const players = Math.min(8, Math.max(2, parseInt(payload.players, 10) || 2));
+        // Plus de choix du nombre de joueurs ni du personnage : seuls le circuit
+        // et le moteur sont partagés.
         const setup = {
-            players,
             track: String(payload.track || 'mario').slice(0, 24),
-            char: String(payload.char || 'mario').slice(0, 16),
             cc: ['50', '100', '150', 'extra'].includes(String(payload.cc)) ? String(payload.cc) : '150',
         };
         mariokartSetups.set(id, setup);
