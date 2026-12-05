@@ -721,6 +721,29 @@ async function listAgents({ modele, q, statut, direction, service, grade, catego
     }));
 }
 
+/** Recherche d'un agent (nom, matricule, e-mail, identifiant AD) : son évaluateur (valideur) et les agents qu'il évalue. */
+async function agentLookup(q) {
+    await ensureSchema();
+    const term = String(q || '').trim().toLowerCase();
+    if (term.length < 2) return { agents: [] };
+    const like = `%${term}%`;
+    const brief = (r) => r && ({ matricule: r.matricule, nom: r.nom_prenom, service: r.service, poste: r.poste, email: r.email || '', ad_username: r.ad_username || '', a_conserver: !!r.a_conserver });
+    const found = await pgDb.all(
+        `SELECT * FROM hub_entretiens.base_agents
+          WHERE LOWER(nom_prenom) LIKE ? OR LOWER(matricule) LIKE ? OR LOWER(COALESCE(email,'')) LIKE ? OR LOWER(COALESCE(ad_username,'')) LIKE ?
+          ORDER BY a_conserver DESC, nom_prenom LIMIT 15`, [like, like, like, like]);
+    const out = [];
+    for (const a of found) {
+        const evaluateur = a.valideur_matricule
+            ? brief(await pgDb.get('SELECT * FROM hub_entretiens.base_agents WHERE matricule = ?', [a.valideur_matricule]))
+            : null;
+        const evalues = await pgDb.all(
+            'SELECT * FROM hub_entretiens.base_agents WHERE valideur_matricule = ? AND a_conserver ORDER BY nom_prenom', [a.matricule]);
+        out.push({ ...brief(a), direction: String(a.chemin || '').split(String.fromCharCode(92))[0], evaluateur, evalues: evalues.map(brief) });
+    }
+    return { agents: out };
+}
+
 /** Vue globale : agents à évaluer + valideurs qu'ils référencent (même s'ils ne sont pas eux-mêmes à évaluer), avec leur valideur. */
 async function tree() {
     await ensureSchema();
@@ -1124,7 +1147,7 @@ async function setValideurAndSync(matricule, valideurMatricule, actor) {
 
 module.exports = {
     ensureSchema, importWorkbook, parseAgents, parseTemplates, unitCode, computeCandidates, sameIdentity,
-    loadTemplateCache, modeleOfEntretien, invalidateBaseCache, tree, startAdRefresh, listAgents, stats, listTemplates, setValideur, searchValideurs, searchAd, linkAd, meValideur, meMatricule, delegatedIdentities, plannerIdentities, listDelegations, addDelegation, removeDelegation, attachInfo,
+    loadTemplateCache, modeleOfEntretien, invalidateBaseCache, tree, startAdRefresh, listAgents, agentLookup, stats, listTemplates, setValideur, searchValideurs, searchAd, linkAd, meValideur, meMatricule, delegatedIdentities, plannerIdentities, listDelegations, addDelegation, removeDelegation, attachInfo,
     isAboveInBase, equipeEntretiens, pilotageEntretiens, candidatesForAgent, setValideurAndSync, syncEntretiens, linkValideursAd, linkEvaluatorAd, setEmail, purgeLegacyEntretiens,
     rapprocherAd,
     adJob: job,

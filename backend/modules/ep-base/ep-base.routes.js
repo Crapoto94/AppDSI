@@ -46,6 +46,7 @@ router.get('/stats', authenticateJWT, requireAdmin, wrap(async (req, res) => res
 router.get('/tree', authenticateJWT, requireAdmin, wrap(async (req, res) => res.json({ nodes: await svc.tree() })));
 router.get('/templates', authenticateJWT, requireAdmin, wrap(async (req, res) => res.json({ templates: await svc.listTemplates() })));
 router.get('/agents', authenticateJWT, requireAdmin, wrap(async (req, res) => res.json({ agents: await svc.listAgents(req.query) })));
+router.get('/agent-lookup', authenticateJWT, requireAdmin, wrap(async (req, res) => res.json(await svc.agentLookup(req.query.q))));
 router.get('/valideurs/search', authenticateJWT, requireAdmin, wrap(async (req, res) => res.json({ valideurs: await svc.searchValideurs(req.query.q) })));
 router.post('/import', authenticateJWT, requireAdmin, upload.single('file'), wrap(async (req, res) => {
     if (!req.file) return res.status(400).json({ message: 'Aucun fichier reçu.' });

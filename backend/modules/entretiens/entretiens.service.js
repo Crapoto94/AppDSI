@@ -89,6 +89,17 @@ async function getActor(req) {
             }
         } catch (e) { /* ignore */ }
     }
+    // Pas d'e-mail dans le JWT ni dans hub.users : on prend celui de la base des agents (par identifiant AD),
+    // puis l'adresse standard de la collectivité, comme pour « Afficher en tant que ».
+    if (!actor.email && actor.username) {
+        try {
+            const b = await pgDb.get("SELECT email FROM hub_entretiens.base_agents WHERE LOWER(ad_username) = LOWER(?) AND COALESCE(email, '') <> '' LIMIT 1", [actor.username]);
+            if (b?.email) actor.email = String(b.email).trim();
+        } catch (e) { /* ignore */ }
+        if (!actor.email && /^[a-z0-9._-]+$/i.test(actor.username)) {
+            try { actor.email = `${actor.username}@${require('../../shared/ad_helper').EMAIL_DOMAIN}`; } catch (e) { /* ignore */ }
+        }
+    }
     // « Afficher en tant que » : le journal garde le vrai auteur
     if (u.impersonatedBy) { actor.impersonatedBy = u.impersonatedBy; actor.impersonatorName = u.impersonatorName; }
     return actor;
