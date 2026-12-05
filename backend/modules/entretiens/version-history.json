@@ -1,8 +1,21 @@
 {
   "module": "entretiens",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "date": "2026-12-05",
   "releases": [
+    {
+      "version": "1.5.0",
+      "date": "2026-12-05",
+      "commit": "30110949",
+      "groups": {
+        "nouveautes": [
+          "Suppression d'une planification d'entretien (invitation Outlook annulée)",
+          "Recherche d'agent en tête de Réglages > Agents"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "1.4.0",
       "date": "2026-12-05",
