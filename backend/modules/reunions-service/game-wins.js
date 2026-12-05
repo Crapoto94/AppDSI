@@ -1,4 +1,4 @@
-/** Victoires des jeux de pause (Tetris, Pac-Man), conservées pour le classement global. */
+/** Victoires des jeux de pause (Tetris, Glouton), conservées pour le classement global. */
 const { pool } = require('../../shared/database');
 
 /** Le vainqueur est le premier aux points. Une partie en solo ne compte pas. */

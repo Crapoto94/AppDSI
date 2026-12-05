@@ -1446,7 +1446,7 @@ export default function ReunionServiceMeetingView() {
                                             <button className="rsv-btn"
                                                 onClick={() => setShowPacman({ itemId: displayedSection.id, sectionId: displayedSection.id })}
                                                 style={{ background: '#1d4ed8', color: '#fff', fontWeight: 800 }}>
-                                                <Gamepad2 size={16} /> Pac-Man
+                                                <Gamepad2 size={16} /> Glouton
                                             </button>
                                         </div>
                                     ) : (

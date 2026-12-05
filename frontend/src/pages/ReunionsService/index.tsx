@@ -583,7 +583,7 @@ export default function ReunionsServiceIndex() {
                             <Search size={16} /> Recherche transverse
                         </button>
                         {isAdmin && (
-                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris et Pac-Man sans réunion en cours">
+                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris et Glouton sans réunion en cours">
                                 <Gamepad2 size={16} /> Test jeux
                             </button>
                         )}
@@ -763,7 +763,7 @@ export default function ReunionsServiceIndex() {
                         <p style={{ margin: '0 0 14px', fontSize: '.85rem', color: '#64748b' }}>Partie de 2 minutes, hors réunion. Les victoires ne sont pas comptées au classement.</p>
                         <div style={{ display: 'flex', gap: 10 }}>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('tetris')}><Gamepad2 size={16} /> Tetris</button>
-                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Pac-Man</button>
+                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Glouton</button>
                         </div>
                     </div>
                 </div>

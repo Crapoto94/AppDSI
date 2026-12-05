@@ -1,4 +1,4 @@
-/** Pac-Man multijoueur des pauses de réunion : une salle par pause, comme pour Tetris. */
+/** Glouton (jeu de poursuite multijoueur) des pauses de réunion : une salle par pause, comme pour Tetris. */
 const { PacmanGame } = require('./pacman');
 const { recordWin } = require('./game-wins');
 
