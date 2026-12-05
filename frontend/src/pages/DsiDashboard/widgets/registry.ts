@@ -467,6 +467,23 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     defaultSize: { w: 5, h: 3 },
     minSize: { w: 3, h: 2 },
   },
+  // ── Cartographie du SI ────────────────────────────────────────────────
+  {
+    key: 'carto_kpi',
+    label: 'Cartographie du SI — KPIs',
+    description: 'Applications, flux, serveurs, complétude des fiches, applications critiques, sans chef de projet, OS obsolètes',
+    module: 'Cartographie',
+    defaultSize: { w: 6, h: 2 },
+    minSize: { w: 4, h: 2 },
+  },
+  {
+    key: 'carto_completude',
+    label: 'Cartographie — fiches à compléter',
+    description: 'Applications dont la fiche cartographique est la moins complète (et leur chef de projet)',
+    module: 'Cartographie',
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+  },
   {
     key: 'securisation_kpi',
     label: 'Plan de sécurisation — KPIs',

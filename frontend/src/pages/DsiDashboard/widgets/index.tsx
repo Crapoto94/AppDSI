@@ -53,6 +53,8 @@ const ReunionsServiceServiceWorkloadWidget = lazy(() => import('./ReunionsServic
 const RhDepartsWidget = lazy(() => import('./RhDepartsWidget'));
 const SecurisationIndicateursWidget = lazy(() => import('./SecurisationIndicateursWidget'));
 const SecurisationKpiWidget = lazy(() => import('./SecurisationKpiWidget'));
+const CartoKpiWidget = lazy(() => import('./CartoKpiWidget'));
+const CartoCompletudeWidget = lazy(() => import('./CartoCompletudeWidget'));
 const SecurisationChantiersWidget = lazy(() => import('./SecurisationChantiersWidget'));
 const SecurisationCouvertureWidget = lazy(() => import('./SecurisationCouvertureWidget'));
 
@@ -118,6 +120,8 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   reunions_service_service_workload: ReunionsServiceServiceWorkloadWidget,
   rh_departs:              RhDepartsWidget,
   securisation_kpi:        SecurisationKpiWidget,
+  carto_kpi:               CartoKpiWidget,
+  carto_completude:        CartoCompletudeWidget,
   securisation_indicateurs: SecurisationIndicateursWidget,
   securisation_chantiers:  SecurisationChantiersWidget,
   securisation_couverture: SecurisationCouvertureWidget,

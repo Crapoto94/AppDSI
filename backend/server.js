@@ -6887,6 +6887,9 @@ app.use('/api/dsi-dashboard', require('./modules/dsi-dashboard/dsi-dashboard.rou
 // Plan de sécurisation (suivi des chantiers cybersécurité, correspondance ReCyF / NIS2)
 app.use('/api/securisation', require('./modules/securisation/securisation.routes'));
 
+// Cartographie du SI (vues applicative, flux, technique, physique, sécurité, documents) — reprise intégrale de Mercator
+app.use('/api/carto', require('./modules/carto/carto.routes'));
+
 // Entretiens professionnels annuels (module public : chaque agent voit son EP)
 app.use('/api/entretiens', require('./modules/entretiens/entretiens.routes'));
 app.use('/api/reunions-service', require('./modules/reunions-service/reunions-service.routes'));

@@ -102,6 +102,10 @@ All new modules should be placed in `backend/modules/` and registered in `server
 
 GLPI is **no longer connected** — the app is now autonomous. The `glpi.*` schema is a legacy mirror; `hub_tickets.*` is the live system. Routes under `/api/glpi/` remain for historical imports only.
 
+### Cartographie du SI (`backend/modules/carto/`, `frontend/src/pages/Cartographie/`)
+
+Replaces Mercator: Mercator is only a temporary import source. Disconnect it once AppDSI has full CRUD and Mercator-equivalent updating. Never write back to Mercator. The "Par secteur d'activité" view (`carto.secteurs.js`, `carto.pptx.js`, `VueSecteurs.tsx`) is now the original of the DSI domain schemas; the PowerPoint files are no longer maintained. **Before working on it, read `docs/CARTO-SECTEURS-TACHES.md`**: it holds the user's decisions on zones, badges, the socle and domains, plus the remaining tasks. The maintenance CLI is `backend/modules/carto/tools/secteurs-tool.js`.
+
 ### Mail collector (`backend/modules/mail_collector/`)
 
 Tickets are created from O365 emails via `MailCollectorService`. Key behavior:

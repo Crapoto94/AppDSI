@@ -50,6 +50,7 @@ const MODULES_REGISTRY = [
     { key: 'fast',        title: 'Actions rapides',       icon: 'Zap',         description: 'Gestes rapides du quotidien : nouveau ticket, tâche, mot de passe par SMS, gestion de compte AD et analyse mail.', url: '/fast' },
     { key: 'entretiens',  title: 'Entretiens professionnels', icon: 'ClipboardCheck', description: 'Campagne annuelle des entretiens professionnels : préparation de l’agent, évaluation et compte rendu.', url: '/entretiens', is_public: true },
     { key: 'reunions-service', title: 'Réunions de service', icon: 'Presentation', description: 'Modèles de réunions, préparation des rubriques et tenue en direct synchronisée (maître du temps).', url: '/reunions-service' },
+    { key: 'carto',        title: 'Cartographie du SI',    icon: 'Map',         description: 'Cartographie applicative et technique : applications, flux, dépendances, hébergement, sécurité (DICT) et schémas — remplace Mercator.', url: '/cartographie' },
     { key: 'securisation', title: 'Plan de sécurisation', icon: 'Shield',      description: 'Suivi des chantiers cybersécurité et correspondance avec le référentiel ANSSI (NIS2).', url: '/plan-securisation' },
 ];
 
