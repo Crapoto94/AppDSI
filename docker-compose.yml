@@ -83,6 +83,10 @@ services:
       # de build du backend (./backend), donc non embarqué dans l'image — on le
       # monte en lecture seule.
       - ./docs:/app/docs:ro
+      # Guide du support (/tickets/guide) : fichiers Markdown de référence, en
+      # lecture seule. Les modifications faites dans /admin/tickets vont en base
+      # (hub_tickets.guide_docs) : on n'écrit jamais dans le dépôt du serveur.
+      - "./Process tickets:/app/process-tickets:ro"
       # Dossier de logs pour éviter les conflits de montage de fichiers inexistants
       - ./backend/logs:/app/logs
     networks:

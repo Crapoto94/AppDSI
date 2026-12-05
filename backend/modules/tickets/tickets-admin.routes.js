@@ -2014,4 +2014,7 @@ router.post('/test-teams-webhook', authenticateJWT, authenticateTicketAdmin, asy
     }
 });
 
+// ─── Guide du support : fichiers Markdown modifiables en ligne ──
+router.use(require('./guide-docs.routes'));
+
 module.exports = router;

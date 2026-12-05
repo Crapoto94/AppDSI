@@ -6,11 +6,12 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import AutoResolution from '../Admin/AutoResolution';
 import ResponseTemplatesAdmin from './ResponseTemplatesAdmin';
 import KnowledgeBaseAdmin from './KnowledgeBaseAdmin';
+import GuideDocsEditor from './GuideDocsEditor';
 import RequestFormFieldRenderer from '../../components/RequestFormFieldRenderer';
 import { FIELD_TYPE_LABELS, REQUEST_FORM_ICON_PRESETS } from '../../components/requestFormTypes';
 import type { FormFieldDef, FormFieldType, ServiceDirectionDef } from '../../components/requestFormTypes';
 import DynamicIcon from '../../components/DynamicIcon';
-type Tab = 'categories' | 'category_mapping' | 'sla' | 'rules' | 'vip' | 'journal' | 'templates' | 'triggers' | 'technicians' | 'groups' | 'group_mapping' | 'escalade' | 'roles' | 'params' | 'closure' | 'live_config' | 'satisfaction' | 'auto_resolution' | 'response_auto' | 'knowledge_base' | 'teams' | 'form_requests';
+type Tab = 'categories' | 'category_mapping' | 'sla' | 'rules' | 'vip' | 'journal' | 'templates' | 'triggers' | 'technicians' | 'groups' | 'group_mapping' | 'escalade' | 'roles' | 'params' | 'closure' | 'live_config' | 'satisfaction' | 'auto_resolution' | 'response_auto' | 'knowledge_base' | 'teams' | 'form_requests' | 'guide';
 
 const btn = (active: boolean): React.CSSProperties => ({
   padding: '8px 16px', border: 'none', borderRadius: 8, cursor: 'pointer',
@@ -20,7 +21,8 @@ const btn = (active: boolean): React.CSSProperties => ({
 });
 
 export default function TicketAdmin() {
-  const [tab, setTab] = useState<Tab>('categories');
+  // ?tab=guide (lien depuis la visionneuse du guide) ouvre directement l'onglet
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).get('tab') as Tab) || 'categories');
   const [categories, setCategories] = useState<any[]>([]);
   const [slas, setSlas] = useState<any[]>([]);
   const [rules, setRules] = useState<any[]>([]);
@@ -183,6 +185,7 @@ export default function TicketAdmin() {
     { key: 'satisfaction', label: '⭐ Satisfaction' },
     { key: 'response_auto', label: '💬 Réponses auto' },
     { key: 'knowledge_base', label: '📚 Base documentaire' },
+    { key: 'guide',          label: '📘 Guide du support' },
     { key: 'teams',          label: '🔄 Teams' },
     { key: 'form_requests',  label: '📋 Formulaires de demande' },
   ];
@@ -218,6 +221,7 @@ export default function TicketAdmin() {
         {tab === 'auto_resolution' && <div style={{ margin: -24 }}><AutoResolution /></div>}
         {tab === 'response_auto' && <ResponseTemplatesAdmin />}
         {tab === 'knowledge_base' && <KnowledgeBaseAdmin />}
+        {tab === 'guide' && <GuideDocsEditor />}
         {tab === 'teams' && <TeamsConfig />}
         {tab === 'form_requests' && <FormRequestsManager />}
         {tab === 'live_config' && (
