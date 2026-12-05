@@ -1,0 +1,808 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Méthode projets Ivry</title><style>body{font-family:Segoe UI,system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 24px;color:#1e293b;line-height:1.55;background:#f8fafc}
+h1{color:#1f3c78;border-bottom:3px solid #1f3c78;padding-bottom:8px}h2{color:#1f3c78;margin-top:36px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}h3{color:#334155;margin-top:24px}
+table{border-collapse:collapse;width:100%;margin:12px 0;background:#fff;font-size:14px}th,td{border:1px solid #e2e8f0;padding:7px 10px;text-align:left;vertical-align:top}th{background:#eef2ff;color:#1e3a8a}
+blockquote{margin:12px 0;padding:10px 16px;background:#fff;border-left:4px solid #6366f1;border-radius:6px;color:#334155}blockquote p{margin:4px 0}code{background:#eef2ff;padding:1px 5px;border-radius:4px}hr{border:none;border-top:1px solid #e2e8f0;margin:28px 0}</style></head><body><h1>Méthode de conduite des projets numériques — méthode Ivry, fondée sur PRINCE2</h1>
+<blockquote>
+<p>Ville d’Ivry-sur-Seine · Direction des systèmes d’information · version de décembre 2026
+Méthode pour des chefs de projet qui mènent plusieurs dossiers de front, en plus de l’exploitation.
+Elle s’applique dans le Hub DSI (<code>/portefeuille-projets</code>), qui contrôle chaque fiche et signale ce qui manque.
+Consultable dans le Hub : Portefeuille projets › 📘 Guide.</p>
+</blockquote>
+<hr>
+<h2>En bref</h2>
+<p><strong>La méthode Ivry est PRINCE2 (version 7, AXELOS) rendu simple.</strong> Elle est construite sur les <strong>cinq piliers</strong> de PRINCE2 et respecte ses <strong>sept principes</strong>. Elle garde l’esprit de PRINCE2 et réduit la paperasse au minimum : une fiche dans le Hub, cinq livrables (note d’opportunité, charte, note d’arbitrage, plan projet, fiche de clôture), un journal et un plan de communication d’une page.</p>
+<table>
+<thead>
+<tr>
+<th>Pilier PRINCE2</th>
+<th>La question</th>
+<th>La réponse Ivry, en une ligne</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>1. Principes</strong></td>
+<td>Quelles règles ne négocie-t-on jamais ?</td>
+<td>Les 7 principes, chacun traduit en un geste simple (§ 1)</td>
+</tr>
+<tr>
+<td><strong>2. Personnes</strong></td>
+<td>Qui décide, qui fait, qui est informé ?</td>
+<td>Trois noms, un COPIL, un plan de communication (§ 2)</td>
+</tr>
+<tr>
+<td><strong>3. Pratiques</strong></td>
+<td>Que faut-il gérer en continu ?</td>
+<td>Une fiche, cinq livrables, une météo, un journal (§ 3)</td>
+</tr>
+<tr>
+<td><strong>4. Processus</strong></td>
+<td>Comment le projet avance-t-il ?</td>
+<td>Six étapes, un COPIL à chaque jalon (§ 4)</td>
+</tr>
+<tr>
+<td><strong>5. Contexte</strong></td>
+<td>Jusqu’où appliquer la méthode ?</td>
+<td><strong>Toujours proportionné à l’enjeu</strong>, et réajusté en cours de projet (§ 5)</td>
+</tr>
+</tbody></table>
+<p><strong>Le minimum vital du chef de projet</strong> : 15 minutes par projet et par semaine pour la fiche, 15 minutes toutes les deux semaines pour la météo et le journal, un relevé de décisions sous 48 heures après chaque COPIL. Le reste est proportionné à l’enjeu.</p>
+<p><strong>Légende des pastilles</strong> :</p>
+<table>
+<thead>
+<tr>
+<th>Pastille</th>
+<th>Signification</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>🟣 <strong>PRINCE2</strong></td>
+<td>Ce que demande PRINCE2</td>
+</tr>
+<tr>
+<td>🟠 <strong>Allègement</strong></td>
+<td>Ce que la méthode Ivry simplifie, et pourquoi</td>
+</tr>
+<tr>
+<td>🎚️ <strong>Adapter</strong></td>
+<td>Rappel du pilier 5 : comment proportionner ce point à l’enjeu du projet</td>
+</tr>
+<tr>
+<td>⚪ <strong>Outil</strong></td>
+<td>Mode d’emploi du Hub</td>
+</tr>
+</tbody></table>
+<hr>
+<h2>1. Pilier 1 — Les sept principes</h2>
+<p>Un projet qui respecte les sept principes est conduit selon PRINCE2, même avec des documents légers. Ce sont les seules règles <strong>non négociables</strong> de la méthode, quel que soit le niveau du projet.</p>
+<h3>1.1 Justification continue — « Le projet vaut-il toujours la peine ? »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Le projet doit rester désirable, viable et réalisable du début à la fin. Sinon, on l’arrête.</p>
+</blockquote>
+<ul>
+<li>Au départ, la <strong>note d’opportunité</strong> dit pourquoi : besoin, bénéfices attendus, coût complet.</li>
+<li><strong>À chaque COPIL</strong>, le commanditaire répond à une question : « le projet vaut-il toujours d’être mené ? » La réponse figure au relevé de décisions.</li>
+<li>Si le bénéfice disparaît ou si le coût dépasse l’arbitrage, le chef de projet alerte le commanditaire. <strong>Arrêter un projet devenu injustifié est une bonne décision, pas un échec.</strong></li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : trois lignes dans la fiche (besoin, bénéfice, coût). Projet DG : note d’opportunité complète et coût sur cinq ans.</p>
+</blockquote>
+<h3>1.2 Tirer les leçons de l’expérience — « Qu’a-t-on appris ? »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — On cherche les leçons au départ, on les note pendant, on les transmet à la fin.</p>
+</blockquote>
+<ul>
+<li><strong>Avant</strong> : relire les fiches de clôture des projets comparables (consultables dans le Hub) avant d’écrire la charte.</li>
+<li><strong>Pendant</strong> : noter au journal ce qui marche et ce qui coince (une ligne suffit).</li>
+<li><strong>À la fin</strong> : la fiche de clôture comporte une rubrique « ce que nous referions, ce que nous éviterions ».</li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : une ligne d’enseignement à la clôture. Projet DG : retour d’expérience présenté au comité d’arbitrage et de suivi.</p>
+</blockquote>
+<h3>1.3 Rôles définis — « Qui décide, qui fait ? »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Le métier, les utilisateurs et le fournisseur sont représentés, et chacun connaît son rôle.</p>
+</blockquote>
+<ul>
+<li><strong>Trois noms avant toute étude</strong> : un directeur commanditaire (il décide et porte le bénéfice), un référent métier (il représente les utilisateurs), un chef de projet DSI (il conduit le projet).</li>
+<li>Les rôles détaillés et le RACI sont au § 2.</li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Petit projet : une même personne peut cumuler commanditaire et référent métier. Projet DG : un élu ou un DGA siège au COPIL.</p>
+</blockquote>
+<h3>1.4 Gérer par séquences — « On avance étape par étape »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Le projet est découpé en séquences ; on ne passe à la suivante qu’avec l’accord de la direction du projet.</p>
+</blockquote>
+<ul>
+<li>Six étapes dans le Hub (§ 4). Le passage aux jalons majeurs (arbitrage, lancement de la réalisation, mise en service, clôture) est <strong>autorisé par le COPIL</strong>.</li>
+<li>À chaque jalon, on fait le point : ce qui est fait, ce qui reste, les risques, le plan de la séquence suivante.</li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : deux jalons suffisent (lancement, mise en service). Grand projet : une séquence par lot.</p>
+</blockquote>
+<h3>1.5 Gérer par exception — « On ne remonte que si on sort des clous »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Chaque niveau dispose de tolérances (délai, coût, périmètre). Tant qu’on reste dedans, on n’embête pas le niveau supérieur ; au-delà, on remonte.</p>
+</blockquote>
+<ul>
+<li><strong>Tolérances du projet</strong> : à la planification, le COPIL fixe une marge de délai et de coût (par défaut : 1 mois et 10 % du coût arbitré).</li>
+<li><strong>Dépassement prévu</strong> : le chef de projet adresse au commanditaire une <strong>note d’exception</strong> sous 8 jours (cause, options, recommandation), sans attendre le COPIL suivant.</li>
+<li><strong>Tolérances du portefeuille</strong> : au-delà de 70 points ou des seuils de coût (§ 3.2), la décision remonte à la DG.</li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : un courriel au commanditaire tient lieu de note d’exception. Projet DG : un dépassement qui franchit les seuils DG revient devant la DG.</p>
+</blockquote>
+<h3>1.6 Orientation produits — « On sait ce qu’on doit livrer »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — On définit les livrables et leurs critères d’acceptation avant de les produire.</p>
+</blockquote>
+<ul>
+<li>La charte dit <strong>ce qui sera livré</strong> et <strong>comment le métier vérifiera</strong> que c’est bon (critères de recette).</li>
+<li>Les livrables de gestion suivent les gabarits du guide ; la recette est prononcée par PV (VA, puis VSR).</li>
+</ul>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : une liste « livré quand… » de trois à cinq lignes. Grand projet : cahier de recette.</p>
+</blockquote>
+<h3>1.7 Adapter au contexte — « Ni trop, ni trop peu »</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — La méthode s’adapte au projet, jamais l’inverse.</p>
+</blockquote>
+<ul>
+<li>Ce principe est le pilier 5 : voir § 5. Il est rappelé dans chaque section par la pastille 🎚️.</li>
+</ul>
+<hr>
+<h2>2. Pilier 2 — Personnes</h2>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Un projet réussit par les personnes : leadership, conduite du changement, relations avec les parties prenantes.</p>
+</blockquote>
+<h3>2.1 Qui fait quoi</h3>
+<table>
+<thead>
+<tr>
+<th>Rôle</th>
+<th>Rôle PRINCE2</th>
+<th>Responsabilités</th>
+<th>Ne fait pas</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Direction générale</td>
+<td>Direction de portefeuille</td>
+<td>Arbitre les projets DG, fixe les priorités entre directions, reçoit chaque trimestre le compte rendu du portefeuille</td>
+<td>Le suivi au quotidien</td>
+</tr>
+<tr>
+<td>Directeur commanditaire</td>
+<td><em>Executive</em></td>
+<td>Porte le besoin et le bénéfice, préside le COPIL, libère les agents, valide la recette, signe les messages aux agents</td>
+<td>Déléguer la décision au chef de projet DSI</td>
+</tr>
+<tr>
+<td>Référent métier</td>
+<td><em>Senior User</em></td>
+<td>Décrit les processus, mobilise les utilisateurs, organise les tests, relaie l’information dans son service</td>
+<td>Choisir seul la solution technique</td>
+</tr>
+<tr>
+<td>DSI</td>
+<td><em>Senior Supplier</em></td>
+<td>Engage les moyens techniques et les prestataires</td>
+<td>Décider à la place du métier</td>
+</tr>
+<tr>
+<td>Chef de projet DSI</td>
+<td><em>Project Manager</em></td>
+<td>Cadre, chiffre, planifie, tient la fiche, le journal et l’espace documentaire, anime le COTECH, prépare le COPIL</td>
+<td>Arbitrer une question métier ou budgétaire</td>
+</tr>
+<tr>
+<td>PMO</td>
+<td><em>Project Support</em> et assurance</td>
+<td>Tient le portefeuille, anime notation et revues, prépare arbitrages et revue trimestrielle DG, relance les fiches incomplètes</td>
+<td>Piloter les projets à la place des chefs de projet</td>
+</tr>
+<tr>
+<td>DPD, RSSI, finances</td>
+<td>Assurance spécialisée</td>
+<td>Avis avant arbitrage sur données personnelles, sécurité, coût complet</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>🟠 <strong>Allègement</strong> — Le chef de projet DSI cumule souvent <em>Project Manager</em> et <em>Team Manager</em>. Un prestataire siège au COTECH ; au COPIL, la DSI le représente.</p>
+</blockquote>
+<p><strong>RACI des livrables</strong> (R réalise, A approuve, C consulté, I informé)</p>
+<table>
+<thead>
+<tr>
+<th>Livrable</th>
+<th>Commanditaire</th>
+<th>Référent métier</th>
+<th>Chef de projet DSI</th>
+<th>PMO</th>
+<th>DG</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Note d’opportunité</td>
+<td>R/A</td>
+<td>C</td>
+<td>C</td>
+<td>C</td>
+<td>I</td>
+</tr>
+<tr>
+<td>Charte projet</td>
+<td>A</td>
+<td>C</td>
+<td>R</td>
+<td>C</td>
+<td>I</td>
+</tr>
+<tr>
+<td>Note d’arbitrage</td>
+<td>C</td>
+<td>I</td>
+<td>R</td>
+<td>C</td>
+<td>A (projet DG)</td>
+</tr>
+<tr>
+<td>Plan projet</td>
+<td>A</td>
+<td>C</td>
+<td>R</td>
+<td>I</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Journal du projet</td>
+<td>I</td>
+<td>C</td>
+<td>R</td>
+<td>I</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Plan de communication</td>
+<td>A</td>
+<td>R</td>
+<td>C</td>
+<td>I</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Fiche de clôture</td>
+<td>A</td>
+<td>C</td>
+<td>R</td>
+<td>C</td>
+<td>I (projet DG)</td>
+</tr>
+</tbody></table>
+<p>La reprise en exploitation est acceptée par le <strong>service support</strong> et le <strong>SIRS</strong>, consultés pour la fiche de clôture.</p>
+<h3>2.2 Informer et accompagner : le plan de communication minimal</h3>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Approche de gestion de la communication et conduite du changement.</p>
+</blockquote>
+<p>Chaque projet dépose dès la planification un plan de communication d’une page, avec pour chaque moment le public, le canal et la date. Le commanditaire signe les messages qui engagent sa direction.</p>
+<table>
+<thead>
+<tr>
+<th>Moment</th>
+<th>Message</th>
+<th>Par qui, vers qui</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Lancement</td>
+<td>Pourquoi le projet, ce qui va changer, calendrier, qui contacter</td>
+<td>Commanditaire → agents concernés</td>
+</tr>
+<tr>
+<td>Après chaque COPIL</td>
+<td>Relevé de décisions sous 48 h, déposé dans l’espace projet</td>
+<td>Chef de projet DSI → membres du COPIL et référent</td>
+</tr>
+<tr>
+<td>Avant la mise en service</td>
+<td>Date, formation, assistance, ce qui s’arrête (J-15 puis J-2)</td>
+<td>Référent métier → utilisateurs</td>
+</tr>
+<tr>
+<td>Après la mise en service</td>
+<td>Premier bilan, réponses aux questions (J+30)</td>
+<td>Référent métier et chef de projet DSI</td>
+</tr>
+<tr>
+<td>Chaque trimestre</td>
+<td>Lettre du portefeuille : décisions de la DG, projets lancés et livrés</td>
+<td>PMO → directions</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : lancement et mise en service suffisent. Projet qui change le travail de nombreux agents : ajouter formation, accompagnement des encadrants, point à J+90.</p>
+</blockquote>
+<hr>
+<h2>3. Pilier 3 — Pratiques</h2>
+<p>Les sept pratiques PRINCE2 sont ce qu’on gère en continu. La méthode Ivry en fait <strong>un outil simple chacune</strong>, tenu dans le Hub.</p>
+<table>
+<thead>
+<tr>
+<th>Pratique PRINCE2</th>
+<th>La question</th>
+<th>L’outil Ivry</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Cas d’affaire</td>
+<td>Pourquoi ?</td>
+<td>Note d’opportunité, notation sur 100, décision d’arbitrage</td>
+</tr>
+<tr>
+<td>Organisation</td>
+<td>Qui ?</td>
+<td>Trois noms, COPIL, RACI (§ 2)</td>
+</tr>
+<tr>
+<td>Plans</td>
+<td>Comment, quand, combien ?</td>
+<td>Plan projet : lots, jalons, ressources, coût</td>
+</tr>
+<tr>
+<td>Qualité</td>
+<td>Qu’est-ce qui est acceptable ?</td>
+<td>Critères de recette dans la charte, PV de VA et VSR</td>
+</tr>
+<tr>
+<td>Risques</td>
+<td>Que peut-il arriver ?</td>
+<td>Météo et risques dans la fiche ; registre simple pour un projet DG</td>
+</tr>
+<tr>
+<td>Problèmes et changements</td>
+<td>Que fait-on des imprévus ?</td>
+<td>Journal du projet ; changement de périmètre validé en COPIL</td>
+</tr>
+<tr>
+<td>Progression</td>
+<td>Où en est-on ?</td>
+<td>Météo toutes les 2 semaines, tolérances, note d’exception</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>🟠 <strong>Allègement</strong> — Pas de document séparé par pratique (approches qualité, risques, configuration, registres) : la fiche, le journal et cinq livrables en tiennent lieu, comme PRINCE2 le permet.</p>
+</blockquote>
+<h3>3.1 Cinq livrables, un journal et un plan de communication</h3>
+<table>
+<thead>
+<tr>
+<th>Temps du projet</th>
+<th>Livrable</th>
+<th>Rédigé par</th>
+<th>Contenu</th>
+<th>Équivalent PRINCE2</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Demande</td>
+<td><strong>Note d’opportunité</strong></td>
+<td><strong>Commanditaire</strong></td>
+<td>Pourquoi et pour quoi : besoin, objectif, bénéfices, conséquences de l’inaction, échéance (1 à 2 pages)</td>
+<td><em>Project Mandate</em></td>
+</tr>
+<tr>
+<td>2. Étude DSI</td>
+<td><strong>Charte projet</strong></td>
+<td><strong>Chef de projet DSI</strong></td>
+<td>Périmètre, livrables et critères d’acceptation, organisation, coût complet, calendrier, tolérances, risques, exploitation future</td>
+<td><em>Project Brief</em>, <em>Business Case</em></td>
+</tr>
+<tr>
+<td>3. Arbitrage</td>
+<td><strong>Note d’arbitrage</strong> + décision tracée</td>
+<td>Chef de projet DSI avec le PMO</td>
+<td>Score, cas de saisine DG, coût complet, avis DPD/RSSI ; décision, date, conditions</td>
+<td>Autorisation du projet</td>
+</tr>
+<tr>
+<td>4. Planification</td>
+<td><strong>Plan projet</strong></td>
+<td>Chef de projet DSI</td>
+<td>Lots, jalons, ressources, COPIL, tolérances, recette, bascule, préparation de l’exploitation</td>
+<td><em>Project Initiation Documentation</em></td>
+</tr>
+<tr>
+<td>5. Clôture</td>
+<td><strong>Fiche de clôture</strong></td>
+<td><strong>Chef de projet DSI</strong></td>
+<td>Bilan ; <strong>transfert en exploitation au support et au SIRS</strong> (fiches d’exploitation, procédures) ; enseignements</td>
+<td><em>End Project Report</em>, <em>Lessons Report</em></td>
+</tr>
+<tr>
+<td>Tout au long</td>
+<td><strong>Journal du projet</strong></td>
+<td>Chef de projet DSI</td>
+<td>Décisions, actions, événements, enseignements</td>
+<td><em>Daily Log</em></td>
+</tr>
+<tr>
+<td>Tout au long</td>
+<td><strong>Plan de communication minimal</strong></td>
+<td>Référent métier avec le chef de projet</td>
+<td>Qui informer, quand, par quel canal, qui s’en charge (1 page)</td>
+<td><em>Communication Management Approach</em></td>
+</tr>
+</tbody></table>
+<p><strong>La clôture met fin au maintien en condition opérationnelle (MCO) par l’équipe projet.</strong> Le service support et le SIRS reprennent l’application avec ses fiches d’exploitation et ses procédures ; le COPIL prononce la clôture une fois cette reprise acceptée.</p>
+<p>Les gabarits de chaque livrable, avec leurs rubriques obligatoires et facultatives, sont dans l’onglet « Gabarits des livrables » du guide.</p>
+<blockquote>
+<p>🎚️ <strong>Adapter</strong> — Mini-projet : la fiche du Hub tient lieu de note d’opportunité et de charte ; seule la fiche de clôture (rubriques ★) est déposée. Projet DG : les cinq livrables complets.</p>
+</blockquote>
+<h3>3.2 Cas d’affaire du portefeuille : notation sur 100 et projets DG</h3>
+<p>Chaque critère est noté de 1 à 5 ; le score additionne les valeurs <em>note ÷ 5 × poids</em>. Plus la note est élevée, plus l’enjeu est fort (pour faisabilité, dépendances, complexité et coût, 5 = le plus difficile ou coûteux). Le chef de projet propose, le métier commente, le comité de portefeuille valide.</p>
+<table>
+<thead>
+<tr>
+<th>Critère</th>
+<th>Poids</th>
+<th>Note 1</th>
+<th>Note 5</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Alignement stratégique</td>
+<td>15</td>
+<td>Aucun lien affiché</td>
+<td>Priorité du mandat ou axe du schéma directeur</td>
+</tr>
+<tr>
+<td>Valeur métier / usagers</td>
+<td>15</td>
+<td>Confort de quelques agents</td>
+<td>Gain net pour les habitants ou un service entier</td>
+</tr>
+<tr>
+<td>Obligation réglementaire</td>
+<td>15</td>
+<td>Aucune</td>
+<td>Obligation avec échéance proche</td>
+</tr>
+<tr>
+<td>Urgence</td>
+<td>10</td>
+<td>Peut attendre plus de 2 ans</td>
+<td>À engager dans les 6 mois</td>
+</tr>
+<tr>
+<td>Risque si non réalisé</td>
+<td>10</td>
+<td>Gêne limitée</td>
+<td>Arrêt de service, faille ou sanction</td>
+</tr>
+<tr>
+<td>Faisabilité</td>
+<td>10</td>
+<td>Solution éprouvée, équipe disponible</td>
+<td>Solution et ressources incertaines</td>
+</tr>
+<tr>
+<td>Impact transverse</td>
+<td>10</td>
+<td>Un seul service</td>
+<td>Plusieurs directions ou toute la ville</td>
+</tr>
+<tr>
+<td>Dépendances</td>
+<td>5</td>
+<td>Autonome</td>
+<td>Bloqué par d’autres chantiers</td>
+</tr>
+<tr>
+<td>Complexité</td>
+<td>5</td>
+<td>Mise en œuvre simple</td>
+<td>Interfaces, reprise de données, changement lourds</td>
+</tr>
+<tr>
+<td>Coût estimatif</td>
+<td>5</td>
+<td>Faible</td>
+<td>Élevé, avec charges récurrentes</td>
+</tr>
+</tbody></table>
+<p><strong>Un projet est « projet DG » dès que son score atteint 70/100</strong>, ou, quel que soit le score :</p>
+<ul>
+<li>investissement de plus de 100 000 € TTC ou charge récurrente de plus de 25 000 €/an (détecté d’après les coûts saisis) ;</li>
+<li>arbitrage entre directions, ou désaccord entre le métier et la DSI ;</li>
+<li>engagement du mandat ou impact direct et visible pour les habitants ;</li>
+<li>données sensibles à grande échelle, ou intelligence artificielle touchant les usagers ;</li>
+<li>création de postes, ou arrêt d’un projet déjà arbitré par la DG.</li>
+</ul>
+<p><strong>Décision</strong> : retenu, retenu sous conditions, différé (avec date de réexamen), refusé (avec motif), saisie dans la fiche avec sa date. Cinq questions la guident : cap (mandat, schéma directeur), obligation et risque, bénéfice mesurable, coût complet sur 5 ans, capacité à faire.</p>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Le seuil de 70 points et les cas de saisine sont les <strong>tolérances du portefeuille</strong> (principe 5).</p>
+<p>🟠 <strong>Allègement</strong> — La notation vient de la méthode de gestion de portefeuille de la même famille (MoP), pas de PRINCE2 lui-même.</p>
+<p>⚪ <strong>Outil</strong> — Les cas de saisine se cochent dans la fiche (« Coût et arbitrage ») ; le projet DG porte le badge <strong>DG</strong> et se filtre par « Arbitrage : Projets DG / Autres projets ».</p>
+</blockquote>
+<h3>3.3 Documentation centralisée</h3>
+<p>Tout document est déposé dans l’espace documentaire du projet, <strong>sous son type normalisé</strong>, avec ses versions : c’est ce qui permet au Hub de vérifier sa présence.</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Document</th>
+<th>Obligatoire</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Demande</td>
+<td>Note d’opportunité (type « Fiche de demande »)</td>
+<td>Oui</td>
+</tr>
+<tr>
+<td>Étude DSI</td>
+<td>Charte projet</td>
+<td>Oui</td>
+</tr>
+<tr>
+<td>Arbitrage</td>
+<td>Note d’arbitrage</td>
+<td>Oui</td>
+</tr>
+<tr>
+<td>Planification</td>
+<td>Plan projet ; plan de communication minimal</td>
+<td>Oui ; oui</td>
+</tr>
+<tr>
+<td>Tout au long</td>
+<td>Journal du projet (volet Journal) ; comptes rendus de COPIL et COTECH</td>
+<td>Oui ; conseillé</td>
+</tr>
+<tr>
+<td>Recette</td>
+<td>PV de VA, PV de VSR</td>
+<td>Oui</td>
+</tr>
+<tr>
+<td>Clôture</td>
+<td>Fiche de clôture, avec fiches d’exploitation et procédures du support</td>
+<td>Oui</td>
+</tr>
+<tr>
+<td>Clôture</td>
+<td>Documentation utilisateur</td>
+<td>Conseillé</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — Documents typés, versionnés et validés : c’est le registre qualité et la gestion de configuration de PRINCE2.</p>
+</blockquote>
+<hr>
+<h2>4. Pilier 4 — Processus</h2>
+<h3>4.1 Six étapes, contrôlées par le Hub</h3>
+<table>
+<thead>
+<tr>
+<th>Étape Ivry</th>
+<th>Processus PRINCE2</th>
+<th>Ce qui se passe</th>
+<th>Contrôlé par le Hub</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Demande</td>
+<td>Élaborer le projet</td>
+<td>Le métier exprime le besoin et l’objectif</td>
+<td>⛔ commanditaire, ⛔ chef de projet DSI, objectif (≥ 30 caractères)</td>
+</tr>
+<tr>
+<td>2. Étude DSI</td>
+<td>Élaborer le projet</td>
+<td>Faisabilité, chiffrage, avis DPD et RSSI</td>
+<td>⛔ référent métier, bénéfices attendus, ⛔ coût, date de fin visée, ⛔ notation complète, note d’opportunité / charte</td>
+</tr>
+<tr>
+<td>3. Arbitrage</td>
+<td>Diriger le projet</td>
+<td>Décision par la DSI ou la DG</td>
+<td>Décision tracée (⛔ pour un projet DG) ; note d’arbitrage</td>
+</tr>
+<tr>
+<td>4. Planification</td>
+<td>Initialiser le projet</td>
+<td>Découpage, jalons, tolérances, COPIL</td>
+<td>Dates, au moins un jalon, COPIL et membres (⛔ pour un projet DG), météo, plan projet, plan de communication</td>
+</tr>
+<tr>
+<td>5. Réalisation, recette</td>
+<td>Contrôler une séquence ; gérer la livraison des produits ; gérer une limite de séquence</td>
+<td>Travaux, tests, COPIL de jalon, validation métier</td>
+<td>⛔ date de fin non dépassée, fiche et journal mis à jour depuis moins de 45 jours</td>
+</tr>
+<tr>
+<td>6. Clôture</td>
+<td>Clore le projet</td>
+<td>Bilan, transfert au support et au SIRS, enseignements</td>
+<td>Fiche de clôture (⛔ en phase « En clôture »)</td>
+</tr>
+</tbody></table>
+<p>Le processus <strong>Diriger le projet</strong> (le COPIL) couvre toute la durée : il autorise le lancement, chaque séquence, les exceptions et la clôture.</p>
+<blockquote>
+<p>⚪ <strong>Outil</strong> — Une information manquante affiche ⚠️, un manque bloquant ⛔, dans la colonne d’alertes et en tête de la fiche ; le bouton « ⚠️ Infos manquantes » liste les projets concernés. Règles : <code>backend/modules/projets/gouvernance.js</code> ; audit : <code>node backend/scripts/audit-completude-projets.js</code>.</p>
+<p>🎚️ <strong>Adapter</strong> — Une demande courante ne passe pas par ces étapes ; un mini-projet n’est contrôlé que sur le socle (§ 5). Un projet en pause indique ses conditions de réouverture.</p>
+</blockquote>
+<h3>4.2 Le rythme du chef de projet</h3>
+<table>
+<thead>
+<tr>
+<th>Quand</th>
+<th>Quoi</th>
+<th>Temps</th>
+<th>Équivalent PRINCE2</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Chaque semaine</td>
+<td>Mettre à jour tâches, jalons et avancement</td>
+<td>15 min par projet</td>
+<td>Contrôler une séquence</td>
+</tr>
+<tr>
+<td>Toutes les 2 semaines</td>
+<td>Météo, risques, blocages ; une entrée au journal</td>
+<td>15 min</td>
+<td><em>Highlight Report</em>, <em>Daily Log</em></td>
+</tr>
+<tr>
+<td>À chaque COPIL</td>
+<td>Ordre du jour 5 jours avant ; relevé de décisions sous 48 h, avec la réponse à « le projet vaut-il toujours d’être mené ? »</td>
+<td>1 h</td>
+<td>Gérer une limite de séquence</td>
+</tr>
+<tr>
+<td>Chaque mois</td>
+<td>Lever les alertes « informations manquantes »</td>
+<td>30 min</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Chaque trimestre</td>
+<td>Projet DG : vérifier la fiche avant le comité d’arbitrage et de suivi</td>
+<td>30 min</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h3>4.3 Instances</h3>
+<table>
+<thead>
+<tr>
+<th>Instance</th>
+<th>Membres</th>
+<th>Rythme</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Comité d’arbitrage et de suivi des projets</td>
+<td>DG, DSI, PMO</td>
+<td>4 par an</td>
+<td>Arbitrer les projets DG, suivre leur avancement, recevoir le compte rendu des autres projets ; poursuivre, recadrer ou arrêter</td>
+</tr>
+<tr>
+<td>Comité de portefeuille (DSI)</td>
+<td>DSI, PMO ; RSSI et DPD au besoin</td>
+<td>Mensuel</td>
+<td>Valider les scores, arbitrer sous le seuil, ajuster la charge, préparer le comité DG</td>
+</tr>
+<tr>
+<td>Revue de projets</td>
+<td>PMO, chefs de projet</td>
+<td>Toutes les 2 semaines au plus</td>
+<td>Avancement, retards, risques, blocages, fiches incomplètes</td>
+</tr>
+<tr>
+<td>COPIL projet (<em>Project Board</em>)</td>
+<td>Commanditaire (préside), référent métier, chef de projet DSI ; élu ou DGA pour un projet DG</td>
+<td>Aux jalons, au moins 2 fois par an</td>
+<td>Autoriser les séquences, fixer les tolérances, trancher, prononcer recette et mise en service</td>
+</tr>
+<tr>
+<td>COTECH projet</td>
+<td>Chef de projet DSI, référent métier, prestataires</td>
+<td>Selon le projet</td>
+<td>Choix techniques et fonctionnels, travaux, tests, préparation du COPIL</td>
+</tr>
+</tbody></table>
+<p><strong>Revue trimestrielle DG</strong> : le PMO la prépare depuis le portefeuille (Exporter › « Imprimer la revue trimestrielle DG ») : arbitrages demandés, décisions des trois derniers mois, avancement des projets DG, compte rendu des autres projets, points d’attention, qualité des fiches.</p>
+<blockquote>
+<p>🟠 <strong>Allègement</strong> — Le comité DG et la revue trimestrielle relèvent de la gestion de portefeuille (MoP), au-dessus de PRINCE2.</p>
+<p>🎚️ <strong>Adapter</strong> — Hors projet DG, un COPIL léger suffit : 30 minutes aux jalons, éventuellement accolé à une réunion de direction.</p>
+</blockquote>
+<hr>
+<h2>5. Pilier 5 — Adapter au contexte, tout le temps</h2>
+<blockquote>
+<p>🟣 <strong>PRINCE2</strong> — La méthode s’adapte à la taille, au risque, à la complexité et à l’environnement du projet. Une méthode trop lourde n’est pas appliquée ; une méthode trop légère laisse passer les risques.</p>
+</blockquote>
+<h3>5.1 Quatre niveaux d’exigence</h3>
+<table>
+<thead>
+<tr>
+<th>Niveau</th>
+<th>Exemples</th>
+<th>Ce qui est exigé</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Demande courante</strong> (hors méthode)</td>
+<td>Matériel, licence, copieur, incident</td>
+<td>Traitée par la DSI sans notation, via les tickets</td>
+</tr>
+<tr>
+<td><strong>Mini-projet</strong></td>
+<td>Paramétrage, petit déploiement, quelques semaines</td>
+<td>Le socle : commanditaire, chef de projet, objectif, date de fin ; deux jalons ; bilan d’une demi-page ; les 7 principes en version courte</td>
+</tr>
+<tr>
+<td><strong>Projet</strong></td>
+<td>Nouvelle application, refonte d’un processus</td>
+<td>Les cinq livrables, le plan de communication, un COPIL léger, la notation</td>
+</tr>
+<tr>
+<td><strong>Projet DG</strong></td>
+<td>Score ≥ 70 ou cas de saisine</td>
+<td>Tout le projet, plus : COPIL avec élu ou DGA, registre des risques simple, arbitrage et suivi trimestriel par la DG</td>
+</tr>
+</tbody></table>
+<h3>5.2 Réajuster en cours de projet</h3>
+<p>Le niveau n’est pas fixé une fois pour toutes. <strong>À chaque COPIL de jalon</strong>, le commanditaire et le chef de projet se posent trois questions :</p>
+<ol>
+<li><strong>L’enjeu a-t-il changé ?</strong> (coût, périmètre, nombre d’agents ou d’usagers touchés, risque) → monter ou descendre de niveau. Un mini-projet qui grossit devient un projet ; un projet qui franchit un seuil DG est soumis à la DG.</li>
+<li><strong>Le dispositif est-il proportionné ?</strong> → alléger ce qui n’apporte rien (un COTECH devenu inutile), renforcer ce qui manque (un registre des risques si les incidents se multiplient).</li>
+<li><strong>Le contexte a-t-il changé ?</strong> → nouveau prestataire, réalisation en mode agile, contrainte réglementaire, réorganisation d’un service : on adapte la communication, les rôles et les tolérances.</li>
+</ol>
+<p>La décision est notée au relevé de décisions et au journal.</p>
+<blockquote>
+<p>🟠 <strong>Allègement</strong> — La réalisation peut se faire en mode agile (sprints, démonstrations au référent métier) : la gouvernance reste par séquences et par COPIL, comme le prévoit PRINCE2.</p>
+<p>⚪ <strong>Outil</strong> — Le type « mini-projet » se règle dans la fiche ; le statut DG est recalculé automatiquement d’après le score, les coûts et les cas de saisine.</p>
+</blockquote>
+<hr>
+<h2>Les sept principes en un coup d’œil</h2>
+<table>
+<thead>
+<tr>
+<th>Principe</th>
+<th>Le geste du chef de projet</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Justification continue</td>
+<td>À chaque COPIL : « le projet vaut-il toujours d’être mené ? »</td>
+</tr>
+<tr>
+<td>2. Leçons de l’expérience</td>
+<td>Relire les fiches de clôture avant, noter au journal pendant, écrire les enseignements à la fin</td>
+</tr>
+<tr>
+<td>3. Rôles définis</td>
+<td>Trois noms avant toute étude</td>
+</tr>
+<tr>
+<td>4. Gérer par séquences</td>
+<td>Le COPIL autorise chaque jalon</td>
+</tr>
+<tr>
+<td>5. Gérer par exception</td>
+<td>Tolérances fixées ; note d’exception sous 8 jours en cas de dépassement</td>
+</tr>
+<tr>
+<td>6. Orientation produits</td>
+<td>Écrire « livré quand… » avant de produire</td>
+</tr>
+<tr>
+<td>7. Adapter au contexte</td>
+<td>Proportionner, et réajuster à chaque jalon</td>
+</tr>
+</tbody></table>
+</body></html>
