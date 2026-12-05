@@ -1,0 +1,1465 @@
+{
+  "module": "projets",
+  "version": "0.79.0",
+  "date": "2026-12-05",
+  "releases": [
+    {
+      "version": "0.79.0",
+      "date": "2026-12-05",
+      "commit": "aba059cb",
+      "groups": {
+        "nouveautes": [
+          "Méthode projets, projets DG et alertes d'informations manquantes"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.78.0",
+      "date": "2026-12-03",
+      "commit": "de11e62c",
+      "groups": {
+        "nouveautes": [
+          "Service pilote limité à la DSI et services associés choisis dans l'organigramme, mes lots classés dans mes projets, bandes de couleur et priorité en étoiles"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.77.0",
+      "date": "2026-12-03",
+      "commit": "9e233b38",
+      "groups": {
+        "nouveautes": [
+          "Clôture guidée, phases et avancement automatique, regroupements, pause, annulation, vibecoding"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.76.0",
+      "date": "2026-11-30",
+      "commit": "99607ff1",
+      "groups": {
+        "nouveautes": [
+          "Traiter les tâches ouvertes à la clôture (état sans objet) et bloquer tant qu'un arbitrage est en attente"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.75.0",
+      "date": "2026-11-21",
+      "commit": "921b52f3",
+      "groups": {
+        "nouveautes": [
+          "Enregistrement automatique du CREP",
+          "Pilotage (évaluateurs présentés comme les évalués, RAZ/dévalider pour tous, recherche qui déplie)",
+          "Plus de fermeture des modales au clic à côté (DSI Hub et MagApp)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.74.1",
+      "date": "2026-11-13",
+      "commit": "c780a1ea",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Fix/feat: calendrier TT unitaire, journal projet, intervenants, budgets, tâches ticket"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.74.0",
+      "date": "2026-11-10",
+      "commit": "37fd3416",
+      "groups": {
+        "nouveautes": [
+          "Associer une demande à un projet crée une tâche pour le chef de projet (mail de notification)",
+          "La validation de la tâche termine la demande"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.73.0",
+      "date": "2026-10-14",
+      "commit": "3cacf46c",
+      "groups": {
+        "nouveautes": [
+          "Notes de tache visibles par defaut et age actif explicite"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.72.0",
+      "date": "2026-10-13",
+      "commit": "37e32125",
+      "groups": {
+        "nouveautes": [
+          "Tâches terminées et annotations de revue ajoutées au journal de projet",
+          "Correction bug : projets du bureau des projets (BF8) absents du portefeuille PMO"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.71.0",
+      "date": "2026-10-02",
+      "commit": "3195c6bd",
+      "groups": {
+        "nouveautes": [
+          "Apercu e-mail unifie .msg/.eml (msgreader + mailparser)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.70.0",
+      "date": "2026-10-01",
+      "commit": "f021c7c5",
+      "groups": {
+        "nouveautes": [
+          "Mentions @ avec notifications et rappel mail a 20h",
+          "Collecteur mail: reponses/transferts en commentaire (contenu ajoute uniquement)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.69.0",
+      "date": "2026-09-27",
+      "commit": "3a3d57c8",
+      "groups": {
+        "nouveautes": [
+          "Edition en ligne OnlyOffice (bouton Modifier) et zone de glisser-deposer dediee"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.68.2",
+      "date": "2026-09-27",
+      "commit": "142afc51",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Supprime la demande de nom de collaboration OnlyOffice (utilise l'agent connecte)"
+        ]
+      }
+    },
+    {
+      "version": "0.68.1",
+      "date": "2026-09-27",
+      "commit": "2894e44b",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Le moteur OnlyOffice recupere le document via le reseau Docker interne (pas le certificat auto-signe public)"
+        ]
+      }
+    },
+    {
+      "version": "0.68.0",
+      "date": "2026-09-27",
+      "commit": "e39ec7d3",
+      "groups": {
+        "nouveautes": [
+          "Type de document optionnel, typage/deplacement de dossier entier, copier-coller et glisser-depose de documents"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.67.0",
+      "date": "2026-09-27",
+      "commit": "7025d3af",
+      "groups": {
+        "nouveautes": [
+          "Selection multiple dossiers+fichiers, choix dezipper/conserver un zip, type de document obligatoire"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.66.0",
+      "date": "2026-09-27",
+      "commit": "15dd2526",
+      "groups": {
+        "nouveautes": [
+          "Apercu docx via OnlyOffice (lecture seule) dans l'explorateur"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.65.0",
+      "date": "2026-09-27",
+      "commit": "de8ee08e",
+      "groups": {
+        "nouveautes": [
+          "Fusion Documents/Explorateur, dossiers sous \"tout selectionner\", visionneuse enrichie (versions + markdown)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.64.0",
+      "date": "2026-09-26",
+      "commit": "b2348c3e",
+      "groups": {
+        "nouveautes": [
+          "Explorateur de documents (dossiers, glisser-depose, zip, typage) - cf. /dev/mandat"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.63.0",
+      "date": "2026-09-26",
+      "commit": "38448051",
+      "groups": {
+        "nouveautes": [
+          "Ajouter/supprimer une piece jointe en editant une entree du journal"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.62.2",
+      "date": "2026-09-26",
+      "commit": "47a682f7",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Upload de dossier bloque a 30% dans /projets + fichiers GED legacy jamais bascules vers Alfresco"
+        ]
+      }
+    },
+    {
+      "version": "0.62.1",
+      "date": "2026-09-08",
+      "commit": "f74df5b2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Édition/suppression du journal réservées à l'admin/PMO alors que l'auteur devrait pouvoir gérer ses propres entrées",
+          "Pièce jointe du journal jamais poussée dans l'espace documentaire"
+        ]
+      }
+    },
+    {
+      "version": "0.62.0",
+      "date": "2026-09-08",
+      "commit": "bfae78a5",
+      "groups": {
+        "nouveautes": [
+          "Refonte de la zone de réponse + correctif sécurité <base>"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.61.0",
+      "date": "2026-08-26",
+      "commit": "0c9735ab",
+      "groups": {
+        "nouveautes": [
+          "Ajoute la description dans l'export Excel (projet et sous-projets)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.60.0",
+      "date": "2026-08-26",
+      "commit": "5b01fa37",
+      "groups": {
+        "nouveautes": [
+          "Export Excel du portefeuille (sous-projets sur la meme ligne que le parent)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.59.0",
+      "date": "2026-08-06",
+      "commit": "fe53e859",
+      "groups": {
+        "nouveautes": [
+          "WYSIWYG, affectation générale, édition méta + observateurs, onglet projet"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.58.0",
+      "date": "2026-08-06",
+      "commit": "25a47353",
+      "groups": {
+        "nouveautes": [
+          "Pastille de présence RH Studio sur tout le hub"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.57.1",
+      "date": "2026-06-29",
+      "commit": "6c36fb1a",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "All users can see all services pilotes when creating a project"
+        ]
+      }
+    },
+    {
+      "version": "0.57.0",
+      "date": "2026-06-29",
+      "commit": "97816d42",
+      "groups": {
+        "nouveautes": [
+          "Add tooltip with task details on completed tasks"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.56.0",
+      "date": "2026-06-10",
+      "commit": "3217bb19",
+      "groups": {
+        "nouveautes": [
+          "Upload de fichiers dans les notes des hub tasks"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.55.0",
+      "date": "2026-06-10",
+      "commit": "77fee215",
+      "groups": {
+        "nouveautes": [
+          "Edit/delete/commentaires sur les hub tasks pour chef de projet"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.54.0",
+      "date": "2026-06-10",
+      "commit": "7ca4cbd9",
+      "groups": {
+        "nouveautes": [
+          "Deduplique taches equipe hub et ajoute bouton acquitter dans onglet Taches"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.53.1",
+      "date": "2026-06-10",
+      "commit": "192d460a",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Apostrophe dans template literal brise la compilation"
+        ]
+      }
+    },
+    {
+      "version": "0.53.0",
+      "date": "2026-06-10",
+      "commit": "3b08830d",
+      "groups": {
+        "nouveautes": [
+          "Activites != taches, supprimer activites de MesTaches"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.52.0",
+      "date": "2026-06-10",
+      "commit": "ddcae3a8",
+      "groups": {
+        "nouveautes": [
+          "Composant TaskTable partage + droits chef de projet unifies"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.51.1",
+      "date": "2026-06-10",
+      "commit": "c61f2fa0",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "IsChefProjet insensible a la casse + can_edit dans MesTaches"
+        ]
+      }
+    },
+    {
+      "version": "0.51.0",
+      "date": "2026-06-10",
+      "commit": "edcca61e",
+      "groups": {
+        "nouveautes": [
+          "Crayon d'édition et droits chef de projet sur les tâches"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.50.0",
+      "date": "2026-06-07",
+      "commit": "d73b71e5",
+      "groups": {
+        "nouveautes": [
+          "Planning general en Gantt multi-projets + journal general scope par droits"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.49.0",
+      "date": "2026-06-07",
+      "commit": "a94a1ea3",
+      "groups": {
+        "nouveautes": [
+          "Log global, planning sous-projets, planning general par role, n de projet masque"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.48.0",
+      "date": "2026-06-07",
+      "commit": "919e68d2",
+      "groups": {
+        "nouveautes": [
+          "Un superadmin voit toutes les revues de projets"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.47.0",
+      "date": "2026-06-07",
+      "commit": "00dd185c",
+      "groups": {
+        "nouveautes": [
+          "Sous-projets dans la cellule parent + chef de projet normalise (Prenom Nom)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.46.0",
+      "date": "2026-06-05",
+      "commit": "9637f37f",
+      "groups": {
+        "nouveautes": [
+          "Edition rapide echeance, tri colonnes portefeuille, bouton HTML brut montee de version"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.45.0",
+      "date": "2026-06-04",
+      "commit": "b7e1e315",
+      "groups": {
+        "nouveautes": [
+          "PMO scope filtering, service grouping, and revue enhancements"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.44.0",
+      "date": "2026-06-04",
+      "commit": "86a4e77a",
+      "groups": {
+        "nouveautes": [
+          "Add chefs de projet tab with service assignment in Admin modal"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.43.0",
+      "date": "2026-06-04",
+      "commit": "40689f8d",
+      "groups": {
+        "nouveautes": [
+          "Add PMO tab with org unit assignment in Admin generale modal"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.42.0",
+      "date": "2026-06-01",
+      "commit": "1a8d1d69",
+      "groups": {
+        "nouveautes": [
+          "Tuiles-module avec seed, filtrage et UI admin + journal projet + groupement chef projet + modules réunions/magapp"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.41.0",
+      "date": "2026-05-31",
+      "commit": "62fe0577",
+      "groups": {
+        "nouveautes": [
+          "Module stocks, stats/KPI, live, transposition"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.40.0",
+      "date": "2026-05-29",
+      "commit": "4af06a72",
+      "groups": {
+        "nouveautes": [
+          "Migrer tous les modules vers stockage unifié SMB"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.39.0",
+      "date": "2026-05-29",
+      "commit": "43849986",
+      "groups": {
+        "nouveautes": [
+          "Dédup notifications, participant externe, renommage comité"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.38.0",
+      "date": "2026-05-29",
+      "commit": "f98f756e",
+      "groups": {
+        "nouveautes": [
+          "Suppression tâches dépendantes, confirmation modale, permissions admins"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.37.1",
+      "date": "2026-05-24",
+      "commit": "1d18d930",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Corriger les erreurs TypeScript bloquant le build Docker"
+        ]
+      }
+    },
+    {
+      "version": "0.37.0",
+      "date": "2026-05-24",
+      "commit": "45cc5ed3",
+      "groups": {
+        "nouveautes": [
+          "Module ITSM complet + KPI historisés + tri colonnes"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.36.0",
+      "date": "2026-05-23",
+      "commit": "b3b8bebb",
+      "groups": {
+        "nouveautes": [
+          "Unify task creation UI in reunions and projects - AddTaskModal everywhere with team task support"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.35.0",
+      "date": "2026-05-23",
+      "commit": "a0c7b165",
+      "groups": {
+        "nouveautes": [
+          "Unified team task API + AddTaskModal across all modules"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.34.0",
+      "date": "2026-05-23",
+      "commit": "515d6c1e",
+      "groups": {
+        "nouveautes": [
+          "Fix projet_standalone matching + daily email alert toggle"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.33.1",
+      "date": "2026-05-21",
+      "commit": "87d35b9f",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Correct est_pmo property name in ReunionsTab"
+        ]
+      }
+    },
+    {
+      "version": "0.33.0",
+      "date": "2026-05-21",
+      "commit": "28e01156",
+      "groups": {
+        "nouveautes": [
+          "Add quick action buttons for refuse and pause project status"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.32.1",
+      "date": "2026-05-21",
+      "commit": "10f47cab",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Revert \"feat: add 'en pause' project status\""
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.32.0",
+      "date": "2026-05-21",
+      "commit": "581c29f5",
+      "groups": {
+        "nouveautes": [
+          "Add 'en pause' project status"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.31.0",
+      "date": "2026-05-21",
+      "commit": "8c24cfc8",
+      "groups": {
+        "nouveautes": [
+          "Add delete button for journal entries (admin/PMO only)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.30.0",
+      "date": "2026-05-21",
+      "commit": "0bada823",
+      "groups": {
+        "nouveautes": [
+          "Add date picker and file attachment to journal entries"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.29.1",
+      "date": "2026-05-21",
+      "commit": "9080efdf",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Reload transitions every time status change dialog opens"
+        ]
+      }
+    },
+    {
+      "version": "0.29.0",
+      "date": "2026-05-21",
+      "commit": "bf176ddd",
+      "groups": {
+        "nouveautes": [
+          "Allow PMO and admin to delete project events/reunions"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.28.2",
+      "date": "2026-05-21",
+      "commit": "325b23d8",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Display all transitions from backend in project status dropdown"
+        ]
+      }
+    },
+    {
+      "version": "0.28.1",
+      "date": "2026-05-21",
+      "commit": "34c5731c",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Allow backward transitions in project status workflow"
+        ]
+      }
+    },
+    {
+      "version": "0.28.0",
+      "date": "2026-05-12",
+      "commit": "cd250435",
+      "groups": {
+        "nouveautes": [
+          "Revue de projets - responsable/echeance sur tâches + menu badges + notes/suppression tâches revue"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.27.0",
+      "date": "2026-05-12",
+      "commit": "5e8381f1",
+      "groups": {
+        "nouveautes": [
+          "Sous-projets sous le parent + colonnes triables dans le portefeuille"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.26.3",
+      "date": "2026-05-11",
+      "commit": "c0d1cf0a",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Notes sans cadre, affichage resserré"
+        ]
+      }
+    },
+    {
+      "version": "0.26.2",
+      "date": "2026-05-11",
+      "commit": "3c37e84e",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Bouton notes affiche compteur + indication visuelle"
+        ]
+      }
+    },
+    {
+      "version": "0.26.1",
+      "date": "2026-05-11",
+      "commit": "c08ae673",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Erreurs TypeScript build (unused vars, null assign, AdminGeneraleTab)"
+        ]
+      }
+    },
+    {
+      "version": "0.26.0",
+      "date": "2026-05-11",
+      "commit": "471f773f",
+      "groups": {
+        "nouveautes": [
+          "Gestion des tâches projet (réunions + standalone + notes/fichiers + AD)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.25.1",
+      "date": "2026-05-11",
+      "commit": "0ba536c0",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Erreurs TypeScript build (chef_projet_display_name, uploadTotalFiles, editDocType null)"
+        ]
+      }
+    },
+    {
+      "version": "0.25.0",
+      "date": "2026-05-11",
+      "commit": "8599ef4d",
+      "groups": {
+        "nouveautes": [
+          "Upload fichiers projets/reunions + gestion transcripts MeetingDetail"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.24.0",
+      "date": "2026-05-11",
+      "commit": "15dcb8b8",
+      "groups": {
+        "nouveautes": [
+          "Barre de progression upload + classement docs vrac"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.23.0",
+      "date": "2026-05-11",
+      "commit": "3077c846",
+      "groups": {
+        "nouveautes": [
+          "Suppression projet avec confirmation pour admin/PMO"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.22.0",
+      "date": "2026-05-11",
+      "commit": "ccedf749",
+      "groups": {
+        "nouveautes": [
+          "Service pilote en select (BF1, BF6, BF8, BF9)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.21.3",
+      "date": "2026-05-11",
+      "commit": "23cabea0",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Proprietes dupliquees dans l'interface Projet"
+        ]
+      }
+    },
+    {
+      "version": "0.21.2",
+      "date": "2026-05-11",
+      "commit": "cfc99b8b",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Proprietes manquantes dans l'interface Projet (projet_parent, applications)"
+        ]
+      }
+    },
+    {
+      "version": "0.21.1",
+      "date": "2026-05-11",
+      "commit": "2cad7f8c",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "App_names manquant dans la requete getAll"
+        ]
+      }
+    },
+    {
+      "version": "0.21.0",
+      "date": "2026-05-11",
+      "commit": "a39a6a23",
+      "groups": {
+        "nouveautes": [
+          "Sous-projets indentés, apps affichees, dpd/rssi persists"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.20.0",
+      "date": "2026-05-11",
+      "commit": "7b3f94fc",
+      "groups": {
+        "nouveautes": [
+          "Selecteur projet parent + applications dans creation/edition"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.19.0",
+      "date": "2026-05-11",
+      "commit": "dbb70e8d",
+      "groups": {
+        "nouveautes": [
+          "Applications projet, projet parent, admin generale modal"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.18.0",
+      "date": "2026-05-10",
+      "commit": "48228d78",
+      "groups": {
+        "nouveautes": [
+          "Onglet Admin generale (scoring + types documentaires)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.17.0",
+      "date": "2026-05-10",
+      "commit": "7fe8dfac",
+      "groups": {
+        "nouveautes": [
+          "Transition inclut toujours etape precedente/suivante active"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.16.0",
+      "date": "2026-05-10",
+      "commit": "3b2b97f2",
+      "groups": {
+        "nouveautes": [
+          "Transition statut avec dropdown + suspendu/refuse toujours dispo"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.15.0",
+      "date": "2026-05-10",
+      "commit": "561abc99",
+      "groups": {
+        "nouveautes": [
+          "Etapes personnalisables par projet + filtre workflow"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.14.0",
+      "date": "2026-05-10",
+      "commit": "d618bdc4",
+      "groups": {
+        "nouveautes": [
+          "Fil d'ariane des etapes projet dans infos + admin"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.13.1",
+      "date": "2026-05-10",
+      "commit": "6ad74e22",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Comites deplaces dans la gouvernance"
+        ]
+      }
+    },
+    {
+      "version": "0.13.0",
+      "date": "2026-05-10",
+      "commit": "d451b361",
+      "groups": {
+        "nouveautes": [
+          "Journal reunion affiche titre + comite"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.12.5",
+      "date": "2026-05-10",
+      "commit": "5a8bf33c",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Cases a cocher Types documentaires non persistantes"
+        ]
+      }
+    },
+    {
+      "version": "0.12.4",
+      "date": "2026-05-10",
+      "commit": "3a773d59",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "SetAdSearching reference residuelle (state supprime)"
+        ]
+      }
+    },
+    {
+      "version": "0.12.3",
+      "date": "2026-05-10",
+      "commit": "dae50583",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Erreurs TypeScript - adSearching inutilise + reunions dans Comite interface"
+        ]
+      }
+    },
+    {
+      "version": "0.12.2",
+      "date": "2026-05-10",
+      "commit": "c3a2ba7b",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Comite selection avant participants, cache coproj vide"
+        ]
+      }
+    },
+    {
+      "version": "0.12.1",
+      "date": "2026-05-10",
+      "commit": "0b24c77a",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Grosse release 10 mai"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.12.0",
+      "date": "2026-05-10",
+      "commit": "0a61150f",
+      "groups": {
+        "nouveautes": [
+          "Comitologie dans les reunions + liste reunions par comite"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.11.1",
+      "date": "2026-05-10",
+      "commit": "fad959e0",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Release 1005"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-05-10",
+      "commit": "a35d40e4",
+      "groups": {
+        "nouveautes": [
+          "Fusion edition infos+gouvernance, display names, migrations"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.10.3",
+      "date": "2026-05-10",
+      "commit": "da530204",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "SetGovForm is not defined - etat manquant"
+        ]
+      }
+    },
+    {
+      "version": "0.10.2",
+      "date": "2026-05-10",
+      "commit": "4577f4f8",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Favoris affiches dans les deux sections (favoris + implication)"
+        ]
+      }
+    },
+    {
+      "version": "0.10.1",
+      "date": "2026-05-10",
+      "commit": "2df66d8b",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Route favoris apres /:id et doublon favoris sections"
+        ]
+      }
+    },
+    {
+      "version": "0.10.0",
+      "date": "2026-05-10",
+      "commit": "1b76d135",
+      "groups": {
+        "nouveautes": [
+          "Rupture visuelle portefeuille par niveau d'implication"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.9.0",
+      "date": "2026-05-10",
+      "commit": "7c900e6b",
+      "groups": {
+        "nouveautes": [
+          "Tri par implication + filtre chef de projet pour PMO"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-05-10",
+      "commit": "12e7071a",
+      "groups": {
+        "nouveautes": [
+          "PMO (utilisateurs avec tuile Mes projets) voient tous les projets"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.7.3",
+      "date": "2026-05-10",
+      "commit": "a2bb2723",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Infobulle portefeuille affiche correctement taches ET jalons en retard"
+        ]
+      }
+    },
+    {
+      "version": "0.7.2",
+      "date": "2026-05-10",
+      "commit": "45f90976",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Comparaison date utilise <= au lieu de < pour les taches/jalons en retard"
+        ]
+      }
+    },
+    {
+      "version": "0.7.1",
+      "date": "2026-05-10",
+      "commit": "e85b11b5",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Comparaison dates retard utilise fuseau Paris (NOW() AT TIME ZONE)"
+        ]
+      }
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-05-10",
+      "commit": "3b13c350",
+      "groups": {
+        "nouveautes": [
+          "Chef de projet metier (AD) + role membre comite"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-05-10",
+      "commit": "0ac42152",
+      "groups": {
+        "nouveautes": [
+          "Gouvernance - recherche AD, comites, DPD/RSSI checkboxes"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-05-10",
+      "commit": "b89a3999",
+      "groups": {
+        "nouveautes": [
+          "Tous les champs de l'onglet Infos modifiables"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.4.2",
+      "date": "2026-05-09",
+      "commit": "d6bf4f67",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Admin projet page blanche - etats et fonctions manquants"
+        ]
+      }
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-05-09",
+      "commit": "b28d553e",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Admin projet page blanche - restauration AdminTab + IndicateursTab"
+        ]
+      }
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-05-09",
+      "commit": "ae0c7ebe",
+      "groups": {
+        "nouveautes": [
+          "Types documentaires par projet + warning portefeuille + fix"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-05-09",
+      "commit": "95726d19",
+      "groups": {
+        "nouveautes": [
+          "Documents - lien, contractuel, glisser-deposer vrac"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.2.4",
+      "date": "2026-05-09",
+      "commit": "994459c4",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Indicateur visuel jalons en retard + alertes planning"
+        ]
+      }
+    },
+    {
+      "version": "0.2.3",
+      "date": "2026-05-09",
+      "commit": "5289a3ca",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Retrait annotations TypeScript du controller Node.js (projets)"
+        ]
+      }
+    },
+    {
+      "version": "0.2.2",
+      "date": "2026-05-09",
+      "commit": "2dfc61d8",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Jalons en retard + warning portefeuille + correction dependance jalon"
+        ]
+      }
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-05-09",
+      "commit": "3d3e9b26",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Jalons lies affiches sur la ligne de la tache concernee"
+        ]
+      }
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-05-09",
+      "commit": "4abc74b5",
+      "groups": {
+        "nouveautes": [
+          "Jalons en 1ere ligne du Gantt + dependance a la creation"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-05-09",
+      "commit": "682d6677",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Jalons sur une ligne unique + groupes affiches dans Gantt"
+        ]
+      }
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-05-09",
+      "commit": "b3b285a4",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Fleches de dependance graphiques dans le Gantt + correctifs divers"
+        ]
+      }
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-05-09",
+      "commit": "2a947bae",
+      "groups": {
+        "nouveautes": [
+          "Module portefeuille projets - schéma PostgreSQL, API REST, interface React"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}
