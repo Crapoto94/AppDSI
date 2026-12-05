@@ -1,30 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, TouchEvent as ReactTouchEvent } from 'react';
 import type { Socket } from 'socket.io-client';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Gamepad2, Hourglass, Play, Trophy, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Gamepad2, Hourglass, Play, Trophy, Volume2, VolumeX, X } from 'lucide-react';
 import GameLeaderboard from './GameLeaderboard';
+import { usePacmanMusic, unlockPacmanAudio } from './pacmanMusic';
 
 /**
  * Pac-Man (arcade classique) : jeu de poursuite multijoueur des pauses de réunion.
- * Le premier joueur est Pac-Man, les suivants sont les fantômes (Blinky, Pinky,
- * Inky, Clyde). Le serveur avance case par case ; l'écran interpole pour un
- * déplacement fluide.
+ * Les 3 premiers joueurs sont les mangeurs (Pac-Man, Mme, Bébé) ; les suivants
+ * sont les fantômes (Blinky, Pinky, Inky, Clyde… jusqu'à 8). Le serveur avance
+ * case par case ; l'écran interpole pour un déplacement fluide.
  */
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 type Role = 'pac' | 'ghost';
 
+type PacType = 'pac' | 'mrs' | 'baby';
 interface Entity {
-    id: string; name: string; role: Role; r: number; c: number; pr: number; pc: number; p: number; v: number; nd: Dir | null; dir: Dir | null;
-    color: string | null; ghostType: string | null; bot: boolean; inv: boolean; home: boolean; lives: number; score: number; eliminated: boolean;
+    id: string; name: string; role: Role; pacType: PacType | null; r: number; c: number; pr: number; pc: number; p: number; v: number; nd: Dir | null; dir: Dir | null;
+    color: string | null; ghostType: string | null; bot: boolean; inv: boolean; home: boolean; dying: boolean; dyingMs: number; lives: number; score: number; eliminated: boolean;
 }
 interface GameEvent { type: string; r: number; c: number; age: number; name: string | null; points: number | null; label: string | null; level: number | null }
 interface Fruit { kind: string; label: string; points: number; r: number; c: number }
-interface RankingRow { id: string; name: string; role: Role; score: number; lives: number; eliminated: boolean }
+interface RankingRow { id: string; name: string; role: Role; pacType: PacType | null; score: number; lives: number; eliminated: boolean }
 interface State {
     w: number; h: number; grid: string[]; tickMs: number; level: number; entities: Entity[]; events: GameEvent[];
     fruit: Fruit | null; frightened: boolean; frightenedMs: number; maxLives: number; scorePac: number; dotsLeft: number; timeLeft: number;
-    status: string; ranking: RankingRow[] | null; me: { id: string; role: Role; color: string | null; lives: number; eliminated: boolean } | null;
+    status: string; ranking: RankingRow[] | null; me: { id: string; role: Role; pacType: PacType | null; color: string | null; lives: number; eliminated: boolean } | null;
 }
 interface Snapshot {
     meetingId: number; itemId: number; status: 'lobby' | 'playing' | 'done';
@@ -58,12 +60,17 @@ const ARCADE_GHOST: Record<string, string> = {
 // Directions du dépôt : UP=0, LEFT=1, DOWN=2, RIGHT=3 (sens anti-horaire).
 const DIR_ENUM: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
 
-function roleLabel(e: Entity) {
-    if (e.role === 'pac') return 'Pac-Man';
+const EATER_LABEL: Record<PacType, string> = { pac: 'Pac-Man', mrs: 'Mme Pac-Man', baby: 'Bébé Pac-Man' };
+const EATER_COLOR: Record<PacType, string> = { pac: '#ffff00', mrs: '#ff9ec7', baby: '#7cf07c' };
+
+interface EntityLike { role: Role; pacType: PacType | null; name?: string; color: string | null }
+
+function roleLabel(e: EntityLike) {
+    if (e.role === 'pac') return EATER_LABEL[e.pacType || 'pac'];
     return e.name || 'Fantôme';
 }
-function roleColor(e: Entity) {
-    return e.role === 'pac' ? PAC_COLOR : e.color || '#a78bfa';
+function roleColor(e: EntityLike) {
+    return e.role === 'pac' ? EATER_COLOR[e.pacType || 'pac'] : e.color || '#a78bfa';
 }
 
 // ---------------------------------------------------------------------------
@@ -234,17 +241,37 @@ function drawMaze(ctx: CanvasRenderingContext2D, st: State, paths: WallPoint[][]
 /** Pac-Man vectoriel du dépôt (bouche ouverte d'un angle donné, orientée vers la marche). */
 function drawPac(ctx: CanvasRenderingContext2D, e: Entity, x: number, y: number, now: number) {
     const dir = e.dir || 'left';
-    const angle = [0, Math.PI / 6, Math.PI / 3, Math.PI / 6][e.eliminated ? 0 : Math.floor(now / 100) % 4];
+    const type: PacType = e.pacType || 'pac';
+    // Mort : la bouche s'ouvre jusqu'à disparaître, en clignotant.
+    let angle: number;
+    let alpha = 1;
+    if (e.dying) {
+        const progress = 1 - Math.min(1, Math.max(0, e.dyingMs / 1400));
+        angle = Math.min(Math.PI, progress * Math.PI);
+        alpha = Math.floor(now / 120) % 2 ? 0.9 : 0.25;
+    } else {
+        angle = [0, Math.PI / 6, Math.PI / 3, Math.PI / 6][Math.floor(now / 100) % 4];
+    }
     ctx.save();
+    ctx.globalAlpha *= alpha;
     ctx.translate(x, y);
     ctx.scale(SCALE, SCALE);
+    if (type === 'baby') ctx.scale(0.72, 0.72);
     ctx.rotate(dir === 'up' ? 3 * Math.PI / 2 : dir === 'left' ? Math.PI : dir === 'down' ? Math.PI / 2 : 0);
+    const body = type === 'mrs' ? EATER_COLOR.mrs : type === 'baby' ? EATER_COLOR.baby : PAC_COLOR;
     ctx.beginPath();
     ctx.moveTo(-3, 0);
     ctx.arc(0, 0, 6.5, angle, 2 * Math.PI - angle);
     ctx.closePath();
-    ctx.fillStyle = PAC_COLOR;
+    ctx.fillStyle = body;
     ctx.fill();
+    // Mme Pac-Man : un petit nœud rose sur la tête.
+    if (type === 'mrs') {
+        ctx.fillStyle = '#e11d48';
+        ctx.beginPath(); ctx.ellipse(-1.5, -6.2, 2.1, 1.4, -0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(1.5, -6.2, 2.1, 1.4, 0.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, -6.2, 1.15, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
 }
 
@@ -606,6 +633,7 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
 }) {
     const [snap, setSnap] = useState<Snapshot | null>(null);
     const [blocked, setBlocked] = useState('');
+    const [soundOn, setSoundOn] = useState(true);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const latest = useRef<{ st: State | null; at: number }>({ st: null, at: 0 });
     const onCloseRef = useRef(onClose);
@@ -660,6 +688,7 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
 
     const myId = socket?.id || '';
     const playing = snap?.status === 'playing';
+    usePacmanMusic(!!playing && soundOn);
     useEffect(() => {
         if (!playing) return;
         let raf = 0;
@@ -679,7 +708,16 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
     const state = snap?.state || null;
     const me = state?.entities.find(e => e.id === myId) || null;
     const scores = (state?.entities || []).filter(e => !e.bot).sort((a, b) => b.score - a.score);
-    const start = () => socket?.emit('pacman_classic_start', { meetingId, itemId, name: playerName });
+    const start = () => {
+        unlockPacmanAudio();
+        socket?.emit('pacman_classic_start', { meetingId, itemId, name: playerName });
+    };
+    const soundBtn = (
+        <button onClick={() => setSoundOn(v => !v)} title={soundOn ? 'Couper la musique' : 'Activer la musique'}
+            style={{ background: 'none', border: '1px solid #334155', borderRadius: 8, color: '#e2e8f0', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: 5 }}>
+            {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+        </button>
+    );
 
     const scoreList = (
         <div style={{ minWidth: 230, flex: '0 1 290px' }}>
@@ -694,8 +732,8 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
         </div>
     );
 
-    const resultLabel = state?.status === 'pacwin' ? 'Pac-Man a mangé tous les fantômes !'
-        : state?.status === 'ghostwin' ? 'Les fantômes ont attrapé Pac-Man !'
+    const resultLabel = state?.status === 'pacwin' ? 'Les mangeurs ont éliminé tous les fantômes !'
+        : state?.status === 'ghostwin' ? 'Les fantômes ont attrapé tous les mangeurs !'
         : 'Fin du temps de pause';
 
     return (
@@ -720,10 +758,11 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
                             <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', color: '#e2e8f0', fontSize: '.85rem', marginBottom: 8 }}>
                                 <span>{me ? <>Vous êtes <b style={{ color: roleColor(me) }}>{roleLabel(me)}</b>{me.eliminated ? ' (éliminé)' : ' (cercle pointillé)'}</> : 'Spectateur'}</span>
                                 <span>Niveau <b>{state.level}</b></span>
-                                <span>Score Pac-Man <b style={{ color: '#fbbf24' }}>{state.scorePac}</b></span>
+                                <span>Score mangeurs <b style={{ color: '#fbbf24' }}>{state.scorePac}</b></span>
                                 <span>Gommes restantes <b>{state.dotsLeft}</b></span>
                                 <span>⏱ <b>{state.timeLeft}s</b></span>
                                 {state.fruit && <span style={{ color: '#fbbf24' }}>{FRUIT_ICON[state.fruit.kind]} {state.fruit.label} : {state.fruit.points} pts</span>}
+                                {soundBtn}
                             </div>
                             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start' }}>
                                 <div>
@@ -752,15 +791,21 @@ export default function PacmanClassicPause({ socket, meetingId, itemId, playerNa
                             ) : (
                                 <>
                                     <div style={{ color: '#e2e8f0', fontWeight: 800 }}>{snap.lobby.length} joueur(s) prêt(s) : {snap.lobby.map(p => p.name).join(', ')}</div>
-                                    <div style={{ color: '#94a3b8', fontSize: '.78rem', textAlign: 'center', maxWidth: 540, lineHeight: 1.5 }}>
-                                        Le premier joueur est <b style={{ color: PAC_COLOR }}>Pac-Man</b> ; les suivants incarnent les fantômes
-                                        Blinky (rouge), Pinky (rose), Inky (cyan) et Clyde (orange). Des fantômes automatiques complètent l'équipe.
+                                    <div style={{ color: '#94a3b8', fontSize: '.78rem', textAlign: 'center', maxWidth: 560, lineHeight: 1.5 }}>
+                                        Les 3 premiers joueurs sont les mangeurs : <b style={{ color: EATER_COLOR.pac }}>Pac-Man</b>,
+                                        <b style={{ color: EATER_COLOR.mrs }}> Mme Pac-Man</b> et <b style={{ color: EATER_COLOR.baby }}>Bébé Pac-Man</b>
+                                        (les places libres sont tenues par l'ordinateur). Les suivants incarnent les fantômes
+                                        Blinky (rouge), Pinky (rose), Inky (cyan), Clyde (orange)… jusqu'à 8. Des fantômes automatiques complètent à 4.
                                         Mangez toutes les gommes pour passer au niveau suivant ; une super-gomme permet de manger les fantômes.
-                                        Les fruits classiques (cerise, fraise…) apparaissent sous la maison. 3 vies chacun.
+                                        Les fruits classiques (cerise, fraise…) apparaissent sous la maison. 2 vies par mangeur, 3 par fantôme.
+                                        Quand un mangeur est attrapé, il clignote avant de repartir.
                                     </div>
                                 </>
                             )}
-                            <button onClick={start} style={startBtn}><Play size={15} /> {snap.status === 'done' ? 'Nouvelle partie' : 'Lancer la partie'}</button>
+                            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                                <button onClick={start} style={startBtn}><Play size={15} /> {snap.status === 'done' ? 'Nouvelle partie' : 'Lancer la partie'}</button>
+                                {soundBtn}
+                            </div>
                             <GameLeaderboard socket={socket} refreshKey={snap.status} />
                         </div>
                     )}

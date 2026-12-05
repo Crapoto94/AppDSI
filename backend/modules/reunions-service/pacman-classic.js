@@ -7,14 +7,15 @@
 //  4 super-gommes, maison des fantômes, tunnel horizontal.
 //
 //  Règles du multijoueur :
-//  - Le premier joueur du lobby est Pac-Man (rôle « pac »).
+//  - Les 3 premiers joueurs sont les mangeurs : Pac-Man, Mme Pac-Man et
+//    Bébé Pac-Man (rôle « pac ») ; les places libres sont tenues par l'IA.
 //  - Les suivants contrôlent les fantômes classiques : Blinky (rouge),
-//    Pinky (rose), Inky (cyan), Clyde (orange).
+//    Pinky (rose), Inky (cyan), Clyde (orange), puis des extras (jusqu'à 8).
 //  - Des fantômes automatiques complètent l'équipe à 4.
-//  - 3 vies par joueur ; Pac-Man attrapé = il perd une vie et repart ;
-//    un fantôme mangé pendant une super-gomme perd une vie et retourne
-//    à la maison.
-//  - Fin : Pac-Man éliminé, plus aucun fantôme, ou fin du temps de pause.
+//  - Un mangeur perd après 2 morts ; attrapé, il clignote (bouche qui
+//    s'ouvre) avant de réapparaître à sa case de départ. Un fantôme mangé
+//    pendant une super-gomme perd une vie et retourne à la maison (3 vies).
+//  - Fin : tous les mangeurs éliminés, plus aucun fantôme, ou fin du temps.
 //
 //  Mécaniques classiques :
 //  - Ciblage propre à chaque fantôme (Pinky vise 4 cases devant Pac-Man,
@@ -25,11 +26,16 @@
 // =====================================================================
 
 const TICK_MS = 140;
-const PAC_SPEED = 1.0;         // cases par tick pour Pac-Man
+const PAC_SPEED = 1.0;         // cases par tick pour les mangeurs
 const BASE_GHOST_SPEED = 0.72; // part des ticks où un fantôme avance
 const MAX_GHOST_SPEED = 0.94;
 const FRIGHT_SPEED = 0.45;
 const MIN_GHOSTS = 4;
+const MAX_GHOSTS = 8;
+const MAX_EATERS = 3;          // Pac-Man, Mme Pac-Man, Bébé Pac-Man
+const EATER_LIVES = 2;         // il perd après 2 morts
+const GHOST_LIVES = 3;
+const DEATH_MS = 1400;         // clignotement de Pac-Man avant réapparition
 const RELEASE_GAP_MS = 2200;   // écart entre deux sorties de la maison
 const RESPAWN_WAIT_MS = 2600;  // attente à la maison après avoir été mangé
 const PAC_INVULNERABLE_MS = 1600;
@@ -105,6 +111,13 @@ const MAZE = [
 
 const PAC_START = { r: 23, c: 13 };
 
+// Mangeurs : Pac-Man, Mme Pac-Man et Bébé Pac-Man (jusqu'à 3 joueurs).
+const EATERS = [
+  { type: 'pac',  name: 'Pac-Man',       color: '#ffff00', start: { r: 23, c: 13 } },
+  { type: 'mrs',  name: 'Mme Pac-Man',   color: '#ff9ec7', start: { r: 23, c: 12 } },
+  { type: 'baby', name: 'Bébé Pac-Man',  color: '#7cf07c', start: { r: 23, c: 14 } },
+];
+
 // Fantômes : identité, couleur, coin de dispersion et case de départ.
 const GHOSTS = [
   { type: 'blinky', name: 'Blinky', color: '#ef4444', start: { r: 11, c: 13 }, corner: { r: -3, c: 28 - 3 } },
@@ -128,29 +141,32 @@ class PacmanClassicGame {
     const list = [...players];
     this.entities = [];
 
-    // Le premier joueur est Pac-Man ; les autres sont des fantômes.
-    const pacPlayers = list.slice(0, 1);
-    const ghostPlayers = list.slice(1);
+    // Les 3 premiers joueurs sont les mangeurs (Pac-Man, Mme, Bébé) ; les
+    // suivants (jusqu'à 8) sont des fantômes. Les places de mangeur restées
+    // libres sont tenues par l'ordinateur pour que les 3 personnages existent.
+    const eaterPlayers = list.slice(0, MAX_EATERS);
+    const ghostPlayers = list.slice(MAX_EATERS, MAX_EATERS + MAX_GHOSTS);
 
-    // Pac-Man (un seul).
-    if (pacPlayers.length) this.entities.push(this.makePac(pacPlayers[0]));
+    for (let i = 0; i < MAX_EATERS; i++) {
+      if (eaterPlayers[i]) this.entities.push(this.makeEater(eaterPlayers[i], i, false));
+      else this.entities.push(this.makeEater({ id: `bot-eater-${i + 1}`, name: EATERS[i].name }, i, true));
+    }
 
     // Fantômes joueurs (4 identités classiques puis des extras).
     ghostPlayers.forEach((p, i) => this.entities.push(this.makeGhost(p, i, false)));
 
     // Fantômes automatiques pour compléter à 4.
-    let humanGhosts = this.entities.filter((e) => e.role === 'ghost').length;
+    let ghostCount = this.entities.filter((e) => e.role === 'ghost').length;
     let botIndex = 0;
-    while (humanGhosts < MIN_GHOSTS) {
-      const g = this.makeGhost({ id: `bot-${botIndex + 1}`, name: GHOSTS[humanGhosts % GHOSTS.length]?.name || 'Fantôme' }, humanGhosts, true);
-      this.entities.push(g);
-      humanGhosts++;
+    while (ghostCount < MIN_GHOSTS) {
+      this.entities.push(this.makeGhost({ id: `bot-${botIndex + 1}` }, ghostCount, true));
+      ghostCount++;
       botIndex++;
     }
 
     this.scheduleReleases(this.startTime);
 
-    this.maxLives = 3;
+    this.maxLives = Math.max(EATER_LIVES, GHOST_LIVES);
     this.scorePac = 0;
     this.frightenedUntil = 0;
     this.eatCombo = 0;
@@ -201,13 +217,14 @@ class PacmanClassicGame {
   // ------------------------------------------------------------------
   //  Joueurs
   // ------------------------------------------------------------------
-  makePac(p) {
+  makeEater(p, index, bot) {
+    const def = EATERS[index] || EATERS[0];
     return {
-      id: p.id, name: p.name, username: p.username || null, role: 'pac', bot: false,
-      color: '#fde047', ghostType: null,
-      r: PAC_START.r, c: PAC_START.c, start: { ...PAC_START }, prev: { ...PAC_START }, from: { ...PAC_START },
+      id: p.id, name: p.name || def.name, username: p.username || null, role: 'pac', pacType: def.type, bot,
+      color: def.color, ghostType: null,
+      r: def.start.r, c: def.start.c, start: { ...def.start }, prev: { ...def.start }, from: { ...def.start },
       speed: 0, plan: null, dir: 'left', nextDir: null, invUntil: 0, releaseAt: 0, move: 0, leaving: false,
-      lives: 3, score: 0, eliminated: false,
+      dyingUntil: 0, lives: EATER_LIVES, score: 0, eliminated: false,
     };
   }
 
@@ -217,12 +234,12 @@ class PacmanClassicGame {
     const color = def ? def.color : EXTRA_COLORS[(index - GHOSTS.length) % EXTRA_COLORS.length];
     const start = def ? def.start : { r: 14, c: 13 };
     return {
-      id: p.id, name: p.name || (def ? def.name : 'Fantôme'), username: p.username || null, role: 'ghost', bot,
+      id: p.id, name: p.name || (def ? def.name : `Fantôme ${index + 1}`), username: p.username || null, role: 'ghost', pacType: null, bot,
       color, ghostType: type, corner: def ? def.corner : { r: 31 + 1, c: 0 },
       r: start.r, c: start.c, start: { ...start }, prev: { ...start }, from: { ...start },
       speed: 0, plan: null, dir: null, nextDir: null, invUntil: 0, releaseAt: 0, move: 0,
-      leaving: true,
-      lives: 3, score: 0, eliminated: false,
+      leaving: true, dyingUntil: 0,
+      lives: GHOST_LIVES, score: 0, eliminated: false,
     };
   }
 
@@ -234,19 +251,57 @@ class PacmanClassicGame {
 
   addPlayer(p) {
     if (this.status !== 'playing' || this.ent(p.id)) return;
-    const botIdx = this.entities.findIndex((e) => e.role === 'ghost' && e.bot);
-    if (botIdx < 0) return; // 4 fantômes déjà tous pilotés par des joueurs
-    const slot = this.entities.splice(botIdx, 1)[0];
-    const g = this.makeGhost(p, 0, false);
-    g.color = slot.color; g.ghostType = slot.ghostType; g.corner = slot.corner; g.name = p.name || slot.name;
-    g.r = 14; g.c = 13; g.start = { r: 14, c: 13 }; g.prev = { r: 14, c: 13 }; g.from = { r: 14, c: 13 };
-    g.leaving = true; g.releaseAt = Date.now() + RESPAWN_WAIT_MS;
-    this.entities.push(g);
+    const now = Date.now();
+    // 1) Reprendre d'abord une place de mangeur tenue par l'ordinateur.
+    const botEater = this.entities.find((e) => e.role === 'pac' && e.bot);
+    if (botEater) {
+      botEater.bot = false;
+      botEater.id = p.id;
+      botEater.name = p.name || botEater.name;
+      botEater.username = p.username || null;
+      botEater.lives = EATER_LIVES;
+      botEater.score = 0;
+      botEater.eliminated = false;
+      botEater.dyingUntil = 0;
+      this.respawn(botEater, now);
+      botEater.invUntil = now + PAC_INVULNERABLE_MS;
+      return;
+    }
+    // 2) Sinon reprendre un fantôme automatique.
+    const botGhost = this.entities.find((e) => e.role === 'ghost' && e.bot);
+    if (botGhost) {
+      botGhost.bot = false;
+      botGhost.id = p.id;
+      botGhost.name = p.name || botGhost.name;
+      botGhost.username = p.username || null;
+      botGhost.lives = GHOST_LIVES;
+      botGhost.score = 0;
+      botGhost.eliminated = false;
+      botGhost.r = 14; botGhost.c = 13; botGhost.prev = { r: 14, c: 13 }; botGhost.from = { r: 14, c: 13 };
+      botGhost.dir = null; botGhost.nextDir = null; botGhost.move = 0; botGhost.plan = null;
+      botGhost.leaving = true; botGhost.releaseAt = now + RESPAWN_WAIT_MS;
+      return;
+    }
+    // 3) Sinon créer un nouveau fantôme tant qu'il en reste de la place (jusqu'à 8).
+    const ghostCount = this.entities.filter((e) => e.role === 'ghost').length;
+    if (ghostCount < MAX_GHOSTS) {
+      const g = this.makeGhost(p, ghostCount, false);
+      g.releaseAt = now + RESPAWN_WAIT_MS;
+      this.entities.push(g);
+    }
   }
 
   removePlayer(id) {
     const e = this.ent(id);
     if (!e) return;
+    // Un mangeur humain qui part est repris par l'ordinateur pour garder les 3.
+    if (e.role === 'pac' && !e.bot) {
+      e.bot = true;
+      e.id = `bot-eater-leave-${id}`;
+      e.name = (EATERS.find((d) => d.type === e.pacType) || EATERS[0]).name;
+      e.username = null;
+      return;
+    }
     e.eliminated = true;
     e.leaving = false;
     this.checkEnd();
@@ -261,14 +316,59 @@ class PacmanClassicGame {
 
   respawn(e, now) {
     if (e.role === 'pac') {
-      e.r = PAC_START.r; e.c = PAC_START.c; e.prev = { ...PAC_START }; e.from = { ...PAC_START };
-      e.dir = 'left'; e.nextDir = null; e.move = 0; e.plan = null;
+      const s = e.start || PAC_START;
+      e.r = s.r; e.c = s.c; e.prev = { ...s }; e.from = { ...s };
+      e.dir = 'left'; e.nextDir = null; e.move = 0; e.plan = null; e.dyingUntil = 0;
     } else {
       const home = { r: 14, c: 13 };
       e.r = home.r; e.c = home.c; e.prev = { ...home }; e.from = { ...home };
       e.dir = null; e.nextDir = null; e.move = 0; e.plan = null;
       e.leaving = true; e.releaseAt = now + RESPAWN_WAIT_MS;
     }
+  }
+
+  isDying(e, now) { return e.role === 'pac' && e.dyingUntil > now; }
+
+  /** Un mangeur est attrapé : il perd une vie et clignote avant de repartir. */
+  startDeath(e, now) {
+    e.lives = Math.max(0, e.lives - 1);
+    e.dyingUntil = now + DEATH_MS;
+    e.dir = null; e.nextDir = null; e.move = 0; e.plan = null;
+    e.prev = { r: e.r, c: e.c }; e.from = { r: e.r, c: e.c };
+  }
+
+  nearestEater(g) {
+    const now = Date.now();
+    const eaters = this.entities.filter((e) => e.role === 'pac' && !e.eliminated && !this.isDying(e, now));
+    if (!eaters.length) return null;
+    let best = eaters[0], bestD = Infinity;
+    for (const p of eaters) {
+      const d = (g.r - p.r) ** 2 + (g.c - p.c) ** 2;
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+
+  /** Déplacement automatique d'un mangeur : il se dirige vers la gomme la plus proche. */
+  chooseEaterBotDir(e, now) {
+    const W = this.W, H = this.H;
+    const queue = [{ r: e.r, c: e.c, dir: null }];
+    const seen = new Set([`${e.r},${e.c}`]);
+    while (queue.length) {
+      const cur = queue.shift();
+      if (cur.dir && (this.dot[cur.r][cur.c] || this.power[cur.r][cur.c])) return cur.dir;
+      for (const d of Object.keys(DIRS)) {
+        const nr = cur.r + DIRS[d].dr, nc = this.wrapC(cur.c + DIRS[d].dc);
+        if (nr < 0 || nr >= H) continue;
+        if (this.wall[nr][nc] || this.door[nr][nc]) continue;
+        const key = `${nr},${nc}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        queue.push({ r: nr, c: nc, dir: cur.dir || d });
+      }
+    }
+    const open = Object.keys(DIRS).filter((d) => this.canMove(e, d, now) && d !== OPPOSITE[e.dir]);
+    return open[0] || Object.keys(DIRS).find((d) => this.canMove(e, d, now)) || null;
   }
 
   // ------------------------------------------------------------------
@@ -338,7 +438,7 @@ class PacmanClassicGame {
     if (choices.length <= 1) return choices[0];
     if (frightened) return choices[Math.floor(Math.random() * choices.length)];
 
-    const pac = this.entities.find((e) => e.role === 'pac' && !e.eliminated);
+    const pac = this.nearestEater(g);
     const target = this.phaseMode(now) === 'scatter' ? this.scatterTarget(g) : this.chaseTarget(g, pac);
     let best = choices[0], bestD = Infinity;
     for (const d of choices) {
@@ -366,6 +466,18 @@ class PacmanClassicGame {
 
     for (const e of this.entities) {
       if (e.eliminated) continue;
+
+      // Mangeur mort : il clignote sur place puis réapparaît après le délai.
+      if (e.role === 'pac' && e.dyingUntil) {
+        if (now < e.dyingUntil) {
+          e.prev = { r: e.r, c: e.c }; e.from = { r: e.r, c: e.c }; e.move = 0; e.speed = 0;
+          continue;
+        }
+        this.respawn(e, now);
+        e.invUntil = now + PAC_INVULNERABLE_MS;
+        continue;
+      }
+
       // Un fantôme encore dans la maison patiente jusqu'à son tour de sortie.
       if (e.role === 'ghost' && e.leaving && this.inHouse(e.r, e.c) && now < e.releaseAt) {
         e.prev = { r: e.r, c: e.c }; e.from = { r: e.r, c: e.c }; e.move = 0; e.nextDir = null;
@@ -384,6 +496,9 @@ class PacmanClassicGame {
         } else if (this.inHouse(e.r, e.c) && now >= e.releaseAt && !e.nextDir) {
           e.nextDir = 'up';
         }
+      } else if (e.bot) {
+        e.nextDir = this.chooseEaterBotDir(e, now);
+        e.plan = e.nextDir;
       }
 
       if (e.nextDir && this.canMove(e, e.nextDir, now)) e.dir = e.nextDir;
@@ -399,7 +514,7 @@ class PacmanClassicGame {
         e.move = Math.max(0, 1 - e.speed);
         if (e.role === 'ghost' && this.inHouse(e.r, e.c)) e.dir = null;
       }
-      if (e.bot) e.plan = e.leaving ? this.leaveDir(e) : this.chooseGhostDir(e, now, frightened);
+      if (e.role === 'ghost' && e.bot) e.plan = e.leaving ? this.leaveDir(e) : this.chooseGhostDir(e, now, frightened);
       if (e.role === 'pac') this.eat(e, now);
     }
 
@@ -439,29 +554,30 @@ class PacmanClassicGame {
   gain(e, points) { e.score += points; if (e.role === 'pac') this.scorePac += points; }
 
   collisions(now, frightened) {
-    const pac = this.entities.find((e) => e.role === 'pac' && !e.eliminated);
-    if (!pac) return;
+    const eaters = this.entities.filter((e) => e.role === 'pac' && !e.eliminated && !this.isDying(e, now));
     const ghosts = this.entities.filter((e) => e.role === 'ghost' && !e.eliminated);
     for (const g of ghosts) {
-      if (g.eliminated || pac.eliminated) continue;
+      if (g.eliminated) continue;
       if (this.inHouse(g.r, g.c)) continue; // fantômes encore dans la maison : intouchables
-      const crossed = g.r === pac.prev.r && g.c === pac.prev.c && pac.r === g.prev.r && pac.c === g.prev.c;
-      if (!((g.r === pac.r && g.c === pac.c) || crossed)) continue;
-      if (frightened && !g.leaving) {
-        const points = EAT_COMBO[Math.min(this.eatCombo, EAT_COMBO.length - 1)];
-        this.eatCombo++;
-        this.gain(pac, points);
-        this.events.push({ type: 'ghost_eaten', r: g.r, c: g.c, at: now, points });
-        if (!g.bot) g.lives--;
-        this.respawn(g, now);
-        if (g.lives <= 0) { g.eliminated = true; this.events.push({ type: 'eliminated', r: g.r, c: g.c, at: now, name: g.name }); }
-      } else if (now > pac.invUntil) {
-        this.events.push({ type: 'pac_caught', r: pac.r, c: pac.c, at: now });
-        g.score += 500;
-        pac.lives--;
-        this.respawn(pac, now);
-        pac.invUntil = now + PAC_INVULNERABLE_MS;
-        if (pac.lives <= 0) { pac.eliminated = true; this.events.push({ type: 'eliminated', r: pac.r, c: pac.c, at: now, name: pac.name }); }
+      for (const pac of eaters) {
+        if (pac.eliminated || this.isDying(pac, now)) continue;
+        const crossed = g.r === pac.prev.r && g.c === pac.prev.c && pac.r === g.prev.r && pac.c === g.prev.c;
+        if (!((g.r === pac.r && g.c === pac.c) || crossed)) continue;
+        if (frightened && !g.leaving) {
+          const points = EAT_COMBO[Math.min(this.eatCombo, EAT_COMBO.length - 1)];
+          this.eatCombo++;
+          this.gain(pac, points);
+          this.events.push({ type: 'ghost_eaten', r: g.r, c: g.c, at: now, points });
+          if (!g.bot) g.lives--;
+          this.respawn(g, now);
+          if (g.lives <= 0) { g.eliminated = true; this.events.push({ type: 'eliminated', r: g.r, c: g.c, at: now, name: g.name }); }
+          break; // fantôme renvoyé à la maison : plus de contact possible
+        } else if (now > pac.invUntil) {
+          this.events.push({ type: 'pac_caught', r: pac.r, c: pac.c, at: now, name: pac.name });
+          g.score += 500;
+          this.startDeath(pac, now);
+          if (pac.lives <= 0) { pac.eliminated = true; this.events.push({ type: 'eliminated', r: pac.r, c: pac.c, at: now, name: pac.name }); }
+        }
       }
     }
     this.checkEnd();
@@ -488,6 +604,7 @@ class PacmanClassicGame {
 
   nextStep(e, now) {
     if (e.eliminated) return null;
+    if (e.role === 'pac' && e.dyingUntil && now < e.dyingUntil) return null;
     if (e.role === 'ghost' && e.leaving && this.inHouse(e.r, e.c) && now < e.releaseAt) return null;
     if (e.role === 'ghost' && e.leaving) {
       const d = this.leaveDir(e);
@@ -508,7 +625,7 @@ class PacmanClassicGame {
   ranking() {
     return this.entities
       .filter((e) => !e.bot)
-      .map((e) => ({ id: e.id, name: e.name, username: e.username, role: e.role, score: e.score, lives: e.lives, eliminated: e.eliminated }))
+      .map((e) => ({ id: e.id, name: e.name, username: e.username, role: e.role, pacType: e.pacType || null, score: e.score, lives: e.lives, eliminated: e.eliminated }))
       .sort((a, b) => b.score - a.score);
   }
 
@@ -532,8 +649,9 @@ class PacmanClassicGame {
     return {
       w: this.W, h: this.H, grid, tickMs: this.tickMs, level: this.level,
       entities: this.entities.map((e) => ({
-        id: e.id, name: e.name, role: e.role, r: e.r, c: e.c, pr: e.from.r, pc: e.from.c, p: Math.round(e.move * 1000) / 1000, v: e.speed, nd: this.nextStep(e, now), dir: e.dir,
+        id: e.id, name: e.name, role: e.role, pacType: e.pacType || null, r: e.r, c: e.c, pr: e.from.r, pc: e.from.c, p: Math.round(e.move * 1000) / 1000, v: e.speed, nd: this.nextStep(e, now), dir: e.dir,
         color: e.color, ghostType: e.ghostType, bot: e.bot, inv: e.invUntil > now, home: e.role === 'ghost' && e.leaving,
+        dying: this.isDying(e, now), dyingMs: e.dyingUntil > now ? e.dyingUntil - now : 0,
         lives: e.lives, score: e.score, eliminated: e.eliminated,
       })),
       events: this.events.map((ev) => ({ type: ev.type, r: ev.r, c: ev.c, at: ev.at, age: now - ev.at, name: ev.name || null, points: ev.points || null, label: ev.label || null, level: ev.level || null })),
@@ -545,7 +663,7 @@ class PacmanClassicGame {
       timeLeft: Math.max(0, Math.ceil((this.duration - (now - this.startTime)) / 1000)),
       status: this.status,
       ranking: ended ? this.ranking() : null,
-      me: me ? { id: me.id, role: me.role, color: me.color, lives: me.lives, eliminated: me.eliminated } : null,
+      me: me ? { id: me.id, role: me.role, pacType: me.pacType || null, color: me.color, lives: me.lives, eliminated: me.eliminated } : null,
     };
   }
 }
