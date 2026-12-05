@@ -1839,6 +1839,9 @@ export default function ReunionServiceMeetingView() {
 
             {showMarioKart && (
                 <MarioKartPause
+                    socket={socketRef.current}
+                    meetingId={Number(meetingId)}
+                    token={token}
                     allowed={isPauseLive(showMarioKart.sectionId)}
                     playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
                     onClose={() => setShowMarioKart(null)}

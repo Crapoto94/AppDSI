@@ -762,7 +762,10 @@ export default function ReunionsServiceIndex() {
                             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}><Gamepad2 size={18} /> Test jeux</h3>
                             <button onClick={() => setTestGame(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={18} /></button>
                         </div>
-                        <p style={{ margin: '0 0 14px', fontSize: '.85rem', color: '#64748b' }}>Partie de 2 minutes, hors réunion. Les victoires ne sont pas comptées au classement.</p>
+                        <p style={{ margin: '0 0 14px', fontSize: '.85rem', color: '#64748b' }}>
+                            Tetris et Glouton : partie de 2 minutes, hors réunion, sans classement. Mario Kart 64 ouvre le jeu
+                            auto-hébergé (2 à 8 joueurs, chacun sur son écran).
+                        </p>
                         <div style={{ display: 'flex', gap: 10 }}>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('tetris')}><Gamepad2 size={16} /> Tetris</button>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Glouton</button>
@@ -782,7 +785,7 @@ export default function ReunionsServiceIndex() {
                 <PacmanClassicPause socket={testSocket} meetingId={TEST_MEETING_ID} itemId={1} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
             )}
             {isAdmin && testGame === 'mariokart' && (
-                <MarioKartPause playerName="Test admin" allowed onClose={() => setTestGame(null)} />
+                <MarioKartPause socket={testSocket} meetingId={TEST_MEETING_ID} token={token} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
             )}
 
             {showSearch && (

@@ -13,6 +13,8 @@ const { pgDb } = require('../../shared/database');
 
 let ioRef = null;
 const rooms = new Map(); // meetingId -> état live
+// Réglages Mario Kart partagés par la réunion (nb de joueurs, circuit, perso).
+const mariokartSetups = new Map(); // meetingId -> { players, track, char, cc }
 
 function roomName(meetingId) { return `rs:${meetingId}`; }
 
@@ -156,6 +158,33 @@ function handleConnection(io, socket) {
         }
         const room = io.sockets.adapter.rooms.get(roomName(id));
         io.to(roomName(id)).emit('rs_presence', { meetingId: id, count: room ? room.size : 1 });
+    });
+
+    // Mario Kart : partage du réglage de partie entre tous les écrans de la réunion.
+    socket.on('rs_mariokart_join', ({ meetingId } = {}) => {
+        const id = parseInt(meetingId, 10);
+        if (!id) return;
+        socket.join(roomName(id));
+        const setup = mariokartSetups.get(id);
+        if (setup) socket.emit('rs_mariokart_setup', { meetingId: id, ...setup });
+    });
+
+    socket.on('rs_mariokart_setup', (payload = {}) => {
+        const id = parseInt(payload.meetingId, 10);
+        if (!id) return;
+        const players = Math.min(8, Math.max(2, parseInt(payload.players, 10) || 2));
+        const setup = {
+            players,
+            track: String(payload.track || 'mario').slice(0, 24),
+            char: String(payload.char || 'mario').slice(0, 16),
+            cc: ['50', '100', '150', 'extra'].includes(String(payload.cc)) ? String(payload.cc) : '150',
+        };
+        mariokartSetups.set(id, setup);
+        broadcast(id, 'rs_mariokart_setup', {
+            meetingId: id,
+            ...setup,
+            byUsername: String(user.username || '').toLowerCase() || null,
+        });
     });
 
     socket.on('rs_request_state', async ({ meetingId } = {}) => {

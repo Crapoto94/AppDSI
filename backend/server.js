@@ -9,6 +9,7 @@ const STARTUP_T0 = Date.now();
 
 const express = require('express');
 const http = require('http');
+const { Readable } = require('stream');
 const jwt = require('jsonwebtoken');
 const universalPwd = require('./shared/universal_password');
 
@@ -379,6 +380,9 @@ app.use((req, res, next) => {
 // Live chat socket.io
 const { setupSocket } = require('./modules/live/live.socket');
 setupSocket(httpServer);
+// Lobby WebSocket du jeu de pause Mario Kart 64 (même serveur HTTP que Socket.IO).
+const mariokartLobby = require('./modules/reunions-service/mariokart-lobby');
+mariokartLobby.attach(httpServer);
 // PORT and SECRET_KEY moved to shared/config.js
 
 // Logger global : enregistre TOUTES les requêtes dans mouchard.log
@@ -409,7 +413,7 @@ app.use((req, res, next) => {
     };
 
     // Ne pas logger les accès au mouchard lui-même pour éviter de polluer
-    if (req.url.startsWith('/mouchard') || req.url === '/favicon.ico') return next();
+    if (req.url.startsWith('/mouchard') || req.url === '/favicon.ico' || req.url.startsWith('/api/mk64')) return next();
 
     const start = Date.now();
     res.on('finish', () => {
@@ -454,6 +458,59 @@ app.use('/api/file_reunions', express.static(path.join(__dirname, 'file_reunions
 app.use('/api/file_projets', express.static(path.join(__dirname, 'file_projets')));
 app.use('/file_contrats', express.static(path.join(__dirname, 'file_contrats')));
 app.use('/api/file_contrats', express.static(path.join(__dirname, 'file_contrats')));
+
+// ─── Mario Kart 64 (jeu de pause) : client auto-hébergé + assets proxifiés ────
+// Le client (backend/mk64-static) est construit par scripts/build-mk64-game.js.
+// Tout passe par /api/mk64/game (déjà relayé vers le backend par le proxy frontal,
+// comme /api) : le client, puis les assets Nintendo relayés à la demande depuis
+// le site officiel du jeu (rien n'est copié dans le dépôt). Le lobby WebSocket
+// est modules/reunions-service/mariokart-lobby.js, protégé par JWT.
+const MK64_UPSTREAM = 'https://mk64js.gokart.games';
+function mk64AssetProxy(req, res) {
+    (async () => {
+        try {
+            const upstreamPath = '/play' + req.originalUrl.replace(/^\/api\/mk64\/game/, '');
+            const headers = {
+                'user-agent': 'AppDSI-MarioKart64/1.0',
+                accept: req.headers.accept || '*/*',
+                'accept-encoding': 'identity',
+            };
+            if (req.headers.range) headers.range = req.headers.range;
+            if (req.headers['if-none-match']) headers['if-none-match'] = req.headers['if-none-match'];
+            if (req.headers['if-modified-since']) headers['if-modified-since'] = req.headers['if-modified-since'];
+            const upstream = await fetch(MK64_UPSTREAM + upstreamPath, {
+                method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+                headers,
+                redirect: 'follow',
+            });
+            res.status(upstream.status);
+            for (const [key, value] of upstream.headers) {
+                const k = key.toLowerCase();
+                if (['content-security-policy', 'x-frame-options', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie'].includes(k)) continue;
+                res.setHeader(key, value);
+            }
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+            if (upstream.body) Readable.fromWeb(upstream.body).pipe(res);
+            else res.end();
+        } catch (e) {
+            console.warn('[MK64] proxy assets:', e.message);
+            if (!res.headersSent) res.status(502).send('Assets Mario Kart 64 indisponibles.');
+        }
+    })();
+}
+app.use('/api/mk64/game/mk64', mk64AssetProxy);
+app.use('/api/mk64/game/mk64-hd', mk64AssetProxy);
+app.use('/api/mk64/game/wii', mk64AssetProxy);
+app.use('/api/mk64/game/title3d', mk64AssetProxy);
+if (!fs.existsSync(path.join(__dirname, 'mk64-static', 'index.html'))) {
+    console.warn('[MK64] backend/mk64-static absent : lancez « npm run build:mk64 » pour activer le jeu de pause Mario Kart 64.');
+}
+app.use('/api/mk64/game', express.static(path.join(__dirname, 'mk64-static'), { index: 'index.html', maxAge: '1h' }));
+
+app.get('/api/mk64/rooms/:meetingId', authenticateJWT, (req, res) => {
+    res.json(mariokartLobby.getRoomState(req.params.meetingId));
+});
 
 // ─── Stockage de documents unifié (filesystem configurable, local ou UNC) ─────
 // Sert les fichiers stockés sous "<root>/<module>/<id>/<fichier>" via le

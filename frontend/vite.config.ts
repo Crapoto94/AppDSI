@@ -15,6 +15,12 @@ export default defineConfig({
     hmr: false,
     allowedHosts: ['po22038', 'PO22038', 'dsihub.ivry.local', 'magapp.ivry.local'],
     proxy: {
+      // Lobby WebSocket du jeu Mario Kart 64 (doit précéder /api pour le ws).
+      '/api/mk64': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true,
+        ws: true,
+      },
       '/api': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,
