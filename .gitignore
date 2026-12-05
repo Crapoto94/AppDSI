@@ -8,10 +8,10 @@ frontend/dist/
 frontend/dist-ssr/
 *.local
 
-# MarioKart64JS auto-hébergé : source clonée + build générés localement
-# (assets Nintendo non versionnés, proxifiés à l'exécution)
+# MarioKart64JS auto-hébergé : source clonée localement (non versionnée).
+# Le client compilé backend/mk64-static EST versionné (déploiement Docker) ;
+# les assets Nintendo sont proxifiés à l'exécution, pas stockés.
 backend/mk64-src/
-backend/mk64-static/
 
 # Ressources runtime pdf.js copiées depuis node_modules (voir scripts/copy-pdfjs-assets.mjs)
 frontend/public/pdfjs/

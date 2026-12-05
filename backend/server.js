@@ -506,6 +506,12 @@ app.use('/api/mk64/game/title3d', mk64AssetProxy);
 if (!fs.existsSync(path.join(__dirname, 'mk64-static', 'index.html'))) {
     console.warn('[MK64] backend/mk64-static absent : lancez « npm run build:mk64 » pour activer le jeu de pause Mario Kart 64.');
 }
+app.use('/api/mk64/game', (req, res, next) => {
+    if (!fs.existsSync(path.join(__dirname, 'mk64-static', 'index.html'))) {
+        return res.status(503).type('text/plain').send('Jeu Mario Kart 64 non installé sur ce serveur. Lancez « npm run build:mk64 » dans backend, puis redéployez.');
+    }
+    next();
+});
 app.use('/api/mk64/game', express.static(path.join(__dirname, 'mk64-static'), { index: 'index.html', maxAge: '1h' }));
 
 app.get('/api/mk64/rooms/:meetingId', authenticateJWT, (req, res) => {
