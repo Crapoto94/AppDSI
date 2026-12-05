@@ -12,6 +12,18 @@ interface CreerProjetModalProps {
   projet?: any; // présent : le formulaire modifie ce projet
 }
 
+// Cas de saisine de la DG quel que soit le score (backend/modules/projets/gouvernance.js)
+const MOTIFS_DG: [string, string][] = [
+  ['investissement', 'Investissement > 100 000 € TTC ou charge > 25 000 €/an'],
+  ['transverse', 'Arbitrage entre directions ou désaccord métier / DSI'],
+  ['mandat', 'Engagement du mandat ou impact visible pour les habitants'],
+  ['donnees_ia', 'Données sensibles à grande échelle ou IA touchant les usagers'],
+  ['postes', 'Création de postes'],
+  ['arret', 'Arrêt d’un projet déjà arbitré par la DG'],
+];
+const TITRE: React.CSSProperties = { fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '4px', display: 'block' };
+const CHAMP: React.CSSProperties = { width: '100%', boxSizing: 'border-box' as const, padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '14px', background: 'white', fontFamily: 'inherit' };
+
 const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, onCreated, token, projet }) => {
   const [form, setForm] = useState({
     titre: projet?.titre || '', description: projet?.description || '', niveau_projet: projet?.niveau_projet || 'standard',
@@ -20,7 +32,12 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
     risque_global: projet?.risque_global || '', meteo: projet?.meteo || 'neutre', avancement: Number(projet?.avancement) || 0,
     benefices_attendus: projet?.benefices_attendus || '', benefices_realises: projet?.benefices_realises || '', notes_internes: projet?.notes_internes || '',
     dpd_requis: !!projet?.dpd_requis, rssi_requis: !!projet?.rssi_requis,
-    is_mini_projet: !!projet?.is_mini_projet, est_regroupement: !!projet?.est_regroupement, est_vibecoding: !!projet?.est_vibecoding
+    is_mini_projet: !!projet?.is_mini_projet, est_regroupement: !!projet?.est_regroupement, est_vibecoding: !!projet?.est_vibecoding,
+    // Gouvernance (méthode projets)
+    budget_investissement: projet?.budget_investissement ?? '', cout_annuel: projet?.cout_annuel ?? '',
+    saisine_dg_motifs: String(projet?.saisine_dg_motifs || '').split(',').filter(Boolean) as string[],
+    decision_arbitrage: projet?.decision_arbitrage || '', date_arbitrage: String(projet?.date_arbitrage || '').slice(0, 10),
+    commentaire_arbitrage: projet?.commentaire_arbitrage || ''
   });
   const personne = (cle: string) => ({ username: projet?.[`${cle}_username`] || '', display: projet?.[`${cle}_display_name`] || projet?.[`${cle}_username`] || '' });
   const [commanditaire, setCommanditaire] = useState(() => personne('commanditaire'));
@@ -120,7 +137,14 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
     commanditaire_username: commanditaire.username || null, commanditaire_display_name: commanditaire.display || null,
     chef_projet_username: chef.username || null, chef_projet_display_name: chef.display || null,
     chef_projet_metier_username: chefMetier.username || null, chef_projet_metier_display_name: chefMetier.display || null,
-    dpd_requis: form.dpd_requis, rssi_requis: form.rssi_requis, services_associes: servicesAssocies
+    dpd_requis: form.dpd_requis, rssi_requis: form.rssi_requis, services_associes: servicesAssocies,
+    budget_investissement: form.budget_investissement === '' ? null : form.budget_investissement,
+    cout_annuel: form.cout_annuel === '' ? null : form.cout_annuel,
+    saisine_dg_motifs: form.saisine_dg_motifs,
+    ...(projet ? {
+      decision_arbitrage: form.decision_arbitrage || null, date_arbitrage: form.date_arbitrage || null,
+      commentaire_arbitrage: form.commentaire_arbitrage || null,
+    } : {})
   });
 
   const creer = async () => {
@@ -385,6 +409,52 @@ const CreerProjetModal: React.FC<CreerProjetModalProps> = ({ isOpen, onClose, on
             <label style={{ display: 'flex', gap: '6px', alignItems: 'center' }}><input type="checkbox" checked={form.dpd_requis} onChange={e => setForm({ ...form, dpd_requis: e.target.checked })} /> DPD requis</label>
             <label style={{ display: 'flex', gap: '6px', alignItems: 'center' }}><input type="checkbox" checked={form.rssi_requis} onChange={e => setForm({ ...form, rssi_requis: e.target.checked })} /> RSSI requis</label>
           </div>
+
+          {!form.est_regroupement && !form.is_mini_projet && (
+            <fieldset style={{ border: '1px solid #e9d5ff', borderRadius: '10px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px', margin: 0 }}>
+              <legend style={{ fontSize: '12px', fontWeight: 800, color: '#6d28d9', padding: '0 6px' }}>Coût et arbitrage</legend>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <label><span style={TITRE}>Investissement estimé (€ TTC)</span>
+                  <input type="number" min={0} step={1000} value={form.budget_investissement} onChange={e => setForm({ ...form, budget_investissement: e.target.value })} placeholder="ex. 45000" style={CHAMP} />
+                </label>
+                <label><span style={TITRE}>Coût annuel récurrent (€/an)</span>
+                  <input type="number" min={0} step={500} value={form.cout_annuel} onChange={e => setForm({ ...form, cout_annuel: e.target.value })} placeholder="licences, maintenance, hébergement" style={CHAMP} />
+                </label>
+              </div>
+              <div>
+                <span style={TITRE}>Saisine de la DG quel que soit le score</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 16px', fontSize: '12.5px', color: '#475569' }}>
+                  {MOTIFS_DG.map(([code, libelle]) => (
+                    <label key={code} style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
+                      <input type="checkbox" checked={form.saisine_dg_motifs.includes(code)}
+                        onChange={e => setForm({ ...form, saisine_dg_motifs: e.target.checked ? [...form.saisine_dg_motifs, code] : form.saisine_dg_motifs.filter(m => m !== code) })} />
+                      {libelle}
+                    </label>
+                  ))}
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '4px' }}>Un score de 70/100 ou plus, un investissement de plus de 100 000 € TTC ou un coût récurrent de plus de 25 000 €/an classent aussi le projet en « projet DG ».</div>
+              </div>
+              {projet && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: '12px' }}>
+                  <label><span style={TITRE}>Décision d’arbitrage</span>
+                    <select value={form.decision_arbitrage} onChange={e => setForm({ ...form, decision_arbitrage: e.target.value })} style={CHAMP}>
+                      <option value="">— Pas encore arbitré —</option>
+                      <option value="retenu">Retenu</option>
+                      <option value="retenu_conditions">Retenu sous conditions</option>
+                      <option value="differe">Différé (date de réexamen en commentaire)</option>
+                      <option value="refuse">Refusé (motif en commentaire)</option>
+                    </select>
+                  </label>
+                  <label><span style={TITRE}>Date de la décision</span>
+                    <input type="date" value={form.date_arbitrage} onChange={e => setForm({ ...form, date_arbitrage: e.target.value })} style={CHAMP} />
+                  </label>
+                  <label style={{ gridColumn: '1 / -1' }}><span style={TITRE}>Conditions, motif ou date de réexamen</span>
+                    <textarea rows={2} value={form.commentaire_arbitrage} onChange={e => setForm({ ...form, commentaire_arbitrage: e.target.value })} style={{ ...CHAMP, resize: 'vertical' }} />
+                  </label>
+                </div>
+              )}
+            </fieldset>
+          )}
 
           <label><span style={{ fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '4px', display: 'block' }}>Bénéfices attendus</span>
             <textarea rows={2} value={form.benefices_attendus} onChange={e => setForm({ ...form, benefices_attendus: e.target.value })} style={{ ...{ width: '100%', boxSizing: 'border-box' as const, padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '14px', background: 'white', fontFamily: 'inherit' }, resize: 'vertical' }} />

@@ -329,6 +329,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     defaultSize: { w: 5, h: 3 },
     minSize: { w: 3, h: 2 },
   },
+  {
+    key: 'projets_gouvernance',
+    label: 'Gouvernance des projets',
+    description: 'Projets DG, arbitrages DG en attente, projets DG en difficulté, fiches incomplètes',
+    module: 'Projets',
+    defaultSize: { w: 4, h: 2 },
+    minSize: { w: 3, h: 2 },
+  },
   // ── Réseau ─────────────────────────────────────────────────────────────────
   {
     key: 'reseau_sites',

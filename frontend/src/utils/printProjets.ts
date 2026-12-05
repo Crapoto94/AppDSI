@@ -1,4 +1,4 @@
-// Impressions du module Projets : portefeuille (liste affichée) et méthode projets.
+// Impressions du module Projets : portefeuille (liste affichée), méthode projets et revue trimestrielle DG.
 // Le document est construit dans un cadre masqué puis envoyé à la boîte d'impression
 // du navigateur (qui permet aussi « Enregistrer au format PDF »).
 
@@ -206,51 +206,219 @@ const REPERES: Record<string, [string, string]> = {
 export function imprimerMethodoProjets(criteres: CritereScoring[]) {
   const actifs = criteres.filter(c => Number(c.actif) === 1);
   let corps = entete('Méthode de conduite des projets numériques',
-    'Cycle de vie, rôles, notation, arbitrage et instances');
+    'Version simplifiée pour des chefs de projet qui mènent plusieurs dossiers de front');
 
-  corps += `<h2>1. Cycle de vie d’un projet</h2><ol>
-<li><b>Idée puis demande initiale</b> : expression du besoin et des objectifs.</li>
-<li><b>Étude DSI</b> : faisabilité, chiffrage, données personnelles et sécurité.</li>
-<li><b>Arbitrage</b> : décision au vu du score et des cas de saisine.</li>
-<li><b>Planification</b> : tâches, jalons, ressources.</li>
-<li><b>En cours puis recette</b> : réalisation, tests et validation par le métier.</li>
-<li><b>Clôture</b> : bilan, bénéfices obtenus, passage en maintenance.</li></ol>
-<p>Une demande courante (matériel, licence, incident) n’est pas un projet : la DSI la traite sans notation.</p>`;
+  corps += `<h2>Quatre livrables, un plan de communication</h2>`
+    + tableau(['Temps du projet', 'Livrable', 'Ce qu’il contient'], [
+      ['1. Opportunité', '<b>Note d’opportunité</b>, complétée en <b>charte projet</b> à l’étude', 'Besoin, objectif, bénéfices, acteurs (3 noms), périmètre, coût estimé, calendrier visé, risques ; 2 pages'],
+      ['2. Arbitrage', '<b>Note d’arbitrage</b> et décision tracée dans la fiche', 'Score, cas de saisine DG, coût complet, avis DPD/RSSI ; décision, date, conditions'],
+      ['3. Réalisation', '<b>Plan projet</b> et <b>journal du projet</b>', 'Lots, jalons, ressources, COPIL ; le journal trace décisions, actions et événements au fil de l’eau'],
+      ['4. Clôture', '<b>Bilan de clôture</b>', 'Objectifs atteints, bénéfices réalisés, coût final, écarts, passage en exploitation, retour d’expérience'],
+      ['Tout au long', '<b>Plan de communication minimal</b>', 'Une page : qui informer, quand, par quel canal, qui s’en charge (trame au § 8)'],
+    ], ['17%', '33%', '50%']);
 
-  corps += `<h2>2. Rôles</h2>` + tableau(['Rôle', 'Responsabilités'], [
-    ['Directeur commanditaire', 'Porte et priorise les besoins, prépare la rencontre budgétaire, mobilise les utilisateurs, préside le comité de pilotage, valide la recette, rend compte des bénéfices'],
-    ['Chef de projet DSI', 'Cadre, chiffre, planifie et pilote la réalisation'],
-    ['PMO', 'Tient le portefeuille, anime la notation et les revues, prépare les arbitrages'],
-    ['DPD et RSSI', 'Donnent un avis avant arbitrage sur les données personnelles et la sécurité'],
-    ['Direction des finances', 'Vérifie le coût complet et l’inscription budgétaire'],
-  ], ['28%', '72%']);
+  corps += `<h2>1. Les six règles du jeu</h2><ol>
+<li><b>Un projet, une fiche dans le Hub DSI.</b> C’est la seule source de vérité : pas de version parallèle dans un tableur ou une messagerie.</li>
+<li><b>Trois noms avant toute étude</b> : un directeur commanditaire, un chef de projet DSI, un référent métier.</li>
+<li><b>Un COPIL pour chaque projet</b>, proportionné à son enjeu. Il décide ; la DSI ne tranche pas seule une question métier.</li>
+<li><b>Les documents vivent dans l’espace du projet</b>, jamais en pièce jointe seule ni sur un poste.</li>
+<li><b>Une météo sincère, mise à jour toutes les deux semaines.</b> Signaler tôt un retard n’est pas une faute ; le taire en est une.</li>
+<li><b>Les métiers sont informés à chaque jalon</b>, sans attendre qu’ils le demandent.</li></ol>`;
 
-  corps += `<h2>3. Notation sur 100</h2>
-<p>Chaque critère est noté de 1 à 5 ; le score additionne les valeurs note ÷ 5 × poids. Plus la note est élevée, plus l’enjeu est fort : pour la faisabilité, les dépendances, la complexité et le coût, 5 désigne la situation la plus difficile ou la plus coûteuse. Tous les critères sont renseignés avant arbitrage.</p>`;
+  corps += `<h2>2. Le minimum vital du chef de projet</h2>
+<p>Un chef de projet de collectivité mène plusieurs dossiers en plus de l’exploitation. La méthode demande peu, mais régulièrement :</p>`
+    + tableau(['Quand', 'Quoi', 'Temps'], [
+      ['Chaque semaine', 'Mettre à jour tâches, jalons et avancement de chaque projet', '15 min par projet'],
+      ['Toutes les 2 semaines', 'Revoir la météo, noter les risques et blocages, préparer la revue de projets', '15 min'],
+      ['À chaque COPIL', 'Envoyer l’ordre du jour 5 jours avant, le relevé de décisions sous 48 h, le déposer dans l’espace projet', '1 h'],
+      ['Chaque mois', 'Lever les alertes « informations manquantes » signalées par le Hub', '30 min'],
+      ['Chaque trimestre', 'Pour un projet DG : vérifier la fiche avant le comité d’arbitrage et de suivi', '30 min'],
+    ], ['22%', '60%', '18%']);
+
+  corps += `<h2>3. Cycle de vie et ce qui doit être renseigné</h2>
+<p>Le Hub contrôle chaque fiche et affiche une alerte ⚠️ quand une information de base manque pour la phase atteinte (⛔ si elle est bloquante).</p>`
+    + tableau(['Étape', 'Ce qui se passe', 'Doit être renseigné à ce stade'], [
+      ['1. Demande', 'Le métier exprime le besoin et l’objectif', 'Commanditaire, chef de projet DSI, objectif ; note d’opportunité'],
+      ['2. Étude DSI', 'Faisabilité, chiffrage, avis DPD et RSSI', 'Référent métier, bénéfices attendus, coût (investissement et annuel), date de fin visée, notation complète ; note d’opportunité ou charte projet déposée'],
+      ['3. Arbitrage', 'Décision par la DSI ou la DG selon le score et les cas de saisine', 'Décision tracée (retenu, sous conditions, différé, refusé) et sa date ; note d’arbitrage'],
+      ['4. Planification', 'Découpage, jalons, COPIL constitué', 'Dates de début et de fin, au moins un jalon, COPIL et membres, météo ; plan projet et plan de communication déposés'],
+      ['5. Réalisation et recette', 'Travaux, tests, validation par le métier', 'Fiche et journal du projet tenus à jour (au moins une entrée par mois et demi), date de fin non dépassée ; PV de VA puis de VSR'],
+      ['6. Clôture', 'Bilan, bénéfices obtenus, passage en exploitation', 'Bénéfices réalisés ; bilan de clôture'],
+    ], ['15%', '35%', '50%']) +
+    `<p>Une demande courante (matériel, licence, copieur, incident) n’est pas un projet : la DSI la traite sans notation. Un mini-projet n’exige que le socle (noms, objectif, date de fin).</p>`;
+
+  corps += `<h2 class="br">4. Qui fait quoi</h2>` + tableau(['Rôle', 'Responsabilités', 'Ne fait pas'], [
+    ['Direction générale', 'Arbitre les projets DG, fixe les priorités entre directions, reçoit chaque trimestre le compte rendu du portefeuille', 'Le suivi au quotidien'],
+    ['Directeur commanditaire', 'Porte le besoin et le bénéfice, préside le COPIL, libère les agents de son service, valide la recette, rend compte des bénéfices', 'Déléguer la décision au chef de projet DSI'],
+    ['Référent métier', 'Décrit les processus, mobilise les utilisateurs, organise les tests, relaie l’information dans son service', 'Choisir seul la solution technique'],
+    ['Chef de projet DSI', 'Cadre, chiffre, planifie, tient la fiche et l’espace documentaire, anime COTECH, prépare le COPIL', 'Arbitrer une question métier ou budgétaire'],
+    ['PMO', 'Tient le portefeuille, anime notation et revues, prépare les arbitrages et la revue trimestrielle DG, relance les fiches incomplètes', 'Piloter les projets à la place des chefs de projet'],
+    ['DPD et RSSI', 'Avis avant arbitrage sur données personnelles et sécurité', '—'],
+    ['Direction des finances', 'Vérifie le coût complet et l’inscription budgétaire', '—'],
+  ], ['20%', '55%', '25%']);
+
+  corps += `<h2>5. Notation sur 100</h2>
+<p>Chaque critère est noté de 1 à 5 ; le score additionne les valeurs note ÷ 5 × poids. Plus la note est élevée, plus l’enjeu est fort : pour la faisabilité, les dépendances, la complexité et le coût, 5 désigne la situation la plus difficile ou la plus coûteuse. Le chef de projet propose, le métier commente, le comité de portefeuille valide. Les dix critères sont renseignés avant arbitrage.</p>`;
   corps += tableau(['Critère', 'Poids', 'Note 1', 'Note 5'],
     actifs.map(c => [esc(c.label), String(c.poids), esc(REPERES[c.critere]?.[0] || ''), esc(REPERES[c.critere]?.[1] || '')]),
     ['27%', '9%', '30%', '34%']);
 
-  corps += `<h2>4. Qui arbitre</h2>
-<p><b>La direction générale arbitre les projets dont le score atteint ${SEUIL_PRIORITAIRE} sur 100. En dessous, la DSI arbitre et en rend compte.</b></p>
-<p>La direction générale est aussi saisie, quel que soit le score, dans les cas suivants :</p><ul>
-<li>investissement de plus de 100 000 € TTC, ou charge récurrente de plus de 25 000 € par an ;</li>
+  corps += `<h2>6. Projets DG et autres projets</h2>
+<p><b>Un projet est « projet DG » dès que son score atteint ${SEUIL_PRIORITAIRE} sur 100.</b> Il l’est aussi, quel que soit le score, dans les cas suivants (à cocher dans la fiche) :</p><ul>
+<li>investissement de plus de 100 000 € TTC, ou charge récurrente de plus de 25 000 € par an (détecté automatiquement d’après les coûts saisis) ;</li>
 <li>arbitrage entre directions, ou désaccord entre le métier et la DSI ;</li>
-<li>engagement politique du mandat ou impact direct et visible pour les habitants ;</li>
+<li>engagement du mandat ou impact direct et visible pour les habitants ;</li>
 <li>données sensibles à grande échelle, ou intelligence artificielle touchant les usagers ;</li>
-<li>création de postes, ou arrêt d’un projet déjà arbitré par la direction générale.</li></ul>
-<p>Cinq questions guident la décision : cap (mandat, schéma directeur), obligation et risque, bénéfice mesurable, coût complet sur 5 ans, capacité à faire. Décisions possibles : retenu, retenu sous conditions, différé avec date de réexamen, refusé avec motif.</p>
-<p>Lors de l’arbitrage, par la DSI comme par la DG, chaque projet est confronté au schéma directeur (SDSI) : axe concerné, place dans la trajectoire et dépendances avec les autres chantiers.</p>`;
+<li>création de postes, ou arrêt d’un projet déjà arbitré par la DG.</li></ul>
+<p>Le projet DG porte le badge <b>DG</b> dans le portefeuille. La DG l’arbitre en comité d’arbitrage et de suivi, puis en suit l’avancement chaque trimestre. Les autres projets sont arbitrés par la DSI en comité de portefeuille, qui en rend compte à la DG dans la même revue trimestrielle.</p>
+<p>Cinq questions guident toute décision : cap (mandat, schéma directeur), obligation et risque, bénéfice mesurable, coût complet sur 5 ans, capacité à faire. Décisions possibles : retenu, retenu sous conditions, différé avec date de réexamen, refusé avec motif. La décision et sa date sont saisies dans la fiche.</p>`;
 
-  corps += `<h2>5. Comitologie</h2>` + tableau(['Groupe', 'Membres', 'Rythme', 'À quoi il sert'], [
-    ['Comité d’arbitrage et de suivi des projets', 'DG, DSI, PMO uniquement', '4 par an', 'Arbitrer les projets relevant de la DG, fixer les priorités, suivre leur avancement et décider de poursuivre, recadrer ou arrêter'],
-    ['Comité de portefeuille (comité DSI)', 'DSI et PMO ; RSSI et DPD au besoin', '1 fois par mois', 'Valider les scores, arbitrer sous le seuil, ajuster la charge et le planning, préparer les dossiers du comité d’arbitrage'],
-    ['Revue de projets', 'PMO et chefs de projet', 'Au plus 1 fois toutes les 2 semaines', 'Faire le point sur l’avancement, les retards, les risques, les blocages et les actions ; remonter les alertes'],
-    ['COPIL projet (proposition)', 'Commanditaire et DSI ; un élu selon le projet', 'Aux jalons', 'Valider périmètre, planning et budget, trancher les difficultés, prononcer la recette et la mise en service'],
-    ['COTECH projet (proposition)', 'Définis dans le projet avec le groupe projet', 'Défini dans le projet', 'Instruire les choix techniques et fonctionnels, organiser travaux et tests, préparer les décisions du COPIL'],
-  ], ['22%', '23%', '15%', '40%']);
+  corps += `<h2 class="br">7. Instances</h2>` + tableau(['Instance', 'Membres', 'Rythme', 'À quoi elle sert'], [
+    ['Comité d’arbitrage et de suivi des projets', 'DG, DSI, PMO', '4 par an', 'Arbitrer les projets DG, suivre leur avancement, recevoir le compte rendu des autres projets, décider de poursuivre, recadrer ou arrêter'],
+    ['Comité de portefeuille (DSI)', 'DSI, PMO ; RSSI et DPD au besoin', 'Mensuel', 'Valider les scores, arbitrer sous le seuil, ajuster la charge, préparer le comité DG'],
+    ['Revue de projets', 'PMO et chefs de projet', 'Toutes les 2 semaines au plus', 'Avancement, retards, risques, blocages, fiches incomplètes'],
+    ['COPIL projet', 'Commanditaire (préside), référent métier, chef de projet DSI ; élu ou DGA pour un projet DG', 'Aux jalons, au moins 2 fois par an', 'Valider périmètre, planning et budget, trancher, prononcer recette et mise en service'],
+    ['COTECH projet', 'Chef de projet DSI, référent métier, prestataires', 'Selon le projet', 'Choix techniques et fonctionnels, travaux et tests, préparation du COPIL'],
+  ], ['22%', '24%', '16%', '38%']) +
+    `<p>Le COPIL est obligatoire pour tout projet. Pour un projet hors DG, un COPIL léger suffit : 30 minutes aux jalons, éventuellement accolé à une réunion de direction. Il est créé dans le volet Gouvernance de la fiche avec ses membres.</p>`;
 
-  corps += `<p class="note">Méthode proposée par la DSI, à valider. Édition du ${new Date().toLocaleDateString('fr-FR')}.</p>`;
+  corps += `<h2>8. Communiquer avec les métiers : le plan de communication minimal</h2>
+<p>Chaque projet dépose, dès la planification, un plan de communication d’une page. Il reprend au moins les cinq moments ci-dessous, en précisant pour chacun le public, le canal (courriel, intranet, réunion de service, affichage) et la date. Le commanditaire signe les messages qui engagent sa direction.</p>` + tableau(['Moment', 'Message', 'Par qui, vers qui'], [
+    ['Lancement', 'Pourquoi le projet, ce qui va changer, calendrier, qui contacter', 'Commanditaire, vers les agents concernés'],
+    ['Après chaque COPIL', 'Relevé de décisions sous 48 h, déposé dans l’espace projet', 'Chef de projet DSI, vers les membres du COPIL et le référent'],
+    ['Avant la mise en service', 'Date, formation, assistance, ce qui s’arrête (J-15 puis J-2)', 'Référent métier, vers les utilisateurs'],
+    ['Après la mise en service', 'Premier bilan et réponses aux questions (J+30)', 'Référent métier et chef de projet DSI'],
+    ['Chaque trimestre', 'Lettre du portefeuille : décisions de la DG, projets lancés et livrés', 'PMO, vers les directions'],
+  ], ['20%', '50%', '30%']) +
+    `<p>Les membres d’un projet ont accès à son espace dans le Hub (tâches, documents, décisions) : y renvoyer plutôt que diffuser des pièces jointes.</p>`;
 
+  corps += `<h2>9. Documentation centralisée</h2>
+<p>Tout document de projet est déposé dans l’espace documentaire du projet, <b>sous son type normalisé</b> (et non un type saisi à la main), avec ses versions : c’est ce qui permet au Hub de vérifier qu’il est présent. Le kit minimal :</p>`
+    + tableau(['Phase', 'Document', 'Obligatoire'], [
+      ['Demande', 'Note d’opportunité (type « Fiche de demande »)', 'Oui'], ['Étude DSI', 'Charte projet (2 pages : objectif, périmètre, acteurs, coût, calendrier, risques)', 'Oui'],
+      ['Arbitrage', 'Note d’arbitrage', 'Oui'], ['Planification', 'Plan projet ; plan de communication minimal', 'Oui ; oui'],
+      ['Tout au long', 'Journal du projet (volet Journal de la fiche) ; comptes rendus de COPIL et de COTECH', 'Oui ; conseillé'], ['Recette', 'PV de VA, PV de VSR', 'Oui'],
+      ['Clôture', 'Bilan de clôture ; documentations fonctionnelle, technique, d’exploitation', 'Oui ; conseillé'],
+    ], ['18%', '64%', '18%']);
+
+  corps += `<p class="note">Méthode proposée par la DSI. Édition du ${new Date().toLocaleDateString('fr-FR')}.</p>`;
   imprimer('Méthode de conduite des projets numériques', corps);
+}
+
+// ── Revue trimestrielle de la Direction générale ──────────────────────────────
+
+export interface ProjetRevue extends ProjetImprimable {
+  id: number; meteo?: string; est_dg?: boolean; raisons_dg?: string[];
+  completude?: { niveau: string; manques: { code: string; libelle: string; gravite: string }[] };
+  decision_arbitrage?: string; date_arbitrage?: string; commentaire_arbitrage?: string;
+  budget_investissement?: number | string | null; cout_annuel?: number | string | null;
+  commanditaire_display_name?: string; commanditaire_username?: string;
+  est_regroupement?: boolean; is_mini_projet?: boolean;
+}
+
+const DECISIONS: Record<string, string> = {
+  retenu: 'Retenu', retenu_conditions: 'Retenu sous conditions', differe: 'Différé', refuse: 'Refusé',
+};
+const METEO: Record<string, string> = { soleil: '☀️', nuageux: '⛅', orage: '⛈️' };
+const eur = (v: unknown) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? '—'
+  : `${(Number(v) / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} k€`);
+
+export function imprimerRevueTrimestrielleDG(projets: ProjetRevue[]) {
+  const maintenant = new Date();
+  const auj = maintenant.toLocaleDateString('sv-SE');
+  const trimestre = Math.floor(maintenant.getMonth() / 3) + 1;
+  const debutTrimestre = new Date(maintenant.getFullYear(), (trimestre - 1) * 3, 1).toLocaleDateString('sv-SE');
+  // Décisions « depuis le dernier comité » : sur les 3 derniers mois glissants
+  const ilYa3Mois = new Date(maintenant.getFullYear(), maintenant.getMonth() - 3, maintenant.getDate()).toLocaleDateString('sv-SE');
+
+  const score = (p: ProjetRevue) => Math.round(Number(p.score_total) || 0);
+  const numero = (p: ProjetRevue) => esc((p.code || '').replace(/^PROJ-\d{4}-/, ''));
+  const etat = (s: string) => esc(ETATS[s] || s);
+  const enRetard = (p: ProjetRevue) => !!p.date_fin_prevue && p.date_fin_prevue.slice(0, 10) < auj && !ETATS_SANS_RETARD.includes(p.statut) && p.statut !== 'en_pause';
+  const nomCommanditaire = (p: ProjetRevue) => esc(p.commanditaire_display_name || p.commanditaire_username || '—');
+  const alerte = (p: ProjetRevue) => {
+    const n = p.completude?.manques.length || 0;
+    return n ? `<span class="etiquette" title="${esc(p.completude!.manques.map(m => m.libelle).join(' ; '))}">${n} info${n > 1 ? 's' : ''} manquante${n > 1 ? 's' : ''}</span>` : '';
+  };
+
+  const suivis = projets.filter(p => !['idee', 'cloture', 'refuse', 'abandonne'].includes(p.statut) && !p.est_regroupement);
+  const dg = suivis.filter(p => p.est_dg);
+  const autres = suivis.filter(p => !p.est_dg);
+  const aArbitrer = dg.filter(p => ['demande_initiale', 'etude_dsi', 'arbitrage'].includes(p.statut) && !p.decision_arbitrage)
+    .sort((a, b) => score(b) - score(a));
+  const decisions = projets.filter(p => p.decision_arbitrage && p.date_arbitrage && p.date_arbitrage.slice(0, 10) >= ilYa3Mois)
+    .sort((a, b) => (b.date_arbitrage || '').localeCompare(a.date_arbitrage || ''));
+  const dgEngages = dg.filter(p => !aArbitrer.includes(p)).sort((a, b) => score(b) - score(a));
+  const attention = suivis.filter(p => p.meteo === 'orage' || enRetard(p));
+  const incomplets = suivis.filter(p => (p.completude?.manques.length || 0) > 0);
+  const livres = projets.filter(p => ['en_cloture', 'cloture'].includes(p.statut));
+
+  let corps = entete(`Revue trimestrielle des projets — T${trimestre} ${maintenant.getFullYear()}`,
+    `Comité d’arbitrage et de suivi des projets · situation au ${maintenant.toLocaleDateString('fr-FR')}`);
+  corps += `<div class="chiffres six">` + ([
+    [dg.length, 'projets DG suivis', 'fort'],
+    [aArbitrer.length, 'arbitrages demandés à la DG', aArbitrer.length ? 'alerte' : ''],
+    [decisions.length, 'décisions des 3 derniers mois', ''],
+    [autres.length, 'autres projets (arbitrage DSI)', ''],
+    [attention.length, 'projets en difficulté ou en retard', attention.length ? 'alerte' : ''],
+    [incomplets.length, 'fiches incomplètes', incomplets.length ? 'alerte' : ''],
+  ] as const).map(([n, l, c]) => `<div class="${c}"><b>${n}</b><span>${l}</span></div>`).join('') + `</div>`;
+
+  corps += `<h2>1. Arbitrages demandés à la Direction générale</h2>`;
+  corps += aArbitrer.length ? tableau(['N°', 'Projet', 'Commanditaire', 'Score', 'Invest. / an', 'Pourquoi la DG', 'Décision'],
+    aArbitrer.map(p => [numero(p), `${esc(p.titre)}<br>${alerte(p)}`, nomCommanditaire(p), `<b>${score(p)}</b>`,
+      `${eur(p.budget_investissement)} / ${eur(p.cout_annuel)}`, esc((p.raisons_dg || []).join(' ; ')),
+      '☐ Retenu<br>☐ Sous conditions<br>☐ Différé<br>☐ Refusé']),
+    ['6%', '24%', '15%', '7%', '13%', '20%', '15%'])
+    : `<p>Aucun projet DG n’attend d’arbitrage.</p>`;
+  corps += `<p class="note">Cinq questions : cap (mandat, schéma directeur), obligation et risque, bénéfice mesurable, coût complet sur 5 ans, capacité à faire. Un projet dont la fiche est incomplète peut être différé jusqu’à ce qu’elle soit complétée.</p>`;
+
+  corps += `<h2>2. Décisions prises depuis le dernier comité</h2>`;
+  corps += decisions.length ? tableau(['N°', 'Projet', 'Instance', 'Décision', 'Date', 'Conditions, motif, réexamen'],
+    decisions.map(p => [numero(p), esc(p.titre), p.est_dg ? 'DG' : 'DSI', esc(DECISIONS[p.decision_arbitrage!] || p.decision_arbitrage),
+      dateFr(p.date_arbitrage), esc(p.commentaire_arbitrage || '')]),
+    ['6%', '30%', '9%', '16%', '11%', '28%'])
+    : `<p>Aucune décision tracée dans les fiches sur la période.</p>`;
+
+  corps += `<section class="br"><h2>3. Avancement des projets DG</h2>`;
+  corps += dgEngages.length ? tableau(['N°', 'Projet', 'État', 'Météo', 'Avanc.', 'Fin prévue', 'Chef de projet', 'Alerte'],
+    dgEngages.map(p => [numero(p), esc(p.titre), etat(p.statut), METEO[p.meteo || ''] || '—', `${Number(p.avancement) || 0} %`,
+      enRetard(p) ? `<span class="retard">${dateFr(p.date_fin_prevue)}</span>` : dateFr(p.date_fin_prevue),
+      esc(p.chef_projet_display_name || p.chef_projet_username || '—'), alerte(p)]),
+    ['6%', '27%', '12%', '7%', '8%', '11%', '15%', '14%'])
+    : `<p>Aucun projet DG engagé.</p>`;
+  corps += `</section>`;
+
+  corps += `<h2>4. Compte rendu des autres projets (arbitrés par la DSI)</h2>`;
+  const parEtat = ORDRE_ETATS.map(s => ({ s, n: autres.filter(p => p.statut === s).length })).filter(x => x.n);
+  const max = Math.max(1, ...parEtat.map(x => x.n));
+  corps += parEtat.map(x => `<div class="barre"><span>${etat(x.s)}</span><i style="width:${(x.n / max) * 68}%"></i><b>${x.n}</b></div>`).join('');
+  corps += tableau(['N°', 'Projet', 'État', 'Météo', 'Avanc.', 'Fin prévue', 'Score'],
+    autres.sort((a, b) => ORDRE_ETATS.indexOf(a.statut) - ORDRE_ETATS.indexOf(b.statut) || score(b) - score(a)).map(p => [
+      numero(p), esc(p.titre), etat(p.statut), METEO[p.meteo || ''] || '—', `${Number(p.avancement) || 0} %`,
+      enRetard(p) ? `<span class="retard">${dateFr(p.date_fin_prevue)}</span>` : dateFr(p.date_fin_prevue), score(p) ? String(score(p)) : '—']),
+    ['6%', '40%', '14%', '7%', '9%', '13%', '11%']);
+  if (livres.length) corps += `<p><b>Projets livrés ou en clôture :</b> ${livres.map(p => esc(p.titre)).join(', ')}.</p>`;
+
+  corps += `<section class="br"><h2>5. Points d’attention</h2>`;
+  corps += attention.length ? tableau(['N°', 'Projet', 'Arbitrage', 'Signal', 'Chef de projet'],
+    attention.map(p => [numero(p), esc(p.titre), p.est_dg ? 'DG' : 'DSI',
+      [p.meteo === 'orage' ? '⛈️ météo en difficulté' : '', enRetard(p) ? `fin prévue dépassée (${dateFr(p.date_fin_prevue)})` : ''].filter(Boolean).join(' ; '),
+      esc(p.chef_projet_display_name || p.chef_projet_username || '—')]),
+    ['6%', '40%', '10%', '26%', '18%'])
+    : `<p>Aucun projet en difficulté ni en retard.</p>`;
+
+  corps += `<h2>6. Qualité des fiches projets</h2>`;
+  const freq = new Map<string, { libelle: string; n: number }>();
+  for (const p of suivis) for (const m of p.completude?.manques || []) {
+    const f = freq.get(m.code) || { libelle: m.libelle.replace(/\s*\(.*\)$/, ''), n: 0 };
+    f.n++; freq.set(m.code, f);
+  }
+  corps += `<p>${suivis.length - incomplets.length} fiches complètes sur ${suivis.length} projets suivis.</p>`;
+  if (freq.size) corps += tableau(['Information manquante', 'Projets'],
+    [...freq.values()].sort((a, b) => b.n - a.n).slice(0, 8).map(f => [esc(f.libelle), String(f.n)]), ['80%', '20%']);
+  corps += `</section>`;
+  corps += `<p class="note">Document préparé par le PMO à partir du Hub DSI. Projets DG : score ≥ ${SEUIL_PRIORITAIRE}/100 ou cas de saisine. Édition du ${maintenant.toLocaleDateString('fr-FR')} (trimestre commencé le ${dateFr(debutTrimestre)}).</p>`;
+
+  imprimer(`Revue trimestrielle des projets T${trimestre} ${maintenant.getFullYear()}`, corps);
 }

@@ -11,7 +11,7 @@
 2. [Vue d'ensemble du portefeuille (`/portefeuille-projets`)](#2-vue-densemble-du-portefeuille-portefeuille-projets)
 3. [Cycle de vie d'un projet et jalons de validation](#3-cycle-de-vie-dun-projet-et-jalons-de-validation)
 4. [Fiche projet détaillée et ses 10 volets (`/projets/:id`)](#4-fiche-projet-détaillée-et-ses-10-volets-projetsid)
-5. [Matrice de scoring et priorisation sur 100](#5-matrice-de-scoring-et-priorisation-sur-100)
+5. [Matrice de scoring, projets DG et contrôles de complétude](#5-matrice-de-scoring-projets-dg-et-contrôles-de-complétude)
 6. [Planning Gantt, jalons et gestion des dépendances](#6-planning-gantt-jalons-et-gestion-des-dépendances)
 7. [Checklist documentaire et conformité par phase](#7-checklist-documentaire-et-conformité-par-phase)
 8. [Revues de projets périodiques (`/revue-de-projets`)](#8-revues-de-projets-périodiques-revue-de-projets)
@@ -104,22 +104,17 @@ Chaque projet dispose d'un espace de travail complet découpé en 10 onglets :
 
 ---
 
-## 5. Matrice de scoring et priorisation sur 100
+## 5. Matrice de scoring, projets DG et contrôles de complétude
 
-Pour objectiver les arbitrages budgétaires, le PMO configure 10 critères d'évaluation pondérés :
+La méthode de référence est [METHODE-PROJETS.md](METHODE-PROJETS.md) (version imprimable : Exporter › « Imprimer la méthode projets »).
 
-- **Alignement stratégique Ville** (poids 15%) : conformité aux priorités du mandat municipal.
-- **Gain usager / Modernisation du service public** (poids 15%).
-- **Criticité / Urgence réglementaire** (poids 15%) : conformité légale obligatoire à date fixe.
-- **Sécurité et conformité RGPD** (poids 10%).
-- **Faisabilité technique et maturité** (poids 10%).
-- **Impact budgétaire (coût total de possession TCO)** (poids 10%).
-- **Disponibilité des ressources DSI et métiers** (poids 10%).
-- **Maîtrise des risques et complexité** (poids 5%).
-- **Sobriété numérique et impact environnemental** (poids 5%).
-- **Pérennité de la solution** (poids 5%).
-
-> **Score consolidé** : un projet obtenant une note ≥ 70 est hautement prioritaire ; entre 40 et 69 il est standard ; en dessous de 40 son opportunité doit être réévaluée.
+- **Notation** : 10 critères notés de 1 à 5, pondérés (alignement 15, valeur métier 15, obligation 15, urgence 10, risque 10, faisabilité 10, impact transverse 10, dépendances 5, complexité 5, coût 5). Score = Σ note ÷ 5 × poids.
+- **Projet DG** : score ≥ 70/100, ou cas de saisine coché dans la fiche (« Coût et arbitrage »), ou investissement > 100 000 € TTC, ou coût récurrent > 25 000 €/an. Badge **DG** dans la liste, filtre « Arbitrage : Projets DG / Autres projets », cartes « Projets DG » et « À arbitrer par la DG ».
+- **Décision d’arbitrage** : retenu, retenu sous conditions, différé, refusé, avec date et commentaire, saisis dans la fiche.
+- **Contrôles de complétude** : selon la phase, le Hub vérifie commanditaire, chef de projet, référent métier, objectif, bénéfices, coût, notation, décision, dates, jalons, COPIL, météo, journal, et la présence des livrables (note d’opportunité / charte, note d’arbitrage, plan projet, plan de communication, bilan de clôture). Alerte ⚠️ (à compléter) ou ⛔ (bloquant) dans la colonne d’alertes et en tête de la fiche ; bouton « ⚠️ Infos manquantes ».
+- **Revue trimestrielle DG** : Exporter › « Imprimer la revue trimestrielle DG ».
+- **Audit** : `node backend/scripts/audit-completude-projets.js` écrit `docs/AUDIT-COMPLETUDE-PROJETS-AAAA-MM-JJ.md`.
+- **Tableau de bord DSI** : widget « Gouvernance des projets » (clé `projets_gouvernance`).
 
 ---
 
@@ -189,6 +184,7 @@ Le planning général consolide sur une même frise chronologique l'ensemble des
 
 ## 12. Guide des bonnes pratiques de chefferie de projet
 
+- 💡 **Méthode** : voir [METHODE-PROJETS.md](METHODE-PROJETS.md) — six règles du jeu, minimum vital du chef de projet, plan de communication minimal.
 - 💡 **Météo sincère** : La météo n'est pas un jugement de valeur mais un signal d'alerte. Une météo dégradée permet de débloquer des arbitrages managériaux avant qu'il ne soit trop tard.
 - 💡 **Mise à jour hebdomadaire** : Actualisez vos tâches et vos jalons chaque semaine avant la revue de projet.
 - ⚠️ **Livrables de recette** : Ne validez jamais une étape « Clôturé » sans avoir téléversé le procès-verbal de recette formellement signé par le directeur métier commanditaire.

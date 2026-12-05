@@ -29,6 +29,7 @@ const MagappMaintenancesWidget = lazy(() => import('./MagappMaintenancesWidget')
 const MagappIdeasWidget     = lazy(() => import('./MagappIdeasWidget'));
 const MagappClicksWidget    = lazy(() => import('./MagappClicksWidget'));
 const ProjetsWidget         = lazy(() => import('./ProjetsWidget'));
+const ProjetsGouvernanceWidget = lazy(() => import('./ProjetsGouvernanceWidget'));
 const ParcKpiWidget         = lazy(() => import('./ParcKpiWidget'));
 const ParcAgesWidget        = lazy(() => import('./ParcAgesWidget'));
 const ParcOsFamilyWidget    = lazy(() => import('./ParcOsFamilyWidget'));
@@ -94,6 +95,7 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   taches:             TachesWidget,
   prets:              PretsWidget,
   projets:            ProjetsWidget,
+  projets_gouvernance: ProjetsGouvernanceWidget,
   parc_kpi:           ParcKpiWidget,
   parc_ages:          ParcAgesWidget,
   parc_os_family:     ParcOsFamilyWidget,

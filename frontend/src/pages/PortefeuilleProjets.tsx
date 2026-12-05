@@ -9,7 +9,7 @@ import { useADSearch } from '../utils/useADSearch';
 import { useAuth } from '../contexts/AuthContext';
 import { isSuperAdmin, isAdminLike } from '../utils/roles';
 import AgentPresenceBadge from '../components/AgentPresenceBadge';
-import { imprimerPortefeuille, imprimerMethodoProjets } from '../utils/printProjets';
+import { imprimerPortefeuille, imprimerMethodoProjets, imprimerRevueTrimestrielleDG } from '../utils/printProjets';
 
 interface Projet {
   id: number; code: string; titre: string; statut: string; description?: string;
@@ -30,6 +30,12 @@ interface Projet {
   vue_rattachement?: boolean;
   pause_motif?: string; pause_conditions?: string; annulation_motif?: string;
   service_pilote_label?: string;
+  // Gouvernance (méthode projets) : calculés par l'API
+  est_dg?: boolean; raisons_dg?: string[];
+  completude?: { niveau: 'ok' | 'warning' | 'critique'; manques: { code: string; libelle: string; gravite: string }[] };
+  decision_arbitrage?: string; date_arbitrage?: string; commentaire_arbitrage?: string;
+  budget_investissement?: number | string; cout_annuel?: number | string;
+  date_fin_prevue?: string; chef_projet_metier_display_name?: string; commanditaire_display_name?: string;
 }
 
 interface Stats {
@@ -123,7 +129,14 @@ const PortefeuilleProjets: React.FC = () => {
   const navigate = useNavigate();
   const { token, user } = useAuth();
   const [memo] = useState(lireFiltres);
-  const [projets, setProjets] = useState<Projet[]>([]);
+  const [projetsBruts, setProjets] = useState<Projet[]>([]);
+  // Périmètre d'arbitrage : projets relevant de la DG (score ≥ 70 ou cas de saisine) ou des autres
+  const [perimetre, setPerimetre] = useState<'' | 'dg' | 'autres'>(memo.perimetre ?? '');
+  const [incompletsSeuls, setIncompletsSeuls] = useState<boolean>(memo.incompletsSeuls ?? false);
+  const projets = useMemo(() => projetsBruts.filter(p =>
+    (perimetre === 'dg' ? p.est_dg : perimetre === 'autres' ? !p.est_dg : true) &&
+    (!incompletsSeuls || (p.completude?.manques.length || 0) > 0)
+  ), [projetsBruts, perimetre, incompletsSeuls]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [filtreStatut, setFiltreStatut] = useState<string>(memo.filtreStatut ?? '');
@@ -152,12 +165,12 @@ const PortefeuilleProjets: React.FC = () => {
   useEffect(() => {
     try {
       localStorage.setItem(CLE_FILTRES, JSON.stringify({
-        filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul,
+        filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul, perimetre, incompletsSeuls,
         // tant que l'utilisateur n'a rien choisi, la vue par défaut reste libre
         groupMode: groupMode === 'implication' && !memo.groupMode ? undefined : groupMode,
       }));
     } catch { /* stockage indisponible : les filtres ne sont simplement pas conservés */ }
-  }, [filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul, groupMode, memo]);
+  }, [filtreStatut, filtreService, filtreNiveau, filtreChefProjet, recherche, sortColumn, sortDir, pmoView, voirArchives, vibeSeul, perimetre, incompletsSeuls, groupMode, memo]);
 
   const fetchProjets = useCallback(async () => {
     try {
@@ -312,7 +325,7 @@ const PortefeuilleProjets: React.FC = () => {
         cmp = (a.avancement || 0) - (b.avancement || 0);
         break;
       case 'alertes':
-        cmp = ((a.nb_taches_en_retard || 0) + (a.nb_jalons_en_retard || 0)) - ((b.nb_taches_en_retard || 0) + (b.nb_jalons_en_retard || 0));
+        cmp = ((a.nb_taches_en_retard || 0) + (a.nb_jalons_en_retard || 0) + (a.completude?.manques.length || 0)) - ((b.nb_taches_en_retard || 0) + (b.nb_jalons_en_retard || 0) + (b.completude?.manques.length || 0));
         break;
       default:
         cmp = (a.date_modification || '').localeCompare(b.date_modification || '');
@@ -412,8 +425,11 @@ const PortefeuilleProjets: React.FC = () => {
   };
 
   const handlePrintPortefeuille = () => {
-    imprimerPortefeuille(projetsTries, !!(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || pmoView || voirArchives || vibeSeul));
+    imprimerPortefeuille(projetsTries, !!(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || pmoView || voirArchives || vibeSeul || perimetre || incompletsSeuls));
   };
+
+  // Revue trimestrielle DG : sur l'ensemble du portefeuille chargé, sans les filtres DG / infos manquantes
+  const handlePrintRevueDG = () => imprimerRevueTrimestrielleDG(projetsBruts);
 
   const handlePrintMethodo = async () => {
     try {
@@ -456,6 +472,7 @@ const PortefeuilleProjets: React.FC = () => {
             { label: 'Export Excel', icone: <FileSpreadsheet size={16} />, action: handleExportExcel },
             { label: 'Imprimer le portefeuille', icone: <Printer size={16} />, action: handlePrintPortefeuille, disabled: loading },
             { label: 'Imprimer la méthode projets', icone: <Printer size={16} />, action: handlePrintMethodo },
+            { label: 'Imprimer la revue trimestrielle DG', icone: <Printer size={16} />, action: handlePrintRevueDG, disabled: loading || voirArchives },
           ]} />
           <MenuActions label="Gestion" icone={<Settings size={16} />} entrees={[
             ...(isPMO ? [{ label: 'Administration générale', icone: <Settings size={16} />, action: () => setShowAdminModal(true) }] : []),
@@ -479,6 +496,28 @@ const PortefeuilleProjets: React.FC = () => {
             </button>
           ))}
         </nav>
+
+        {!voirArchives && projetsBruts.length > 0 && (() => {
+          const suivis = projetsBruts.filter(p => !['idee', 'cloture', 'refuse', 'abandonne'].includes(p.statut) && !p.est_regroupement);
+          const dg = suivis.filter(p => p.est_dg);
+          const aArbitrer = dg.filter(p => ['demande_initiale', 'etude_dsi', 'arbitrage'].includes(p.statut) && !p.decision_arbitrage);
+          const incomplets = suivis.filter(p => (p.completude?.manques.length || 0) > 0);
+          const bloquants = suivis.filter(p => p.completude?.niveau === 'critique');
+          const carte = (titre: string, valeur: number, couleur: string, action: () => void, aide: string) => (
+            <button onClick={action} title={aide} style={{ textAlign: 'left', background: 'white', borderRadius: '10px', padding: '12px 16px', border: '1px solid #e2e8f0', borderLeft: `4px solid ${couleur}`, cursor: 'pointer', font: 'inherit' }}>
+              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase' }}>{titre}</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, color: couleur }}>{valeur}</div>
+            </button>
+          );
+          return (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+              {carte('Projets DG', dg.length, '#7c3aed', () => { setPerimetre('dg'); setIncompletsSeuls(false); }, 'Score ≥ 70 ou cas de saisine de la DG — cliquer pour filtrer')}
+              {carte('À arbitrer par la DG', aArbitrer.length, aArbitrer.length ? '#b45309' : '#16a34a', () => { setPerimetre('dg'); setIncompletsSeuls(false); }, 'Projets DG en demande, étude ou arbitrage sans décision tracée')}
+              {carte('Infos manquantes', incomplets.length, incomplets.length ? '#d97706' : '#16a34a', () => { setPerimetre(''); setIncompletsSeuls(true); }, 'Projets suivis auxquels il manque des informations de base — cliquer pour filtrer')}
+              {carte('Dont bloquants', bloquants.length, bloquants.length ? '#dc2626' : '#16a34a', () => { setPerimetre(''); setIncompletsSeuls(true); }, 'Commanditaire, chef de projet, référent métier, notation, coût, décision DG, COPIL d’un projet DG ou date de fin dépassée')}
+            </div>
+          );
+        })()}
 
         {stats && typeof stats.total === 'number' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
@@ -533,14 +572,17 @@ const PortefeuilleProjets: React.FC = () => {
               {chefsList.map(([u, label]) => <option key={u} value={u}>{label}</option>)}
             </select>
           )}
+          <button aria-pressed={incompletsSeuls} onClick={() => setIncompletsSeuls(v => !v)} title="Projets auxquels il manque des informations de base" style={{ ...boutonStyle, borderColor: incompletsSeuls ? '#d97706' : '#e2e8f0', background: incompletsSeuls ? '#fffbeb' : 'white', color: incompletsSeuls ? '#b45309' : '#475569' }}>
+            ⚠️ Infos manquantes
+          </button>
           <button aria-pressed={vibeSeul} onClick={() => setVibeSeul(v => !v)} style={{ ...boutonStyle, borderColor: vibeSeul ? '#be185d' : '#e2e8f0', background: vibeSeul ? '#fdf2f8' : 'white', color: vibeSeul ? '#be185d' : '#475569' }}>
             ✨ Vibecoding
           </button>
           <button aria-pressed={voirArchives} onClick={() => setVoirArchives(v => !v)} style={{ ...boutonStyle, borderColor: voirArchives ? '#2563eb' : '#e2e8f0', background: voirArchives ? '#eff6ff' : 'white', color: voirArchives ? '#2563eb' : '#475569' }}>
             {voirArchives ? <><ArrowLeft size={16} /> Projets actifs</> : <><Archive size={16} /> Archives</>}
           </button>
-          {(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || vibeSeul) && (
-            <button onClick={() => { setFiltreStatut(''); setFiltreService(''); setFiltreNiveau(''); setFiltreChefProjet(''); setRecherche(''); setVibeSeul(false); }}
+          {(filtreStatut || filtreService || filtreNiveau || filtreChefProjet || recherche || vibeSeul || perimetre || incompletsSeuls) && (
+            <button onClick={() => { setFiltreStatut(''); setFiltreService(''); setFiltreNiveau(''); setFiltreChefProjet(''); setRecherche(''); setVibeSeul(false); setPerimetre(''); setIncompletsSeuls(false); }}
               style={{ ...boutonStyle, borderColor: '#fecaca', background: '#fef2f2', color: '#b91c1c' }}>
               <X size={16} /> Effacer les filtres
             </button>
@@ -553,6 +595,8 @@ const PortefeuilleProjets: React.FC = () => {
             <Segments<'' | 'mine' | 'agents'> titre="Afficher" valeur={pmoView} onChange={setPmoView}
               options={[['', 'Tous les projets'], ['mine', 'Mes projets'], ['agents', 'Ceux de mes agents']]} />
           ) : <span />}
+          <Segments<'' | 'dg' | 'autres'> titre="Arbitrage" valeur={perimetre} onChange={setPerimetre}
+            options={[['', 'Tous'], ['dg', 'Projets DG'], ['autres', 'Autres projets']]} />
           <Segments<'implication' | 'chef_projet' | 'service'> titre="Regrouper par" valeur={groupMode} onChange={setGroupMode}
             options={[['implication', 'Implication'], ['chef_projet', 'Chef de projet'], ['service', 'Service']]} />
         </div>
@@ -776,6 +820,10 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
             <div style={{ fontWeight: sous ? 500 : 700, color: '#1e293b', fontSize: sous ? '12px' : '13px', paddingLeft: `${niveau * 20}px`, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               {/* flèche et titre solidaires : un titre long passe à la ligne à côté de la flèche, pas en dessous */}
               <span>{niveau > 0 && <span style={{ marginRight: '12px', color: '#94a3b8' }}>↳</span>}{p.titre}</span>
+              {p.est_dg && (
+                <span title={`Projet DG : arbitré et suivi par la Direction générale\n${(p.raisons_dg || []).join('\n')}`}
+                  style={{ fontSize: '10px', fontWeight: 800, padding: '1px 6px', borderRadius: '4px', background: '#7c3aed', color: 'white', whiteSpace: 'nowrap', letterSpacing: '.04em' }}>DG</span>
+              )}
               {p.est_vibecoding && <span style={{ fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '10px', background: '#fdf2f8', color: '#be185d', border: '1px solid #fbcfe8', whiteSpace: 'nowrap' }}>✨ vibecoding</span>}
               {p.is_mini_projet && !sous && (
                 <span style={{ fontSize: '10px', fontWeight: '600', padding: '1px 6px', borderRadius: '4px', background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>mini</span>
@@ -819,7 +867,14 @@ const ProjetTable: React.FC<ProjetTableProps> = ({ items, favoris, navigate, tog
               )}
             </div>
           </td>
-          <td style={{ ...cellule, textAlign: 'center' }}>
+          <td style={{ ...cellule, textAlign: 'center', whiteSpace: 'nowrap' }}>
+            {(p.completude?.manques.length || 0) > 0 && !p.vue_discrete && (
+              <span title={`Informations manquantes :\n• ${p.completude!.manques.map(m => m.libelle).join('\n• ')}`}
+                style={{ display: 'inline-block', marginRight: '4px', fontSize: '11px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px', cursor: 'help',
+                  background: p.completude!.niveau === 'critique' ? '#fee2e2' : '#fef9c3', color: p.completude!.niveau === 'critique' ? '#991b1b' : '#854d0e' }}>
+                {p.completude!.niveau === 'critique' ? '⛔' : 'ℹ'} {p.completude!.manques.length}
+              </span>
+            )}
             {(p.nb_taches_en_retard > 0 || p.nb_jalons_en_retard > 0) ? (
               <span style={{ fontSize: '14px', cursor: 'pointer' }} title={
                 (p.nb_taches_en_retard > 0 ? `${p.nb_taches_en_retard} tâche(s)` : '') +

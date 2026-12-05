@@ -47,7 +47,18 @@ interface Projet {
   projet_parent?: { id: number; code: string; titre: string };
   applications?: { id: number; projet_id: number; app_id: number; app_name: string; app_url: string; app_icon: string }[];
   is_mini_projet?: boolean;
+  // Gouvernance (méthode projets)
+  est_dg?: boolean; raisons_dg?: string[];
+  completude?: { niveau: 'ok' | 'warning' | 'critique'; manques: { code: string; libelle: string; gravite: string }[] };
+  budget_investissement?: number | string | null; cout_annuel?: number | string | null;
+  decision_arbitrage?: string | null; date_arbitrage?: string | null; commentaire_arbitrage?: string | null;
 }
+
+const DECISIONS_ARBITRAGE: Record<string, string> = {
+  retenu: '✅ Retenu', retenu_conditions: '🟡 Retenu sous conditions', differe: '⏳ Différé', refuse: '❌ Refusé',
+};
+const euros = (v: unknown) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? '—'
+  : `${Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €`);
 
 const STATUT_LABELS: Record<string, string> = {
   idee: 'Idée', demande_initiale: 'Demande initiale', etude_dsi: 'Étude DSI',
@@ -278,6 +289,15 @@ const ProjetDetail: React.FC = () => {
         </div>
       )}
       {projet.est_regroupement && <SousProjets projetId={projet.id} token={token} />}
+      {(projet.completude?.manques.length || 0) > 0 && (
+        <div role="status" style={{ background: projet.completude!.niveau === 'critique' ? '#fef2f2' : '#fffbeb', border: `1px solid ${projet.completude!.niveau === 'critique' ? '#fecaca' : '#fde68a'}`, borderRadius: '12px', padding: '12px 16px', fontSize: '13px', color: projet.completude!.niveau === 'critique' ? '#991b1b' : '#854d0e' }}>
+          <strong>⚠️ Informations manquantes pour la phase « {STATUT_LABELS[projet.statut] || projet.statut} »</strong>
+          <span style={{ fontWeight: 400 }}> — à compléter avant la prochaine revue{projet.est_dg ? ' (projet DG : la fiche sert de base au comité d’arbitrage)' : ''}.</span>
+          <ul style={{ margin: '6px 0 0', paddingLeft: '20px' }}>
+            {projet.completude!.manques.map(m => <li key={m.code}>{m.gravite === 'critique' ? '⛔ ' : ''}{m.libelle}</li>)}
+          </ul>
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
         <button onClick={() => setShowEdition(true)} style={{ padding: '7px 16px', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px', color: '#475569' }}>✏️ Modifier</button>
         {showEdition && (
@@ -345,6 +365,24 @@ const ProjetDetail: React.FC = () => {
               <InfoRow label="Chef de projet métier" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{projet.chef_projet_metier_display_name || projet.chef_projet_metier_username || '—'}<AgentPresenceBadge name={projet.chef_projet_metier_display_name || projet.chef_projet_metier_username} /></span>} />
               <InfoRow label="DPD requis" value={projet.dpd_requis ? '✅ Oui' : '❌ Non'} />
               <InfoRow label="RSSI requis" value={projet.rssi_requis ? '✅ Oui' : '❌ Non'} />
+              {!projet.est_regroupement && !projet.is_mini_projet && (
+                <>
+                  <InfoRow label="Arbitré par" value={projet.est_dg
+                    ? <span title={(projet.raisons_dg || []).join('\n')} style={{ fontSize: '11px', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', background: '#7c3aed', color: 'white', cursor: 'help' }}>Direction générale</span>
+                    : 'DSI (comité de portefeuille)'} />
+                  {projet.est_dg && (projet.raisons_dg || []).length > 0 && (
+                    <div style={{ fontSize: '11.5px', color: '#6d28d9', margin: '-4px 0 8px', textAlign: 'right' }}>{(projet.raisons_dg || []).join(' · ')}</div>
+                  )}
+                  <InfoRow label="Investissement estimé" value={euros(projet.budget_investissement)} />
+                  <InfoRow label="Coût annuel récurrent" value={euros(projet.cout_annuel)} />
+                  <InfoRow label="Décision d’arbitrage" value={projet.decision_arbitrage
+                    ? `${DECISIONS_ARBITRAGE[projet.decision_arbitrage] || projet.decision_arbitrage}${projet.date_arbitrage ? ` le ${new Date(projet.date_arbitrage).toLocaleDateString('fr-FR')}` : ''}`
+                    : '—'} />
+                  {projet.commentaire_arbitrage && (
+                    <div style={{ fontSize: '12px', color: '#475569', margin: '-4px 0 8px', whiteSpace: 'pre-wrap', textAlign: 'right' }}>{projet.commentaire_arbitrage}</div>
+                  )}
+                </>
+              )}
               <InfoRow label="Créé par" value={projet.created_by_username} />
               <InfoRow label="Créé le" value={projet.date_creation ? new Date(projet.date_creation).toLocaleDateString('fr-FR') : '—'} />
             </>

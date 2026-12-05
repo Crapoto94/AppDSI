@@ -5852,6 +5852,16 @@ async function setupPgDbFull() {
     try { await client.query('ALTER TABLE projets.projets ADD COLUMN IF NOT EXISTS est_vibecoding BOOLEAN DEFAULT FALSE'); } catch (e) { console.error('[Projets] colonne est_vibecoding:', e.message); }
     // Migration: is_mini_projet column
     try { await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='projets' AND table_name='projets' AND column_name='is_mini_projet') THEN ALTER TABLE projets.projets ADD COLUMN is_mini_projet BOOLEAN DEFAULT FALSE; END IF; END $$;`); } catch (e) {}
+    // Gouvernance (méthode projets) : coût, saisine de la DG hors score, décision d'arbitrage
+    try {
+      await client.query(`ALTER TABLE projets.projets
+        ADD COLUMN IF NOT EXISTS budget_investissement NUMERIC,
+        ADD COLUMN IF NOT EXISTS cout_annuel NUMERIC,
+        ADD COLUMN IF NOT EXISTS saisine_dg_motifs TEXT,
+        ADD COLUMN IF NOT EXISTS decision_arbitrage TEXT,
+        ADD COLUMN IF NOT EXISTS date_arbitrage TEXT,
+        ADD COLUMN IF NOT EXISTS commentaire_arbitrage TEXT`);
+    } catch (e) { console.error('[Projets] colonnes gouvernance:', e.message); }
 
     // PMO agents assignments table
     await client.query(`

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const journalAuto = require('./journal-auto');
+const gouvernance = require('./gouvernance');
 const path = require('path');
 const { pgDb, getSqlite, pool } = require('../../shared/database');
 const { logMouchard } = require('../../shared/utils');
@@ -546,6 +547,7 @@ const getAll = async (req, res) => {
         }
         await resolveChefDisplayNames(projets);
         await appliquerAvancementSousProjets(projets);
+        await gouvernance.enrichir(pgDb, projets);
         res.json(projets);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -600,6 +602,7 @@ const getMesProjets = async (req, res) => {
         await ajouterProjetsDuMemeRegroupement(projets, username, null);
         await resolveChefDisplayNames(projets);
         await appliquerAvancementSousProjets(projets);
+        await gouvernance.enrichir(pgDb, projets);
         res.json(projets);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -642,6 +645,7 @@ const getById = async (req, res) => {
         );
 
         await appliquerAvancementSousProjets([projet]);
+        await gouvernance.enrichir(pgDb, [projet]);
 
         res.json({ ...projet, services, roles, visibilite, documents, projet_parent: projetParent, applications });
     } catch (error) {
@@ -684,6 +688,7 @@ const create = async (req, res) => {
             is_mini_projet && !est_regroupement ? true : false]);
 
         const projetId = result.lastID;
+        await enregistrerGouvernance(projetId, req.body);
         if (est_vibecoding) await pgDb.run('UPDATE projets SET est_vibecoding = TRUE WHERE id = $1', [projetId]);
         if (est_regroupement) await pgDb.run('UPDATE projets SET est_regroupement = TRUE WHERE id = $1', [projetId]);
 
@@ -749,6 +754,32 @@ const create = async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 };
+
+// Coût, cas de saisine de la DG et décision d'arbitrage (méthode projets).
+// Seules les clés présentes dans le corps sont modifiées ; une valeur vide efface.
+async function enregistrerGouvernance(id, body) {
+    const sets = [], vals = [];
+    const montant = (v) => {
+        if (v === null || v === undefined || String(v).trim() === '') return null;
+        const n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
+        return isNaN(n) ? null : n;
+    };
+    const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
+    const champs = {
+        budget_investissement: montant, cout_annuel: montant,
+        saisine_dg_motifs: (v) => texte((Array.isArray(v) ? v : String(v || '').split(',')).filter(m => gouvernance.MOTIFS_DG[String(m).trim()]).join(',')),
+        decision_arbitrage: (v) => (gouvernance.DECISIONS[v] ? v : null),
+        date_arbitrage: texte, commentaire_arbitrage: texte,
+    };
+    for (const [cle, conv] of Object.entries(champs)) {
+        if (!Object.prototype.hasOwnProperty.call(body, cle)) continue;
+        vals.push(conv(body[cle]));
+        sets.push(`${cle} = $${vals.length}`);
+    }
+    if (!sets.length) return;
+    vals.push(id);
+    await pgDb.run(`UPDATE projets SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals);
+}
 
 const update = async (req, res) => {
     try {
@@ -828,6 +859,8 @@ const update = async (req, res) => {
             dpd_requis !== undefined ? (dpd_requis ? 1 : 0) : null,
             rssi_requis !== undefined ? (rssi_requis ? 1 : 0) : null,
             username, id]);
+
+        await enregistrerGouvernance(id, req.body);
 
         if (req.body.chef_projet_metier_username) {
             await pgDb.run('UPDATE projets SET chef_projet_metier_username = $1 WHERE id = $2', [req.body.chef_projet_metier_username, id]);
