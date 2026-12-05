@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../../components/Header';
 import { useAuth } from '../../contexts/AuthContext';
 import useReunionAccess from './useReunionAccess';
+import { io } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import TetrisPause from './TetrisPause';
+import PacmanPause from './PacmanPause';
 import {
     Plus, Calendar, Clock, Users, ListChecks, Presentation, Pencil, Copy,
     Trash2, Play, ArrowRight, X, CheckCircle2, Timer, FileText, Search,
-    BarChart3, Video, Building2, RefreshCw, Link2,
+    BarChart3, Video, Building2, RefreshCw, Link2, Gamepad2,
 } from 'lucide-react';
 
 interface TemplateRow {
@@ -150,6 +154,25 @@ export default function ReunionsServiceIndex() {
     const { token } = useAuth();
     const navigate = useNavigate();
     const isAdmin = useReunionAccess();
+    // Test des jeux de pause (admins) : réunion fictive -1, sans pause réelle ni classement.
+    const TEST_MEETING_ID = -1;
+    const [testGame, setTestGame] = useState<'menu' | 'tetris' | 'pacman' | null>(null);
+    const [testSocket, setTestSocket] = useState<Socket | null>(null);
+    const testSocketRef = useRef<Socket | null>(null);
+    useEffect(() => {
+        if (!testGame || !token) return;
+        if (!testSocketRef.current) {
+            const sock = io({ auth: { token } });
+            testSocketRef.current = sock;
+            setTestSocket(sock);
+        }
+    }, [testGame, token]);
+    useEffect(() => {
+        if (testGame) return;
+        testSocketRef.current?.disconnect();
+        testSocketRef.current = null;
+        setTestSocket(null);
+    }, [testGame]);
     const [tab, setTab] = useState<'meetings' | 'templates'>('meetings');
     const [meetings, setMeetings] = useState<MeetingRow[]>([]);
     const [templates, setTemplates] = useState<TemplateRow[]>([]);
@@ -551,6 +574,11 @@ export default function ReunionsServiceIndex() {
                             <Search size={16} /> Recherche transverse
                         </button>
                         {isAdmin && (
+                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris et Pac-Man sans réunion en cours">
+                                <Gamepad2 size={16} /> Test jeux
+                            </button>
+                        )}
+                        {isAdmin && (
                             <button className="rsx-btn rsx-btn-stats" onClick={() => navigate('/reunions-service/statistiques')}>
                                 <BarChart3 size={16} /> Statistiques
                             </button>
@@ -714,6 +742,29 @@ export default function ReunionsServiceIndex() {
                     </div>
                 )}
             </div>
+
+            {isAdmin && testGame === 'menu' && (
+                <div className="rsx-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}
+                    onClick={e => { if (e.target === e.currentTarget) setTestGame(null); }}>
+                    <div style={{ background: '#fff', borderRadius: 14, padding: '1.25rem 1.5rem', minWidth: 320, boxShadow: '0 20px 50px rgba(0,0,0,.25)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
+                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}><Gamepad2 size={18} /> Test jeux</h3>
+                            <button onClick={() => setTestGame(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={18} /></button>
+                        </div>
+                        <p style={{ margin: '0 0 14px', fontSize: '.85rem', color: '#64748b' }}>Partie de 2 minutes, hors réunion. Les victoires ne sont pas comptées au classement.</p>
+                        <div style={{ display: 'flex', gap: 10 }}>
+                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('tetris')}><Gamepad2 size={16} /> Tetris</button>
+                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Pac-Man</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {isAdmin && testGame === 'tetris' && (
+                <TetrisPause socket={testSocket} meetingId={TEST_MEETING_ID} itemId={1} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
+            )}
+            {isAdmin && testGame === 'pacman' && (
+                <PacmanPause socket={testSocket} meetingId={TEST_MEETING_ID} itemId={1} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
+            )}
 
             {showSearch && (
                 <div className="rsx-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setShowSearch(false); }}>

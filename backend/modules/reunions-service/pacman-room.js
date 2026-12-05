@@ -53,7 +53,7 @@ function handleConnection(io, socket, { isPauseActive, pauseRemainingSeconds, PA
     const join = async (data) => {
         const ids = parse(data);
         if (!ids) return null;
-        if (!(await isPauseActive(ids.meetingId, ids.itemId))) {
+        if (!(await isPauseActive(ids.meetingId, ids.itemId, socket))) {
             socket.emit('rs_pacman_blocked', { ...ids, message: PAUSE_WAIT_MESSAGE });
             return null;
         }

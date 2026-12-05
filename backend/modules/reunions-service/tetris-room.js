@@ -10,6 +10,11 @@ const { TetrisGame } = require('./tetris');
 const pacmanRoom = require('./pacman-room');
 const { recordWin, leaderboard } = require('./game-wins');
 const { pgDb } = require('../../shared/database');
+const { isAdminLike, isModuleAdmin } = require('../../shared/middleware');
+
+/** Réunion fictive pour le bouton « Test jeux » : réservée aux admins du module, sans pause réelle. */
+const TEST_MEETING_ID = -1;
+const TEST_SECONDS = 120;
 
 const rooms = new Map(); // `${meetingId}:${itemId}` -> room
 const roomKey = (meetingId, itemId) => `${meetingId}:${itemId}`;
@@ -19,8 +24,14 @@ const roomKey = (meetingId, itemId) => `${meetingId}:${itemId}`;
  * sur la pause : rubrique « pause » courante, ou item de pause de la rubrique
  * courante. Sinon on refuse (message « attendez la pause »).
  */
-async function isPauseActive(meetingId, itemId) {
+async function isPauseActive(meetingId, itemId, socket) {
     try {
+        if (Number(meetingId) === TEST_MEETING_ID) {
+            const user = socket?.user;
+            if (!user || !(isAdminLike(user) || await isModuleAdmin(user, 'reunions-service'))) return false;
+            socket.join(`rs:${TEST_MEETING_ID}`);
+            return true;
+        }
         const meeting = await pgDb.get(
             'SELECT status, current_section_id FROM reunions_service.meetings WHERE id = ?', [meetingId]
         );
@@ -110,6 +121,7 @@ function stopTimer(room) {
 }
 
 async function pauseRemainingSeconds(meetingId, itemId) {
+    if (Number(meetingId) === TEST_MEETING_ID) return TEST_SECONDS;
     try {
         const item = await pgDb.get(
             'SELECT section_id FROM reunions_service.items WHERE id = ? AND meeting_id = ?', [itemId, meetingId]
@@ -195,7 +207,7 @@ function handleConnection(io, socket) {
         const meetingId = parseInt(data.meetingId, 10);
         const itemId = parseInt(data.itemId, 10);
         if (!meetingId || !itemId) return;
-        if (!(await isPauseActive(meetingId, itemId))) { blocked(socket, meetingId, itemId); return; }
+        if (!(await isPauseActive(meetingId, itemId, socket))) { blocked(socket, meetingId, itemId); return; }
         const room = getRoom(meetingId, itemId, true);
         const name = String(data.name || socket.user?.displayName || socket.user?.username || 'Participant').slice(0, 40);
         // Un seul joueur par socket ; le nom peut être actualisé.
@@ -214,7 +226,7 @@ function handleConnection(io, socket) {
         const meetingId = parseInt(data.meetingId, 10);
         const itemId = parseInt(data.itemId, 10);
         if (!meetingId || !itemId) return;
-        if (!(await isPauseActive(meetingId, itemId))) { blocked(socket, meetingId, itemId); return; }
+        if (!(await isPauseActive(meetingId, itemId, socket))) { blocked(socket, meetingId, itemId); return; }
         const room = getRoom(meetingId, itemId, false);
         if (!room) return;
         const name = String(socket.user?.displayName || socket.user?.username || 'Participant').slice(0, 40);

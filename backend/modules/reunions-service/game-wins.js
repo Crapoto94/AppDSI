@@ -3,6 +3,7 @@ const { pool } = require('../../shared/database');
 
 /** Le vainqueur est le premier aux points. Une partie en solo ne compte pas. */
 async function recordWin(game, meetingId, players) {
+    if (Number(meetingId) < 0) return; // parties de test (admins) : pas de classement
     const ranked = players.filter(p => p.username).sort((a, b) => b.score - a.score);
     if (new Set(ranked.map(p => p.username)).size < 2) return;
     const best = ranked[0];
