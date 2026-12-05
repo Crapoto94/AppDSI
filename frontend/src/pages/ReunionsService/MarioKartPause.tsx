@@ -52,11 +52,11 @@ const CHARACTERS = [
 
 const CHAR_LABEL: Record<string, string> = Object.fromEntries(CHARACTERS.map(([id, label]) => [id, label]));
 
-interface RoomPlayer { id: number; name: string; char: string; username?: string | null; ready?: boolean }
+interface RoomPlayer { id: number; name: string; char: string; username?: string | null; ready?: boolean; bot?: boolean }
 interface RoomState {
     meetingId: string; status: 'idle' | 'waiting' | 'starting' | 'racing';
     code: string | null; max: number; course: string | null; countdown: number;
-    players: RoomPlayer[];
+    test?: boolean; players: RoomPlayer[];
 }
 
 interface GameSetup { players: number; track: string; char: string; cc: string }
@@ -80,6 +80,7 @@ export default function MarioKartPause({
 }) {
     const [setup, setSetup] = useState<GameSetup>(DEFAULT_SETUP);
     const [launched, setLaunched] = useState(false);
+    const [testMode, setTestMode] = useState(false);
     const [room, setRoom] = useState<RoomState | null>(null);
     const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -137,16 +138,19 @@ export default function MarioKartPause({
             track: setup.track,
             char: setup.char,
             cc: setup.cc,
-            mode: 'vs',
+            // En test solo : Grand Prix + karts IA pour compléter la grille.
+            mode: testMode ? 'mario_gp' : 'vs',
             players: String(setup.players),
             meeting: String(meetingId),
             player: playerName,
+            test: testMode ? '1' : '0',
             lobby: lobbyUrl,
         });
         return `${GAME_PATH}?${q.toString()}`;
-    }, [setup, meetingId, playerName, lobbyUrl]);
+    }, [setup, meetingId, playerName, lobbyUrl, testMode]);
 
-    const start = () => {
+    const start = (withTestBots = false) => {
+        setTestMode(withTestBots);
         share(setup);
         setLaunched(true);
     };
@@ -262,9 +266,11 @@ export default function MarioKartPause({
                                 </div>
 
                                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                                    <button onClick={start} style={primaryBtn}><Play size={16} /> Lancer la partie</button>
+                                    <button onClick={() => start(false)} style={primaryBtn}><Play size={16} /> Lancer la partie</button>
+                                    <button onClick={() => start(true)} style={secondaryBtn}><Gamepad2 size={16} /> Tester seul (IA)</button>
                                     <span style={{ fontSize: '.76rem', color: '#94a3b8' }}>
                                         Le jeu s'ouvre dans cette fenêtre ; cliquez dedans pour activer le clavier.
+                                        En mode test, des karts IA complètent la course pour tester sans attendre d'autres joueurs.
                                     </span>
                                 </div>
                             </>
@@ -277,11 +283,16 @@ export default function MarioKartPause({
                                 {room?.status === 'racing' ? <Trophy size={15} color="#fbbf24" /> : <Users size={15} color="#93c5fd" />}
                                 {status}
                             </span>
+                            {room?.test && (
+                                <span style={{ background: '#312e81', border: '1px solid #6366f1', color: '#c7d2fe', borderRadius: 999, padding: '2px 8px', fontSize: '.72rem', fontWeight: 800 }}>
+                                    Mode test — IA
+                                </span>
+                            )}
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1, minWidth: 180 }}>
                                 {players.length === 0 && <span style={{ fontSize: '.78rem', color: '#64748b' }}>Aucun joueur connecté pour l'instant…</span>}
                                 {players.map(p => (
-                                    <span key={p.id} title={p.username || ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#1e293b', border: '1px solid #334155', borderRadius: 999, padding: '2px 8px', fontSize: '.74rem' }}>
-                                        <User size={11} color="#93c5fd" />
+                                    <span key={p.id} title={p.username || ''} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: p.bot ? '#312e81' : '#1e293b', border: p.bot ? '1px solid #6366f1' : '1px solid #334155', borderRadius: 999, padding: '2px 8px', fontSize: '.74rem' }}>
+                                        <User size={11} color={p.bot ? '#c4b5fd' : '#93c5fd'} />
                                         <b style={{ fontWeight: 700 }}>{p.name}</b>
                                         <span style={{ color: '#94a3b8' }}>{CHAR_LABEL[p.char] || p.char}</span>
                                         {p.ready && <Check size={11} color="#4ade80" />}
@@ -311,6 +322,7 @@ const iconBtn: CSSProperties = { display: 'grid', placeItems: 'center', width: 3
 const label: CSSProperties = { fontSize: '.78rem', fontWeight: 800, color: '#334155', marginBottom: 6 };
 const select: CSSProperties = { width: '100%', padding: '.5rem .6rem', borderRadius: 8, border: '1.5px solid #cbd5e1', background: '#fff', fontSize: '.85rem', color: '#0f172a' };
 const primaryBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '.6rem 1.1rem', borderRadius: 9, background: '#dc2626', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer', fontSize: '.88rem' };
+const secondaryBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '.6rem 1rem', borderRadius: 9, background: '#fff', color: '#334155', border: '1.5px solid #cbd5e1', fontWeight: 700, cursor: 'pointer', fontSize: '.85rem' };
 const pill = (active: boolean, color: string): CSSProperties => ({
     minWidth: 40, padding: '.45rem .6rem', borderRadius: 9, cursor: 'pointer', fontWeight: 800,
     border: active ? `2px solid ${color}` : '1.5px solid #e2e8f0',

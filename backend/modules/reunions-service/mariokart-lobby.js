@@ -37,8 +37,33 @@ function freshCode() {
     }
 }
 
+const CHAR_NAMES = {
+    mario: 'Mario', luigi: 'Luigi', peach: 'Peach', toad: 'Toad',
+    yoshi: 'Yoshi', donkeykong: 'Donkey Kong', wario: 'Wario', bowser: 'Bowser',
+};
+const CHAR_ORDER = Object.keys(CHAR_NAMES);
+
 function playersOf(room) {
     return room.members.map(p => ({ id: p.id, name: p.name, char: p.char })).sort((a, b) => a.id - b.id);
+}
+
+/** Joueurs simulés (mode test) : remplissent le lobby/la grille jusqu'au nombre choisi. */
+function botsOf(room) {
+    if (!room.test) return [];
+    const used = new Set(room.members.map(p => p.char));
+    const free = CHAR_ORDER.filter(c => !used.has(c));
+    const count = Math.max(0, Math.min(room.max, MAX_ROOM_PLAYERS) - room.members.length);
+    return free.slice(0, count).map((c, i) => ({
+        id: 100 + i + 1,
+        name: `IA ${CHAR_NAMES[c]}`,
+        char: c,
+        bot: true,
+    }));
+}
+
+/** Liste affichée dans le lobby : vrais connectés + IA simulées en mode test. */
+function displayPlayers(room) {
+    return [...playersOf(room), ...botsOf(room)];
 }
 
 function send(m, o) {
@@ -48,13 +73,13 @@ function send(m, o) {
 
 function broadcastRoom(room) {
     const countdown = room.deadline ? Math.max(0, Math.ceil((room.deadline - Date.now()) / 1000)) : -1;
-    const players = playersOf(room);
+    const players = displayPlayers(room);
     const host = Math.min(...room.members.map(p => p.id));
     for (const p of room.members) send(p, { t: 'room', code: room.code, you: p.id, host, players, countdown, max: room.max });
 }
 
 function startMsg(room, p) {
-    return { t: 'start', code: room.code, you: p.id, players: playersOf(room), course: room.course, seed: room.seed };
+    return { t: 'start', code: room.code, you: p.id, players: displayPlayers(room), course: room.course, seed: room.seed };
 }
 
 /** Relais TURN optionnel pour les réseaux qui bloquent le pair-à-pair direct. */
@@ -71,7 +96,7 @@ function schedule(room) {
     room.timer = setTimeout(() => {
         if (!rooms.has(room.code) || room.started) return;
         if (Date.now() >= room.deadline) {
-            if (room.members.length >= 2) return start(room);
+            if (room.members.length >= (room.test ? 1 : 2)) return start(room);
             room.deadline = Date.now() + AUTO_START_SECS * 1000;
         }
         broadcastRoom(room);
@@ -137,6 +162,7 @@ function hello(c, m) {
     const version = clean(m.version, 16);
     const max = Math.min(MAX_ROOM_PLAYERS, Math.max(2, Number(m.players) || 2));
     const mode = clean(m.mode, 16) || 'vs';
+    const test = m.test === '1' || m.test === 'true' || m.test === true;
     let room = null;
     for (const r of rooms.values()) {
         if (!r.started && r.meeting === c.meeting && r.version === version && r.max === max && r.mode === mode && r.members.length < r.max) {
@@ -146,12 +172,13 @@ function hello(c, m) {
     }
     if (!room) {
         room = {
-            code: freshCode(), max, mode, version, meeting: c.meeting,
+            code: freshCode(), max, mode, version, meeting: c.meeting, test,
             course: clean(m.course, 40), seed: 0, members: [],
             started: false, go: false, deadline: 0, timer: null, created: Date.now(), startedAt: 0,
         };
         rooms.set(room.code, room);
-        room.deadline = Date.now() + AUTO_START_SECS * 1000;
+        // Mode test : démarre seul (1 vrai joueur + IA) après 3 s.
+        room.deadline = Date.now() + (test ? 3000 : AUTO_START_SECS * 1000);
     }
     const used = new Set(room.members.map(p => p.id));
     c.id = 1;
@@ -201,7 +228,9 @@ function getRoomState(meetingId) {
         if (String(r.meeting) !== id) continue;
         if (!room || (r.startedAt || r.created) > (room.startedAt || room.created)) room = r;
     }
-    if (!room) return { meetingId: id, status: 'idle', code: null, max: 0, course: null, countdown: -1, players: [] };
+    if (!room) return { meetingId: id, status: 'idle', code: null, max: 0, course: null, countdown: -1, test: false, players: [] };
+    const real = room.members.map(p => ({ id: p.id, name: p.name, char: p.char, username: p.username || null, ready: !!p.ready }));
+    const bots = botsOf(room);
     return {
         meetingId: id,
         status: room.started ? (room.go ? 'racing' : 'starting') : 'waiting',
@@ -209,7 +238,8 @@ function getRoomState(meetingId) {
         max: room.max,
         course: room.course,
         countdown: room.deadline ? Math.max(0, Math.ceil((room.deadline - Date.now()) / 1000)) : -1,
-        players: room.members.map(p => ({ id: p.id, name: p.name, char: p.char, username: p.username || null, ready: !!p.ready })),
+        test: !!room.test,
+        players: [...real, ...bots],
     };
 }
 

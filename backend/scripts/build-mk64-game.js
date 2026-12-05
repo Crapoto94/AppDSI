@@ -55,10 +55,25 @@ function applyPatches() {
         "const trackId = params.get('track');",
     ]]);
 
+    // 1b) Mode test : remplir la course avec des karts IA quand on teste seul.
+    patch('src/main.js', [[
+        "const MEETING_ID = String(params.get('meeting') || '').slice(0, 48);\nconst trackId = params.get('track');",
+        "const MEETING_ID = String(params.get('meeting') || '').slice(0, 48);\n" +
+        "const TEST_MODE = params.get('test') === '1' || params.get('test') === 'true';\n" +
+        "const trackId = params.get('track');",
+    ]]);
+
     // 2) Jusqu'à 8 joueurs en ligne (8 places sur la grille et 8 personnages).
     patch('src/main.js', [[
         'const MAX_ONLINE_KARTS = 4;',
         'const MAX_ONLINE_KARTS = 8;',
+    ]]);
+
+    // 2b) En mode test, les IA complètent exactement le nombre de joueurs choisi.
+    patch('src/main.js', [[
+        "  while (raceMode !== 'vs' && seats.length < MAX_ONLINE_KARTS && free.length) seats.push({ id: `c${seats.length + 1}`, c: free.shift(), cpu: true });",
+        "  const seatCap = TEST_MODE ? PLAYERS_WANTED : MAX_ONLINE_KARTS;\n" +
+        "  while (raceMode !== 'vs' && seats.length < seatCap && free.length) seats.push({ id: `c${seats.length + 1}`, c: free.shift(), cpu: true });",
     ]]);
 
     // 3) Chaque joueur voit uniquement sa propre vue, en plein écran (pas de split).
@@ -72,12 +87,24 @@ function applyPatches() {
         "  else net.quickMatch({ name: NAMES[playerChar] || playerChar, course: trackDef.id, char: playerChar, players: PLAYERS_WANTED, mode: raceMode });",
         "  else net.quickMatch({ name: PLAYER_NAME || NAMES[playerChar] || playerChar, course: trackDef.id, char: playerChar, players: PLAYERS_WANTED, mode: raceMode, meeting: MEETING_ID });",
     ]]);
+    patch('src/main.js', [[
+        "  else net.quickMatch({ name: PLAYER_NAME || NAMES[playerChar] || playerChar, course: trackDef.id, char: playerChar, players: PLAYERS_WANTED, mode: raceMode, meeting: MEETING_ID });",
+        "  else net.quickMatch({ name: PLAYER_NAME || NAMES[playerChar] || playerChar, course: trackDef.id, char: playerChar, players: PLAYERS_WANTED, mode: raceMode, meeting: MEETING_ID, test: TEST_MODE ? '1' : '' });",
+    ]]);
     patch('src/net.js', [[
         "  quickMatch({ name, course, char, players, mode }) {\n" +
         "    this._connect({ t: 'hello', name, version: VERSION, course, char, players, mode });\n" +
         "  }",
         "  quickMatch({ name, course, char, players, mode, meeting }) {\n" +
         "    this._connect({ t: 'hello', name, version: VERSION, course, char, players, mode, meeting });\n" +
+        "  }",
+    ]]);
+    patch('src/net.js', [[
+        "  quickMatch({ name, course, char, players, mode, meeting }) {\n" +
+        "    this._connect({ t: 'hello', name, version: VERSION, course, char, players, mode, meeting });\n" +
+        "  }",
+        "  quickMatch({ name, course, char, players, mode, meeting, test }) {\n" +
+        "    this._connect({ t: 'hello', name, version: VERSION, course, char, players, mode, meeting, test });\n" +
         "  }",
     ]]);
 
@@ -93,6 +120,10 @@ function applyPatches() {
     patch('src/main.js', [[
         "      location.search = `?track=${m.course}&char=${playerChar}${ccParam ? `&cc=${ccParam}` : ''}&mode=${raceMode}&players=${PLAYERS_WANTED}&room=${m.code}&you=${m.you}`;",
         "      location.search = `?track=${m.course}&char=${playerChar}${ccParam ? `&cc=${ccParam}` : ''}&mode=${raceMode}&players=${PLAYERS_WANTED}&room=${m.code}&you=${m.you}&player=${encodeURIComponent(PLAYER_NAME)}&meeting=${encodeURIComponent(MEETING_ID)}`;",
+    ]]);
+    patch('src/main.js', [[
+        "&room=${m.code}&you=${m.you}&player=${encodeURIComponent(PLAYER_NAME)}&meeting=${encodeURIComponent(MEETING_ID)}`;",
+        "&room=${m.code}&you=${m.you}&player=${encodeURIComponent(PLAYER_NAME)}&meeting=${encodeURIComponent(MEETING_ID)}&test=${TEST_MODE ? '1' : '0'}`;",
     ]]);
 }
 
