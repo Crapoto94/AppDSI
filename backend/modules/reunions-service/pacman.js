@@ -192,7 +192,7 @@ class PacmanGame {
     }
     return {
       id: p.id, name: p.name, username: p.username || null, role, bot, color, personality,
-      r: start.r, c: start.c, start: { ...start }, prev: { ...start },
+      r: start.r, c: start.c, start: { ...start }, prev: { ...start }, from: { ...start }, speed: 0, plan: null,
       dir: null, nextDir: null, invUntil: 0, releaseAt: 0, move: 0,
       lives: 3, score: 0, eliminated: false,
     };
@@ -232,7 +232,7 @@ class PacmanGame {
   }
 
   respawn(e, now) {
-    e.r = e.start.r; e.c = e.start.c; e.prev = { ...e.start }; e.dir = null; e.nextDir = null;
+    e.r = e.start.r; e.c = e.start.c; e.prev = { ...e.start }; e.from = { ...e.start }; e.move = 0; e.dir = null; e.nextDir = null; e.plan = null;
     if (e.role === 'ghost') e.releaseAt = now + RESPAWN_WAIT_MS;
   }
 
@@ -322,12 +322,15 @@ class PacmanGame {
 
     for (const e of this.entities) {
       if (e.eliminated) continue;
+      // Vitesse en cases par tick ; e.move cumule l'avancée vers la case suivante.
+      // L'écran s'en sert pour faire glisser chacun à vitesse constante, sans à-coups.
       e.prev = { r: e.r, c: e.c };
+      e.speed = e.role !== 'ghost' ? 1 : frightened ? FRIGHT_SPEED : this.ghostSpeed();
+      e.move += e.speed;
+      if (e.move < 1) continue;
       if (e.role === 'ghost') {
-        e.move += frightened ? FRIGHT_SPEED : this.ghostSpeed();
-        if (e.move < 1) continue;
-        e.move -= 1;
-        if (e.bot) e.nextDir = this.botDir(e, now, frightened);
+        // Fantôme automatique : direction décidée dès l'arrivée sur la case précédente (voir plus bas).
+        if (e.bot) e.nextDir = e.plan && e.plan !== OPPOSITE[e.dir] && this.canMove(e, e.plan, now) ? e.plan : this.botDir(e, now, frightened);
         else if (this.inHouse(e.r, e.c) && now >= e.releaseAt && !e.nextDir) e.nextDir = 'up';
       }
       if (e.nextDir && this.canMove(e, e.nextDir, now)) e.dir = e.nextDir;
@@ -335,9 +338,16 @@ class PacmanGame {
         const d = DIRS[e.dir];
         e.r += d.dr;
         e.c = this.wrapC(e.c + d.dc); // tunnel : on ressort de l'autre côté
-      } else if (e.role === 'ghost' && this.inHouse(e.r, e.c)) {
-        e.dir = null; // dans la maison, un fantôme bloqué peut repartir dans n'importe quel sens
+        e.from = { ...e.prev };
+        e.move -= 1;
+      } else {
+        // Bloqué : immobile, et prêt à repartir au tick suivant.
+        e.from = { r: e.r, c: e.c };
+        e.move = Math.max(0, 1 - e.speed);
+        if (e.role === 'ghost' && this.inHouse(e.r, e.c)) e.dir = null; // dans la maison, un fantôme bloqué peut repartir dans n'importe quel sens
       }
+      // Le fantôme automatique choisit sa prochaine case dès qu'il arrive : l'écran sait ainsi où il va.
+      if (e.bot) e.plan = this.botDir(e, now, frightened);
       if (e.role !== 'ghost') this.eat(e, now);
     }
 
@@ -354,7 +364,11 @@ class PacmanGame {
       this.frightenedUntil = now + this.frightMs();
       this.eatCombo = 0;
       // Les fantômes automatiques font demi-tour quand une super-gomme est mangée.
-      for (const g of this.entities) if (g.bot && g.dir && !this.inHouse(g.r, g.c)) g.dir = OPPOSITE[g.dir];
+      for (const g of this.entities) {
+        if (!g.bot || !g.dir || g.eliminated || this.inHouse(g.r, g.c)) continue;
+        g.dir = OPPOSITE[g.dir];
+        g.plan = this.canMove(g, g.dir, now) ? g.dir : null;
+      }
     }
     const eaten = this.dotsTotal - this.dotsLeft;
     if (this.bonusSpawned < BONUS_AT.length && eaten >= BONUS_AT[this.bonusSpawned]) {
@@ -420,6 +434,14 @@ class PacmanGame {
     this.events.push({ type: 'level', r: 14, c: 13, at: now, level: this.level });
   }
 
+  /** Direction du prochain pas (pour l'animation à l'écran), null si le personnage va rester sur place. */
+  nextStep(e, now) {
+    if (e.eliminated) return null;
+    if (e.bot) return e.plan && this.canMove(e, e.plan, now) ? e.plan : null;
+    if (e.nextDir && this.canMove(e, e.nextDir, now) && !(e.role === 'ghost' && e.dir && OPPOSITE[e.nextDir] === e.dir)) return e.nextDir;
+    return e.dir && this.canMove(e, e.dir, now) ? e.dir : null;
+  }
+
   // Fin si plus aucun Glouton OU plus aucun fantôme en jeu
   checkEnd() {
     if (!this.entities.some((e) => e.role !== 'ghost' && !e.eliminated)) return this.end('ghostwin');
@@ -456,7 +478,7 @@ class PacmanGame {
     return {
       w: this.W, h: this.H, grid, tickMs: this.tickMs, level: this.level,
       entities: this.entities.map((e) => ({
-        id: e.id, name: e.name, role: e.role, r: e.r, c: e.c, pr: e.prev.r, pc: e.prev.c, dir: e.dir,
+        id: e.id, name: e.name, role: e.role, r: e.r, c: e.c, pr: e.from.r, pc: e.from.c, p: Math.round(e.move * 1000) / 1000, v: e.speed, nd: this.nextStep(e, now), dir: e.dir,
         color: e.color, bot: e.bot, inv: e.invUntil > now, home: e.role === 'ghost' && now < e.releaseAt,
         lives: e.lives, score: e.score, eliminated: e.eliminated,
       })),

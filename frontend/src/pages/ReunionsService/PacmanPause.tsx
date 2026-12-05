@@ -14,7 +14,7 @@ type Dir = 'up' | 'down' | 'left' | 'right';
 type Role = 'mr' | 'mrs' | 'ghost';
 
 interface Entity {
-    id: string; name: string; role: Role; r: number; c: number; pr: number; pc: number; dir: Dir | null;
+    id: string; name: string; role: Role; r: number; c: number; pr: number; pc: number; p: number; v: number; nd: Dir | null; dir: Dir | null;
     color: string | null; bot: boolean; inv: boolean; home: boolean; lives: number; score: number; eliminated: boolean;
 }
 interface GameEvent { type: string; r: number; c: number; age: number; name: string | null; points: number | null; label: string | null; level: number | null }
@@ -136,21 +136,64 @@ function drawGhost(ctx: CanvasRenderingContext2D, e: Entity, x: number, y: numbe
     ctx.beginPath(); ctx.arc(x - 3.5 + vx * 1.3, y - 2 + vy * 1.5, 1.4, 0, Math.PI * 2); ctx.arc(x + 3.5 + vx * 1.3, y - 2 + vy * 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
 }
 
-/** Image complète : t (0→1) = avancement entre la position précédente et l'actuelle. */
-function drawFrame(ctx: CanvasRenderingContext2D, st: State, myId: string, t: number, now: number) {
+/**
+ * Position affichée : le serveur avance case par case, mais transmet l'avance
+ * déjà prise vers la case suivante (p, de 0 à 1), la vitesse (v, en cases par
+ * tick) et la direction de ce prochain pas (nd). Entre deux états, on fait
+ * glisser le personnage vers cette case à vitesse constante : le mouvement
+ * est continu, même pour les fantômes qui n'avancent pas à chaque tick.
+ */
+function displayPos(e: Entity, elapsed: number, tickMs: number, w: number) {
+    // Affiché avec un tick de retard : k va de p - v (encore sur le pas précédent, k < 0)
+    // à p (déjà engagé vers la case suivante) ; tout ce chemin est connu, rien à deviner.
+    const v = e.v || 1;
+    let k = (e.p || 0) - v + v * Math.min(1.5, elapsed / tickMs);
+    if (k >= 0) {
+        if (!e.nd) return { r: e.r, c: e.c };
+        k = Math.min(0.98, k);
+        const [dx, dy] = VEC[e.nd];
+        return { r: e.r + dy * k, c: e.c + dx * k };
+    }
+    const dr = e.r - e.pr;
+    let dc = e.c - e.pc;
+    if (dc > 1) dc -= w; else if (dc < -1) dc += w; // tunnel
+    if (Math.abs(dr) + Math.abs(dc) !== 1) return { r: e.r, c: e.c };
+    return { r: e.r + dr * k, c: e.c + dc * k };
+}
+
+/** Initiales d'un joueur (2 lettres au plus). */
+function initials(name: string) {
+    const words = name.replace(/[()]/g, ' ').split(/[\s.'_-]+/).filter(Boolean);
+    return words.slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+}
+
+function drawInitials(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
+    ctx.font = '800 9px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 6, h = 11;
+    const ty = Math.max(h / 2 + 1, y - CELL / 2 - 8);
+    ctx.fillStyle = 'rgba(15,23,42,.85)';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, ty - h / 2, w, h, 4); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(text, x, ty + 0.5);
+}
+
+/** Image complète ; elapsed = temps écoulé depuis le dernier état reçu. */
+function drawFrame(ctx: CanvasRenderingContext2D, st: State, myId: string, now: number, elapsed: number) {
     drawMaze(ctx, st, now);
     if (st.bonus) {
         ctx.font = `${CELL + 2}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(BONUS_ICON[st.bonus.kind] || '⭐', st.bonus.c * CELL + CELL / 2, st.bonus.r * CELL + CELL / 2 + Math.sin(now / 200) * 1.5);
     }
+    const drawn: { e: Entity; x: number; y: number }[] = [];
     const ordered = [...st.entities].sort((a, b) => Number(a.role !== 'ghost') - Number(b.role !== 'ghost'));
     for (const e of ordered) {
         if (e.eliminated) continue;
-        const jump = Math.abs(e.c - e.pc) > 1 || Math.abs(e.r - e.pr) > 1; // tunnel ou retour à la maison
-        const fr = jump ? e.r : e.pr + (e.r - e.pr) * t;
-        const fc = jump ? e.c : e.pc + (e.c - e.pc) * t;
-        const x = fc * CELL + CELL / 2, y = fr * CELL + CELL / 2;
+        const pos = displayPos(e, elapsed, st.tickMs || 200, st.w);
+        const x = pos.c * CELL + CELL / 2, y = pos.r * CELL + CELL / 2;
+        drawn.push({ e, x, y });
         ctx.globalAlpha = e.inv ? (Math.floor(now / 120) % 2 ? 0.35 : 0.8) : e.home ? 0.6 : 1;
         if (e.role === 'ghost') drawGhost(ctx, e, x, y, st, now);
         else drawGlouton(ctx, e, x, y, now);
@@ -161,10 +204,15 @@ function drawFrame(ctx: CanvasRenderingContext2D, st: State, myId: string, t: nu
             ctx.setLineDash([]);
         }
     }
+    // Initiales des joueurs au-dessus de leur personnage (pas pour les fantômes automatiques)
+    for (const { e, x, y } of drawn) {
+        if (e.bot) continue;
+        drawInitials(ctx, initials(e.name), x, y, e.role === 'ghost' ? e.color || ROLE_COLOR.ghost : ROLE_COLOR[e.role]);
+    }
     // Effets : points gagnés, captures, niveau
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const ev of st.events) {
-        const age = ev.age + t * st.tickMs;
+        const age = ev.age + elapsed;
         const alpha = Math.max(0, 1 - age / 1500);
         if (!alpha) continue;
         const x = ev.c * CELL + CELL / 2, y = ev.r * CELL + CELL / 2 - age / 60;
@@ -250,7 +298,7 @@ export default function PacmanPause({ socket, meetingId, itemId, playerName, all
             const { st, at } = latest.current;
             if (ctx && st) {
                 const now = performance.now();
-                drawFrame(ctx, st, myId, Math.min(1, (now - at) / (st.tickMs || 200)), now);
+                drawFrame(ctx, st, myId, now, now - at);
             }
             raf = requestAnimationFrame(loop);
         };
