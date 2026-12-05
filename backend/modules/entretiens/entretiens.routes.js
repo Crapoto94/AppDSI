@@ -129,6 +129,7 @@ router.post('/:id/submit', authenticateJWT, ctrl.submitPreparation);
 router.put('/:id/evaluation', authenticateJWT, ctrl.saveEvaluation);
 router.put('/:id/crep', authenticateJWT, ctrl.saveCrep);
 router.put('/:id/planning', authenticateJWT, ctrl.planning);
+router.delete('/:id/planning', authenticateJWT, ctrl.deletePlanning);
 router.get('/:id/crep.pdf', authenticateJWT, ctrl.crepPdf);
 router.get('/:id/crep/form.pdf', authenticateJWT, ctrl.crepFormPdf);
 router.post('/:id/crep/form-import', authenticateJWT, uploadPdf.single('file'), ctrl.crepFormImport);

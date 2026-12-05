@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Search, Loader2, UserCheck, Users } from 'lucide-react';
+import { useAuth } from './useAuth';
 import { COLORS, card, input } from './ui';
 
 interface Brief { matricule: string; nom: string; service?: string; poste?: string; email?: string; a_conserver?: boolean }
 interface Found extends Brief { direction?: string; evaluateur: Brief | null; evalues: Brief[] }
 
 /** Admins : recherche d'un agent (nom, matricule, e-mail, identifiant AD) -> son évaluateur et les agents qu'il évalue. */
-export default function AgentLookup({ headers }: { headers: Record<string, string> }) {
+export default function AgentLookup() {
+  const { token } = useAuth();
+  const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
   const [q, setQ] = useState('');
   const [items, setItems] = useState<Found[]>([]);
   const [loading, setLoading] = useState(false);

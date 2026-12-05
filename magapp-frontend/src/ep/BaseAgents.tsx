@@ -4,7 +4,6 @@ import { Upload, Users, RefreshCw, Loader2, CheckCircle2, AlertTriangle, FileSpr
 import { useAuth } from './useAuth';
 import { COLORS, btnGhost, btnPrimary, card, input } from './ui';
 import { repairText } from './types';
-import AgentLookup from './AgentLookup';
 import { AgentsDesactives, AjouterAgentRh, desactiverAgent } from './AgentsHorsClasseur';
 
 interface Candidat { matricule: string; nom: string; fonction?: string; poste?: string }
@@ -617,7 +616,6 @@ export default function BaseAgents() {
           )}
           {agents.length > 600 && <div style={{ fontSize: 11.5, color: COLORS.muted, marginTop: 6 }}>Les 600 premiers agent·e·s sont affichés : affinez la recherche.</div>}
           </>}
-          <AgentLookup headers={headers} />
           <AgentsDesactives headers={headers} reloadKey={offKey} say={say} onChanged={changed} />
           <DelegationsPanel headers={headers} onError={t => setMsg({ ok: false, text: t })} />
         </>

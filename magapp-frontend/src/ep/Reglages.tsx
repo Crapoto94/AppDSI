@@ -17,6 +17,7 @@ import type { Campaign } from './types';
 import { formatDateFr } from './types';
 import { COLORS, Field, btnDanger, btnGhost, btnPrimary, card, input } from './ui';
 import BaseAgents from './BaseAgents';
+import AgentLookup from './AgentLookup';
 import MiniRichEditor from './MiniRichEditor';
 import MarkdownEditor from './MarkdownEditor';
 
@@ -624,6 +625,7 @@ Cette action est définitive.`)) return;
 
       {sub === 'agents' && (<>
       {/* Base des agents à évaluer (classeur « Outil CREP DSI ») */}
+      <AgentLookup />
       <BaseAgents />
 
       </>)}

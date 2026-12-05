@@ -1830,6 +1830,33 @@ const entretiensController = {
 
 
 
+    // DELETE /api/entretiens/:id/planning
+    // L'évaluateur (ou son délégataire, ou un administrateur) supprime le rendez-vous : l'invitation Outlook est annulée
+    // et l'entretien repasse « à planifier ».
+    deletePlanning: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            const id = Number(req.params.id);
+            const current = await svc.getEntretienById(id);
+            if (!current) return fail(res, 404, 'Entretien introuvable.');
+            const role = await svc.resolveRole(actor);
+            const access = await svc.buildAccess(actor, current, role.isAdmin);
+            if (!access || !access.canPlan) return fail(res, 403, 'Seul l’évaluateur de cet entretien (ou son délégataire) peut supprimer la planification.');
+            if (['realise', 'cloture'].includes(current.statut)) return fail(res, 409, 'Cet entretien est déjà réalisé.');
+            if (!current.date_entretien) return fail(res, 409, 'Cet entretien n’est pas planifié.');
+            await svc.removeOutlook(current);
+            const statut = ['planifie'].includes(current.statut) ? 'a_planifier' : current.statut;
+            await pgDb.run(
+                `UPDATE hub_entretiens.entretiens SET date_entretien = NULL, statut = ?, outlook_event_id = NULL, outlook_organizer = NULL,
+                    outlook_web_link = NULL, outlook_status = 'non_planifie', outlook_error = NULL, updated_at = NOW() WHERE id = ?`, [statut, id]);
+            await svc.logAudit({ actor, action: 'rdv_supprime', entretien: current, details: { date: current.date_entretien, outlook_annule: !!current.outlook_event_id } });
+            res.json({ entretien: await svc.withRelations(await svc.getEntretienById(id)) });
+        } catch (err) {
+            console.error('[ENTRETIENS] deletePlanning:', err.message);
+            fail(res, 500, err.message);
+        }
+    },
+
     // GET /api/entretiens/formations — demandes de formation de la campagne (admin, non nominatif), par direction puis service
     formationsGlobales: async (req, res) => {
         try {

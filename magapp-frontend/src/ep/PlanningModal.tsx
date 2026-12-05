@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import axios from 'axios';
-import { X, Loader2, CalendarCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Loader2, CalendarCheck, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from './useAuth';
 import type { Entretien } from './types';
 import { nomComplet } from './types';
 import FreeSlots from './FreeSlots';
 import DateTimeQuart, { DATE_MIN_RDV } from './DateTimeQuart';
-import { COLORS, Field, btnGhost, btnPrimary, card, input } from './ui';
+import { COLORS, Field, btnDanger, btnGhost, btnPrimary, card, input } from './ui';
 
 /** L'évaluateur fixe lui-même le rendez-vous de l'entretien : créneaux libres communs, invitation Outlook et e-mail à l'agent. */
 export default function PlanningModal({ entretien, onClose, onSaved }: {
@@ -37,6 +37,18 @@ export default function PlanningModal({ entretien, onClose, onSaved }: {
       onSaved();
     } catch (e: any) {
       setError(e.response?.data?.message || 'Planification impossible');
+    } finally { setSaving(false); }
+  };
+
+  const remove = async () => {
+    if (!window.confirm('Supprimer la planification de cet entretien ? L’invitation Outlook sera annulée et l’entretien repassera « à planifier ».')) return;
+    setSaving(true); setError(null);
+    try {
+      await axios.delete(`/api/entretiens/${entretien.id}/planning`, { headers: { Authorization: `Bearer ${token}` } });
+      setResult({ ok: true, text: 'Planification supprimée : invitation Outlook annulée, entretien à planifier.' });
+      onSaved();
+    } catch (e: any) {
+      setError(e.response?.data?.message || 'Suppression impossible');
     } finally { setSaving(false); }
   };
 
@@ -90,6 +102,7 @@ export default function PlanningModal({ entretien, onClose, onSaved }: {
               />
               {error && <div style={{ background: '#fee2e2', border: '1px solid #fecaca', color: '#991b1b', borderRadius: 8, padding: '9px 11px', fontSize: 12.5 }}>{error}</div>}
               <div style={{ display: 'flex', gap: 9, justifyContent: 'flex-end' }}>
+                {entretien.date_entretien && <button style={{ ...btnDanger, marginRight: 'auto' }} disabled={saving} onClick={remove}><Trash2 size={14} /> Supprimer la planification</button>}
                 <button style={btnGhost} disabled={saving} onClick={onClose}>Annuler</button>
                 <button style={btnPrimary} disabled={saving} onClick={save}>
                   {saving ? <Loader2 size={15} /> : <CalendarCheck size={15} />} Planifier et inviter
