@@ -267,7 +267,16 @@ Le téléphone, le site et le logiciel **ne sont pas obligatoires** dans l'outil
 
 ⚠️ Dans un groupe de tickets, n'écrivez rien qui ne concerne qu'une seule personne : les autres le verront dans leur ticket.
 
-**Délai d'escalade** : un ticket que le technicien SSD n'arrive pas à résoudre est escaladé **au plus tard en fin de journée**, sauf s'il est en pause.
+**Qualification obligatoire avant toute escalade** : un ticket est **qualifié par un agent du SSD** avant d'être escaladé vers un autre groupe ou un technicien hors du support. Qualifier, c'est :
+
+- renseigner la **catégorie** et le **type** ;
+- écrire un **diagnostic** : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade.
+
+Dans le ticket, le bouton **🔍 Qualifier** enregistre ce diagnostic ; le ticket affiche ensuite **✅ Qualifié SSD**. En cas d'urgence ou de crise, un superviseur peut décider d'escalader sans qualification, en indiquant le motif.
+
+**Tracer chaque appel à l'utilisateur** : bouton **📞 Appel** du ticket. Choisissez le résultat (**Joint**, **Non joint**, **Message laissé**) et ajoutez une note si besoin (ce qui a été dit, rappel prévu). L'appel apparaît dans le journal du ticket, et le nombre d'appels s'affiche sur le bouton.
+
+**Délai d'escalade** : un ticket que le technicien SSD n'arrive pas à résoudre est qualifié puis escaladé **au plus tard en fin de journée**, sauf s'il est en pause.
 
 **Information du groupe** : une escalade à un groupe sans technicien désigné **n'envoie aucun mail**. Chaque groupe suit ses tickets avec le **filtre « Groupe »** de la liste.
 

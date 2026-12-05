@@ -30,6 +30,7 @@
 | Demande par mail avec formulaire | Rappeler le bon process ; exceptions possibles pour VIP ou urgence |
 | A4 – SLA | À revoir ; pas appliqués pour le moment |
 | A5 – Escalade | Au plus tard en fin de journée, sauf pause. Pas de notification : chaque groupe suit sa file avec le filtre « Groupe » |
+| A5 bis – Qualification avant escalade (05/12/2026) | Qualification obligatoire par le SSD avant toute escalade (catégorie, type, diagnostic) ; en cas d'urgence, un superviseur peut escalader sans qualification en indiquant le motif |
 | A6 – Identité | SMS pour élus et encadrants ; pour les autres, au choix du technicien traitant |
 | A11 – Relances | J+2, J+5, J+10, puis résolution possible |
 | A12 – Champs obligatoires | Aucun ; à renseigner dès qu'on les connaît |

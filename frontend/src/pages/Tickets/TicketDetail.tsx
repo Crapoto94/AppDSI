@@ -552,6 +552,21 @@ export default function TicketDetail() {
   const [escaladeTargets, setEscaladeTargets] = useState<any[]>([]);
   const [assignees, setAssignees] = useState<any[]>([]);
   const [assignTab, setAssignTab] = useState<'tech' | 'escalade'>('tech');
+  // Qualification SSD : préalable obligatoire à l'escalade (contrôlé aussi côté backend)
+  const [qualif, setQualif] = useState<{
+    qualified: boolean; qualified_at: string | null; qualified_by_name: string | null; qualification_note: string | null;
+    missing: string[]; can_qualify: boolean; can_force: boolean; is_ssd: boolean;
+  } | null>(null);
+  const [showQualifModal, setShowQualifModal] = useState(false);
+  const [qualifNote, setQualifNote] = useState('');
+  const [qualifSaving, setQualifSaving] = useState(false);
+  const [qualifError, setQualifError] = useState<string | null>(null);
+  // Appels à l'utilisateur (bouton « 📞 Appel »), tracés dans l'historique
+  const [calls, setCalls] = useState<{ id: number; outcome: string; outcome_label: string; note: string | null; created_at: string; user_name: string | null }[]>([]);
+  const [showCallModal, setShowCallModal] = useState(false);
+  const [callOutcome, setCallOutcome] = useState<'joint' | 'non_joint' | 'message'>('joint');
+  const [callNote, setCallNote] = useState('');
+  const [callSaving, setCallSaving] = useState(false);
 
   // Panels latéraux
   const [showJournalPanel, setShowJournalPanel] = useState(false);
@@ -787,6 +802,7 @@ export default function TicketDetail() {
       ]);
       // Load assignees in parallel
       axios.get(`/api/tickets/${id}/assignees`, { headers }).then(r => setAssignees(r.data || [])).catch(() => setAssignees([]));
+      loadQualification();
       const t = ticketRes.data;
       setTicket(t);
       setEditForm({
@@ -1619,6 +1635,78 @@ export default function TicketDetail() {
     }
   }
 
+  function loadQualification() {
+    const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+    axios.get(`/api/tickets/${id}/qualification`, { headers: h })
+      .then(r => setQualif(r.data || null))
+      .catch(() => setQualif(null)); // en cas d'échec, le backend reste seul juge
+    axios.get(`/api/tickets/${id}/calls`, { headers: h })
+      .then(r => setCalls(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setCalls([]));
+  }
+
+  async function submitCall() {
+    setCallSaving(true);
+    try {
+      const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const r = await axios.post(`/api/tickets/${id}/calls`, { outcome: callOutcome, note: callNote }, { headers: h });
+      setCalls(Array.isArray(r.data) ? r.data : []);
+      setShowCallModal(false);
+      setCallNote('');
+      setCallOutcome('joint');
+      loadTicket();
+    } catch (err: any) {
+      alert("Erreur lors de l'enregistrement de l'appel : " + (err.response?.data?.message || err.message));
+    } finally {
+      setCallSaving(false);
+    }
+  }
+
+  async function submitQualification() {
+    setQualifSaving(true);
+    setQualifError(null);
+    try {
+      const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const r = await axios.post(`/api/tickets/${id}/qualification`, { diagnostic: qualifNote }, { headers: h });
+      setQualif(r.data || null);
+      setShowQualifModal(false);
+      setQualifNote('');
+      loadTicket();
+    } catch (err: any) {
+      setQualifError(err.response?.data?.message || err.message || 'Erreur');
+    } finally {
+      setQualifSaving(false);
+    }
+  }
+
+  async function removeQualification() {
+    if (!window.confirm('Retirer la qualification SSD de ce ticket ? Il ne pourra plus être escaladé avant une nouvelle qualification.')) return;
+    try {
+      const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const r = await axios.delete(`/api/tickets/${id}/qualification`, { headers: h });
+      setQualif(r.data || null);
+      setShowQualifModal(false);
+      loadTicket();
+    } catch (err: any) {
+      alert(err.response?.data?.message || err.message || 'Erreur');
+    }
+  }
+
+  // Escalade d'un ticket non qualifié : dérogation (superviseur/admin) avec motif obligatoire
+  async function forceEscalade(payload: { group_id?: number; technician_id?: number }) {
+    const reason = window.prompt("Ce ticket n'a pas été qualifié par le SSD.\nMotif de la dérogation (obligatoire, inscrit dans l'historique) :");
+    if (!reason || !reason.trim()) return;
+    try {
+      const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const url = payload.group_id ? `/api/tickets/${id}/assign-to-group` : `/api/tickets/${id}/assign`;
+      await axios.post(url, { ...payload, force_reason: reason.trim() }, { headers: h });
+      setShowAssignModal(false);
+      loadTicket();
+    } catch (err: any) {
+      alert('Escalade refusée : ' + (err.response?.data?.message || err.message));
+    }
+  }
+
   async function openAssignModal() {
     try {
       const token = localStorage.getItem('token');
@@ -2098,6 +2186,29 @@ export default function TicketDetail() {
               <Columns size={14} />
             </button>
           )}
+          <button onClick={() => setShowCallModal(true)}
+            title={calls.length > 0
+              ? `${calls.length} appel${calls.length > 1 ? 's' : ''} tracé${calls.length > 1 ? 's' : ''} — dernier : ${calls[0].outcome_label}, ${new Date(calls[0].created_at).toLocaleString('fr-FR')}`
+              : "Tracer un appel à l'utilisateur (joint, non joint, message laissé)"}
+            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bfdbfe', background: calls.length > 0 ? '#dbeafe' : '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#1e40af' }}>
+            📞 Appel{calls.length > 0 ? ` (${calls.length})` : ''}
+          </button>
+          {qualif && (qualif.qualified ? (
+            <button onClick={() => { setQualifError(null); setShowQualifModal(true); }}
+              title={`Qualifié par ${qualif.qualified_by_name || 'le SSD'}${qualif.qualified_at ? ' le ' + new Date(qualif.qualified_at).toLocaleString('fr-FR') : ''} — escalade autorisée`}
+              style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #86efac', background: '#dcfce7', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#166534' }}>
+              ✅ Qualifié SSD
+            </button>
+          ) : (
+            <button onClick={() => { setQualifError(null); setShowQualifModal(true); }}
+              disabled={!qualif.can_qualify}
+              title={qualif.can_qualify
+                ? "Qualifier le ticket (catégorie, type, diagnostic) : préalable obligatoire à toute escalade"
+                : "Non qualifié : seul un agent du SSD (support) peut qualifier ce ticket. L'escalade est bloquée tant qu'il ne l'est pas."}
+              style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #fcd34d', background: '#fef9c3', cursor: qualif.can_qualify ? 'pointer' : 'not-allowed', fontSize: 12, fontWeight: 600, color: '#854d0e', opacity: qualif.can_qualify ? 1 : 0.75 }}>
+              🔍 {qualif.can_qualify ? 'Qualifier' : 'Non qualifié'}
+            </button>
+          ))}
           <button onClick={openAssignModal}
             style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #e4e4e7', background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 500, color: '#18181b' }}>
             Assigner
@@ -3604,7 +3715,11 @@ export default function TicketDetail() {
                       {h.action === 'arbitrage_decision' && (h.new_value === 'positif' ? '✅ Arbitrage favorable' : '❌ Arbitrage défavorable')}
                       {h.action === 'onboarding_rhstudio' && '📧 Email envoyé au manager (RH Studio)'}
                       {h.action === 'onboarding_rhstudio_failed' && '⚠️ Échec envoi onboarding RH Studio'}
-                      {!['created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed'].includes(h.action) && h.action}
+                      {h.action === 'qualified' && '🔍 Qualifié par le SSD'}
+                      {h.action === 'unqualified' && '↩️ Qualification SSD retirée'}
+                      {h.action === 'escalation_forced' && `⚠️ Escalade forcée sans qualification${h.new_value ? ' → ' + h.new_value : ''}`}
+                      {h.action === 'call_logged' && `📞 Appel : ${({ joint: 'utilisateur joint', non_joint: 'non joint', message: 'message laissé' } as Record<string, string>)[h.new_value] || h.new_value}`}
+                      {!['call_logged','created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed','qualified','unqualified','escalation_forced'].includes(h.action) && h.action}
                     </div>
                     {h.created_at && (
                       <div style={{ fontSize: 11, color: '#a1a1aa', marginTop: 2 }}>
@@ -3797,6 +3912,12 @@ export default function TicketDetail() {
               ) : (
                 <>
                   {(() => {
+                    // Règle : pas d'escalade sans qualification SSD (le backend refuse aussi, HTTP 409)
+                    const escLocked = !!qualif && !qualif.qualified;
+                    const canForce = !!qualif?.can_force;
+                    const escLockedReason = canForce
+                      ? "Ticket non qualifié par le SSD : escalade possible uniquement par dérogation (motif obligatoire, historisé)"
+                      : "Ticket non qualifié par le SSD : un agent du support doit d'abord le qualifier (catégorie, type, diagnostic)";
                     const agents = escaladeTargets.filter((t: any) => t.target_type === 'agent');
                     const supervisors = escaladeTargets.filter((t: any) => t.target_type === 'supervisor');
                     const groups = escaladeTargets.filter((t: any) => t.target_type === 'group');
@@ -3818,9 +3939,15 @@ export default function TicketDetail() {
                                 </div>
                                 <div style={{ fontSize: 11, color: subColor }}>{t.email || t.username}</div>
                               </div>
-                              <button onClick={() => { assignTechnician(t.user_id, { email: t.email, name: t.display_name || t.username, username: t.username }); }}
-                                style={{ padding: '5px 12px', background: color, color: '#fff', border: 'none', borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: 'pointer', flexShrink: 0 }}>
-                                Escalader
+                              <button
+                                onClick={() => {
+                                  if (escLocked) { if (canForce) forceEscalade({ technician_id: t.user_id }); return; }
+                                  assignTechnician(t.user_id, { email: t.email, name: t.display_name || t.username, username: t.username });
+                                }}
+                                disabled={escLocked && !canForce}
+                                title={escLocked ? escLockedReason : undefined}
+                                style={{ padding: '5px 12px', background: escLocked ? (canForce ? '#b45309' : '#cbd5e1') : color, color: '#fff', border: 'none', borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: escLocked && !canForce ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+                                {escLocked ? (canForce ? 'Forcer…' : '🔒 Escalader') : 'Escalader'}
                               </button>
                             </div>
                           ))}
@@ -3832,6 +3959,24 @@ export default function TicketDetail() {
                         <div style={{ fontSize: 11, color: '#71717a', marginBottom: 10, lineHeight: 1.5 }}>
                           Escalader vers un groupe, un agent ou un superviseur. Pour un groupe, le ticket est affecté au groupe sans technicien individuel.
                         </div>
+                        {escLocked && (
+                          <div style={{ background: '#fef9c3', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: '#854d0e', lineHeight: 1.5 }}>
+                            <div style={{ fontWeight: 700, marginBottom: 2 }}>🔒 Escalade bloquée : ticket non qualifié par le SSD</div>
+                            <div>
+                              Un agent du support doit d'abord qualifier le ticket (catégorie, type et diagnostic).
+                              {qualif && qualif.missing.length > 0 && <> Il manque encore : <b>{qualif.missing.join(', ')}</b>.</>}
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                              {qualif?.can_qualify && (
+                                <button onClick={() => { setShowAssignModal(false); setQualifError(null); setShowQualifModal(true); }}
+                                  style={{ padding: '4px 10px', background: '#854d0e', color: '#fff', border: 'none', borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: 'pointer' }}>
+                                  🔍 Qualifier maintenant
+                                </button>
+                              )}
+                              {canForce && <span style={{ fontSize: 11 }}>En tant que superviseur, vous pouvez <b>forcer</b> l'escalade avec un motif (inscrit dans l'historique).</span>}
+                            </div>
+                          </div>
+                        )}
                         {/* 1. Groupes d'escalade */}
                         {groups.length > 0 && (
                           <>
@@ -3847,6 +3992,7 @@ export default function TicketDetail() {
                                     <div style={{ fontSize: 11, color: '#16a34a' }}>{(g.members || []).length} membre{(g.members || []).length !== 1 ? 's' : ''} · Affectation au groupe, sans technicien individuel</div>
                                   </div>
                                   <button onClick={async () => {
+                                    if (escLocked) { if (canForce) forceEscalade({ group_id: g.id }); return; }
                                     try {
                                       const token = localStorage.getItem('token');
                                       await axios.post(`/api/tickets/${id}/assign-to-group`, { group_id: g.id }, { headers: { Authorization: `Bearer ${token}` } });
@@ -3856,8 +4002,10 @@ export default function TicketDetail() {
                                       alert('Erreur escalation: ' + (err.response?.data?.message || err.message));
                                     }
                                   }}
-                                    style={{ padding: '5px 12px', background: '#22c55e', color: '#fff', border: 'none', borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: 'pointer', flexShrink: 0 }}>
-                                    Escalader
+                                    disabled={escLocked && !canForce}
+                                    title={escLocked ? escLockedReason : undefined}
+                                    style={{ padding: '5px 12px', background: escLocked ? (canForce ? '#b45309' : '#cbd5e1') : '#22c55e', color: '#fff', border: 'none', borderRadius: 6, fontWeight: 600, fontSize: 11, cursor: escLocked && !canForce ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+                                    {escLocked ? (canForce ? 'Forcer…' : '🔒 Escalader') : 'Escalader'}
                                   </button>
                                 </div>
                               ))}
@@ -3884,6 +4032,133 @@ export default function TicketDetail() {
               </span>
               <span style={{ fontSize: 11, color: '#a1a1aa', fontFamily: 'monospace' }}>esc: annuler</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Appel à l'utilisateur (traçage) ───────────────────────────── */}
+      {showCallModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
+          onClick={() => setShowCallModal(false)}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 440, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}
+            onKeyDown={e => { if (e.key === 'Escape') setShowCallModal(false); }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <span style={{ fontSize: 20 }}>📞</span>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>Tracer un appel à l'utilisateur</h3>
+            </div>
+            {(ticket?.requester_phone || ticket?.requester?.phone) && (
+              <div style={{ fontSize: 12, color: '#52525b', marginBottom: 10 }}>
+                Téléphone du demandeur : <b>{ticket?.requester_phone || ticket?.requester?.phone}</b>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+              {([['joint', '✅ Joint'], ['non_joint', '❌ Non joint'], ['message', '📨 Message laissé']] as const).map(([v, l]) => (
+                <button key={v} onClick={() => setCallOutcome(v)}
+                  style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                    border: callOutcome === v ? '2px solid #1e40af' : '1px solid #e4e4e7',
+                    background: callOutcome === v ? '#dbeafe' : '#fff', color: callOutcome === v ? '#1e40af' : '#3f3f46' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <textarea value={callNote} onChange={e => setCallNote(e.target.value)} rows={3} autoFocus
+              placeholder="Note (facultative) : ce qui a été dit, rappel prévu…"
+              style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #d4d4d8', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }} />
+            {calls.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Appels déjà tracés</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 140, overflowY: 'auto' }}>
+                  {calls.map(c => (
+                    <div key={c.id} style={{ fontSize: 12, color: '#3f3f46', background: '#f8fafc', borderRadius: 6, padding: '5px 8px' }}>
+                      <b>{c.outcome_label}</b> · {new Date(c.created_at).toLocaleString('fr-FR')}{c.user_name ? ` · ${c.user_name}` : ''}
+                      {c.note && <div style={{ color: '#71717a', marginTop: 2 }}>{c.note}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button onClick={() => setShowCallModal(false)}
+                style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #e4e4e7', background: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                Annuler
+              </button>
+              <button onClick={submitCall} disabled={callSaving}
+                style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#1e40af', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: callSaving ? 0.6 : 1 }}>
+                {callSaving ? 'Enregistrement…' : "Enregistrer l'appel"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Qualification SSD (préalable à l'escalade) ─────────────────── */}
+      {showQualifModal && qualif && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
+          onClick={() => setShowQualifModal(false)}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 480, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}
+            onKeyDown={e => { if (e.key === 'Escape') setShowQualifModal(false); }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <span style={{ fontSize: 20 }}>{qualif.qualified ? '✅' : '🔍'}</span>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>
+                {qualif.qualified ? 'Ticket qualifié par le SSD' : 'Qualifier le ticket'}
+              </h3>
+            </div>
+            {qualif.qualified ? (
+              <>
+                <p style={{ margin: '0 0 8px', fontSize: 13, color: '#3f3f46' }}>
+                  Par <b>{qualif.qualified_by_name || '—'}</b>{qualif.qualified_at ? ` le ${new Date(qualif.qualified_at).toLocaleString('fr-FR')}` : ''}. L'escalade est autorisée.
+                </p>
+                {qualif.qualification_note && (
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#334155', whiteSpace: 'pre-wrap', marginBottom: 14 }}>
+                    {qualif.qualification_note}
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  {qualif.can_qualify && (
+                    <button onClick={removeQualification}
+                      style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                      Retirer la qualification
+                    </button>
+                  )}
+                  <button onClick={() => setShowQualifModal(false)}
+                    style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #e4e4e7', background: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                    Fermer
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#52525b', lineHeight: 1.5 }}>
+                  Avant toute escalade, le SSD qualifie le ticket : <b>catégorie</b> et <b>type</b> renseignés, et <b>diagnostic</b> de ce qui a été vérifié ou tenté (appel à l'utilisateur, tests…).
+                </p>
+                <div style={{ fontSize: 12, marginBottom: 10, color: calls.length > 0 ? '#1e40af' : '#854d0e' }}>
+                  {calls.length > 0
+                    ? <>📞 {calls.length} appel{calls.length > 1 ? 's' : ''} tracé{calls.length > 1 ? 's' : ''} (dernier : {calls[0].outcome_label.toLowerCase()}).</>
+                    : <>📞 Aucun appel tracé : pensez à appeler l'utilisateur et à le noter avec le bouton <b>📞 Appel</b>.</>}
+                </div>
+                {qualif.missing.length > 0 && (
+                  <div style={{ background: '#fee2e2', color: '#991b1b', borderRadius: 8, padding: '8px 10px', fontSize: 12, marginBottom: 10 }}>
+                    À renseigner d'abord dans les informations du ticket : <b>{qualif.missing.join(', ')}</b>.
+                  </div>
+                )}
+                <textarea value={qualifNote} onChange={e => setQualifNote(e.target.value)} autoFocus rows={5}
+                  placeholder="Diagnostic SSD : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade…"
+                  style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #d4d4d8', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }} />
+                {qualifError && <div style={{ color: '#b91c1c', fontSize: 12, marginTop: 6 }}>{qualifError}</div>}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                  <button onClick={() => setShowQualifModal(false)}
+                    style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #e4e4e7', background: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
+                    Annuler
+                  </button>
+                  <button onClick={submitQualification}
+                    disabled={qualifSaving || qualif.missing.length > 0 || qualifNote.trim().length < 10}
+                    title={qualif.missing.length > 0 ? `Renseignez d'abord : ${qualif.missing.join(', ')}` : qualifNote.trim().length < 10 ? 'Diagnostic : 10 caractères minimum' : undefined}
+                    style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: (qualifSaving || qualif.missing.length > 0 || qualifNote.trim().length < 10) ? 0.5 : 1 }}>
+                    {qualifSaving ? 'Enregistrement…' : '✅ Marquer comme qualifié'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

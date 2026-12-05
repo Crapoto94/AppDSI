@@ -116,7 +116,9 @@ Le téléphone, le lieu et le logiciel ne sont **pas obligatoires** dans l'outil
 
 Le choix du groupe dépend du besoin réel constaté sur le ticket. L'**assignation** se vérifie dans le **panneau de droite** (détails du ticket).
 
-**Délai d'escalade** : un ticket que le technicien SSD n'arrive pas à résoudre est escaladé **au plus tard en fin de journée**, sauf s'il est en pause (§ 3.5).
+**Qualification avant escalade** : un ticket est **toujours qualifié par le SSD avant d'être escaladé** : catégorie et type renseignés, diagnostic écrit (utilisateur joint ou non, vérifications faites) avec le bouton **🔍 Qualifier** du ticket. En cas d'urgence, un superviseur peut décider d'escalader sans qualification, en indiquant le motif. Chaque appel à l'utilisateur se trace avec le bouton **📞 Appel** (joint, non joint, message laissé).
+
+**Délai d'escalade** : un ticket que le technicien SSD n'arrive pas à résoudre est qualifié puis escaladé **au plus tard en fin de journée**, sauf s'il est en pause (§ 3.5).
 
 **Information du groupe** : l'escalade n'envoie **pas de mail** au groupe. Chaque groupe suit ses tickets avec le **filtre « Groupe »** de la liste des tickets.
 

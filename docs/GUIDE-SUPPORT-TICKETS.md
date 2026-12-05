@@ -124,6 +124,8 @@ Ces durées n'ont pas été présentées comme arbitrées (voir A4).
 
 Aucun délai de diagnostic avant escalade n'est fixé à ce jour (voir A5).
 
+**Qualification obligatoire avant d'escalader (règle du 05/12/2026).** Avant toute escalade, l'agent SSD qualifie le ticket avec le bouton **🔍 Qualifier** : catégorie, type et diagnostic écrit (utilisateur joint ou non, vérifications faites). En cas d'urgence, un superviseur peut décider d'escalader sans qualification, en indiquant le motif. Tracez chaque appel à l'utilisateur avec le bouton **📞 Appel** (joint, non joint, message laissé).
+
 ### 4.2 Vers qui ?
 
 | Groupe | Sujets constatés [P] |

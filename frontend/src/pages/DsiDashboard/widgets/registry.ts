@@ -83,6 +83,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 5, h: 3 },
   },
   {
+    key: 'tickets_escalades_non_qualifiees',
+    label: 'Escalades sans qualification SSD',
+    description: "Tickets escaladés sans qualification par le SSD ni appel tracé (depuis juin 2026) : total, par mois, par agent",
+    module: 'Tickets',
+    defaultSize: { w: 6, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  {
     key: 'tickets_perf',
     label: 'Performance techniciens',
     description: 'Tickets, résolus, délai moyen, taux',

@@ -137,6 +137,16 @@ router.get('/stats/closures-per-agent', authenticateJWT, async (req, res) => {
     res.status(500).json({ message: 'Erreur lors du calcul des fermetures par agent présent' });
   }
 });
+// KPI « tickets escaladés sans qualification SSD ni appel tracé » (depuis ?from=AAAA-MM-JJ, défaut 2026-06-01)
+router.get('/stats/escalations-sans-qualification', authenticateJWT, async (req, res) => {
+  try {
+    const { getEscalationsWithoutQualification } = require('./services/escalation-quality.service');
+    res.json(await getEscalationsWithoutQualification({ from: req.query.from }));
+  } catch (err) {
+    console.error('[Tickets] escalations-sans-qualification:', err);
+    res.status(500).json({ message: 'Erreur lors du calcul des escalades sans qualification' });
+  }
+});
 router.get('/stats/sources', authenticateJWT, (req, res) => controller.getSourceEvolution(req, res));
 router.get('/stats', authenticateJWT, (req, res) => controller.getTicketsStats(req, res));
 router.get('/dashboard/stats', authenticateJWT, (req, res) => controller.getDashboardStats(req, res));
@@ -224,6 +234,33 @@ router.get('/search', authenticateJWT, requireTicketPermission("ticket:search"),
 // ─── Actions ──────────────────────────────────────────────────────
 router.post('/:id/assign', authenticateJWT, (req, res) => controller.assign(req, res));
 router.post('/:id/assign-to-group', authenticateJWT, (req, res) => controller.assignToGroup(req, res));
+// ─── Qualification SSD (préalable obligatoire à l'escalade) ─────
+const qualificationRoute = (fn) => async (req, res) => {
+    try {
+        const qualificationService = require('./services/qualification.service');
+        const out = await fn(qualificationService, parseInt(req.params.id), req);
+        res.json(out);
+    } catch (e) {
+        const status = e.status || 500;
+        if (status >= 500) console.error('[Tickets] qualification:', e);
+        res.status(status).json({ message: e.message || 'Erreur qualification', ...(e.details || {}) });
+    }
+};
+router.get('/:id/qualification', authenticateJWT, qualificationRoute((s, id, req) => s.getStatus(id, req.user)));
+router.post('/:id/qualification', authenticateJWT, qualificationRoute(async (s, id, req) => {
+    await s.qualify(id, req.user, req.body?.diagnostic);
+    return s.getStatus(id, req.user);
+}));
+router.delete('/:id/qualification', authenticateJWT, qualificationRoute(async (s, id, req) => {
+    await s.unqualify(id, req.user);
+    return s.getStatus(id, req.user);
+}));
+// Appels à l'utilisateur (bouton « 📞 Appel ») : traçés dans l'historique du ticket
+router.get('/:id/calls', authenticateJWT, qualificationRoute((s, id) => s.listCalls(id)));
+router.post('/:id/calls', authenticateJWT, qualificationRoute(async (s, id, req) => {
+    await s.logCall(id, req.user, req.body?.outcome, req.body?.note);
+    return s.listCalls(id);
+}));
 router.get('/:id/assignees', authenticateJWT, async (req, res) => {
     try {
         const rows = await pgDb.all(`

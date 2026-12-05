@@ -173,6 +173,10 @@ Le bouton d'**assignation** ouvre une fenêtre à deux onglets :
 
 Toute (ré)assignation et escalade est **tracée dans l'historique**.
 
+**Qualification obligatoire avant d'escalader.** Un ticket est qualifié par un agent du SSD avant toute escalade : catégorie et type renseignés, et **diagnostic** écrit (utilisateur joint ou non, vérifications faites) avec le bouton **🔍 Qualifier** de la barre d'actions. Le ticket affiche ensuite **✅ Qualifié SSD** ; un clic sur ce badge montre le diagnostic. En cas d'urgence, un superviseur peut décider d'escalader sans qualification, en indiquant le motif.
+
+**Tracer un appel.** Le bouton **📞 Appel** enregistre chaque appel à l'utilisateur : résultat (joint, non joint, message laissé) et note facultative. L'appel s'inscrit dans la chronologie ; le bouton affiche le nombre d'appels tracés.
+
 ### 6.4 Commentaires et solution
 La zone de commentaire (éditeur enrichi) sert aux échanges et à la documentation :
 - **Commentaire** : public (visible du demandeur) ou interne selon le paramétrage.

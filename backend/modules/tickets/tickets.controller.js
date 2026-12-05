@@ -12,6 +12,7 @@ const observerRepo = require('./repositories/observer.repository');
 const ticketService = require('./services/ticket.service');
 const workflowService = require('./services/workflow.service');
 const assignmentService = require('./services/assignment.service');
+const qualificationService = require('./services/qualification.service');
 const notificationService = require('./services/notification.service');
 const slaService = require('./services/sla.service');
 const { validateCreate } = require('./validators/ticket.validator');
@@ -405,6 +406,8 @@ async assign(req, res) {
             const { technician_id, technician_username, group_id, keepGroup } = req.body;
             const ticketId = parseInt(req.params.id);
             console.log('[ASSIGN] ticketId=%d technician_id=%s technician_username=%s keepGroup=%s user=%s(%s)', ticketId, technician_id, technician_username, keepGroup, req.user?.username, req.user?.id);
+            // Pas d'escalade sans qualification SSD (409 sinon ; dérogation via force_reason)
+            await qualificationService.assertCanEscalate(ticketId, { technician_id, technician_username, group_id }, req.user, req.body.force_reason);
             await assignmentService.assign(ticketId, { technician_id, technician_username, group_id, keepGroup }, req.user);
 
             // Propagation de l'assignation à tous les membres du groupe
@@ -417,6 +420,9 @@ async assign(req, res) {
 
             res.json({ message: 'Ticket assigné' });
         } catch (error) {
+            if (error instanceof qualificationService.EscalationError) {
+                return res.status(error.status).json({ message: error.message, code: error.code, ...error.details });
+            }
             console.error('[ASSIGN] Error:', error.message, error.stack?.split('\n')[1]);
             res.status(400).json({ message: error.message || 'Erreur lors de l\'assignation' });
         }
@@ -433,6 +439,8 @@ async assign(req, res) {
 
             // Affectation au groupe SANS technicien individuel : on utilise le même service
             // que l'assignation simple, ce qui garantit technician_id = NULL dans la table.
+            // Pas d'escalade sans qualification SSD (409 sinon ; dérogation via force_reason)
+            await qualificationService.assertCanEscalate(ticketId, { group_id }, req.user, req.body.force_reason);
             await assignmentService.assign(ticketId, { group_id }, req.user);
 
             // Propagate to sibling tickets
@@ -445,6 +453,9 @@ async assign(req, res) {
 
             res.json({ message: `Ticket affecté au groupe ${group.name}` });
         } catch (error) {
+            if (error instanceof qualificationService.EscalationError) {
+                return res.status(error.status).json({ message: error.message, code: error.code, ...error.details });
+            }
             console.error('[ASSIGN-GROUP] error:', error);
             res.status(400).json({ message: error.message });
         }
