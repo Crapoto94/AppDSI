@@ -1,8 +1,32 @@
 {
   "module": "projets",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "date": "2026-12-05",
   "releases": [
+    {
+      "version": "0.81.0",
+      "date": "2026-12-05",
+      "commit": "b28a0cf2",
+      "groups": {
+        "nouveautes": [
+          "Méthode fondée sur PRINCE2, gabarits en annexe, DAT et DEX à la clôture"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.80.1",
+      "date": "2026-12-05",
+      "commit": "0f9978f6",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.80.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.80.0",
       "date": "2026-12-05",
