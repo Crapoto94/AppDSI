@@ -1,5 +1,7 @@
 # Stage 1: Build the backend application
-FROM node:lts-alpine AS builder
+# Alpine figée en 3.21 : seule version à fournir postgresql16-client (même version
+# majeure que le serveur PostgreSQL) ; node:lts-alpine a basculé sur une Alpine qui ne l'a plus.
+FROM node:24-alpine3.21 AS builder
 WORKDIR /app
 
 # Outils de build pour les modules natifs (sqlite3, etc.).
