@@ -544,6 +544,15 @@ export default function ReunionsServiceIndex() {
                 .rsx-icon-btn:hover { background: #e2e8f0; }
                 .rsx-icon-btn.danger:hover { background: #fee2e2; color: #b91c1c; }
                 .rsx-empty { padding: 2.5rem; text-align: center; color: #94a3b8; font-size: .9rem; }
+                .rsv-modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.6); display: flex; align-items: center; justify-content: center; z-index: 1300; padding: 1rem; }
+                .rsv-modal { background: #fff; border-radius: 16px; width: 100%; max-width: 860px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); }
+                .rsv-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.3rem .4rem; }
+                .rsv-modal-body { padding: .4rem 1.3rem 1rem; overflow-y: auto; }
+                .rsv-btn { display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: 9px; padding: .55rem 1rem; font-weight: 700; font-size: .83rem; cursor: pointer; }
+                .rsv-btn:disabled { opacity: .55; cursor: default; }
+                .rsv-btn-primary { background: #0078a4; color: #fff; }
+                .rsv-btn-secondary { background: #fff; color: #334155; border: 1px solid #e2e8f0; }
+                .rsv-btn-ghost { background: #f1f5f9; color: #475569; }
                 .rsx-modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; z-index: 1200; padding: 1rem; }
                 .rsx-modal { background: #fff; border-radius: 16px; width: 100%; max-width: 560px; box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); overflow: hidden; }
                 .rsx-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 1.15rem 1.35rem .5rem; }
@@ -744,7 +753,7 @@ export default function ReunionsServiceIndex() {
             </div>
 
             {isAdmin && testGame === 'menu' && (
-                <div className="rsx-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}
+                <div className="rsx-modal-overlay"
                     onClick={e => { if (e.target === e.currentTarget) setTestGame(null); }}>
                     <div style={{ background: '#fff', borderRadius: 14, padding: '1.25rem 1.5rem', minWidth: 320, boxShadow: '0 20px 50px rgba(0,0,0,.25)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
