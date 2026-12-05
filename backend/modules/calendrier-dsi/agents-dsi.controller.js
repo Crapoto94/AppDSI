@@ -54,6 +54,36 @@ function mapDemabsRow(row, allColumns) {
   };
 }
 
+/**
+ * Dates d'arrivée / de départ par agent (clé : username en minuscules) :
+ *  - date_arrivee / date_depart : saisies à la main dans la liste des agents (NULL = non saisie) ;
+ *  - rh_date_arrivee / rh_date_depart : Studio RH (première arrivée, départ), par matricule.
+ * Chaque source est facultative : une erreur (colonne ou schéma absent) laisse les champs à null.
+ */
+async function loadAgentDates() {
+  const out = new Map();
+  const put = (u, obj) => { const k = String(u || '').toLowerCase(); out.set(k, { ...(out.get(k) || {}), ...obj }); };
+  try {
+    const r = await pool.query(`SELECT username, to_char(date_arrivee, 'YYYY-MM-DD') AS date_arrivee, to_char(date_depart, 'YYYY-MM-DD') AS date_depart
+                                  FROM hub_calendrier.agents_dsi`);
+    for (const row of r.rows) put(row.username, { date_arrivee: row.date_arrivee, date_depart: row.date_depart });
+  } catch (e) { /* colonnes pas encore créées */ }
+  try {
+    const r = await pool.query(`SELECT a.username,
+                                       to_char(COALESCE(x.date_premiere_arrivee, x.date_arrivee), 'YYYY-MM-DD') AS rh_date_arrivee,
+                                       to_char(x.date_depart, 'YYYY-MM-DD') AS rh_date_depart
+                                  FROM hub_calendrier.agents_dsi a
+                                  JOIN LATERAL (
+                                    SELECT date_premiere_arrivee, date_arrivee, date_depart FROM "StudioRH"."REF_AGENTS" r
+                                     WHERE TRIM(r.matricule::text) = TRIM(a.matricule)
+                                     ORDER BY r.date_arrivee DESC NULLS LAST LIMIT 1
+                                  ) x ON TRUE
+                                 WHERE COALESCE(a.matricule, '') <> ''`);
+    for (const row of r.rows) put(row.username, { rh_date_arrivee: row.rh_date_arrivee, rh_date_depart: row.rh_date_depart });
+  } catch (e) { /* Studio RH indisponible */ }
+  return out;
+}
+
 const normKey = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 module.exports = {
@@ -101,7 +131,8 @@ module.exports = {
         GROUP BY a.username
         ORDER BY LOWER(COALESCE(a.service, '')), LOWER(a.nom)
       `);
-      res.json(agents.rows);
+      const dates = await loadAgentDates();
+      res.json(agents.rows.map((a) => ({ ...a, ...(dates.get(String(a.username).toLowerCase()) || {}) })));
     } catch (error) {
       console.error('[Agents DSI] getAgents error:', error);
       res.status(500).json({ message: 'Erreur lors de la récupération', error: error.message });
@@ -154,6 +185,29 @@ module.exports = {
       res.status(500).json({ message: "Erreur lors de la création", error: error.message });
     } finally {
       client.release();
+    }
+  },
+
+  // Dates d'arrivée / de départ saisies à la main ('' ou null = revenir au Studio RH).
+  updateAgentDates: async (req, res) => {
+    try {
+      const { username } = req.params;
+      const norm = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+      const arrivee = norm(req.body?.date_arrivee);
+      const depart = norm(req.body?.date_depart);
+      const valid = (v) => v == null || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T12:00:00`).getTime()));
+      if (!valid(arrivee) || !valid(depart)) return res.status(400).json({ message: 'Dates attendues au format AAAA-MM-JJ' });
+      if (arrivee && depart && depart < arrivee) return res.status(400).json({ message: "La date de départ précède la date d'arrivée" });
+      const r = await pool.query(
+        `UPDATE hub_calendrier.agents_dsi SET date_arrivee = $1::date, date_depart = $2::date WHERE username = $3`,
+        [arrivee, depart, username]
+      );
+      if (r.rowCount === 0) return res.status(404).json({ message: 'Agent non trouvé' });
+      const dates = await loadAgentDates();
+      res.json({ username, ...(dates.get(String(username).toLowerCase()) || {}) });
+    } catch (error) {
+      console.error('[Agents DSI] updateAgentDates error:', error);
+      res.status(500).json({ message: 'Erreur lors de la mise à jour des dates', error: error.message });
     }
   },
 

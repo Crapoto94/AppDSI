@@ -5030,6 +5030,13 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE hub_calendrier.agents_dsi ADD COLUMN IF NOT EXISTS matricule TEXT DEFAULT ''`);
     } catch (e) {}
 
+    // Dates d'arrivée / de départ saisies à la main (priment sur le Studio RH ;
+    // utilisées par le KPI « tickets fermés par agent présent »).
+    try {
+      await client.query(`ALTER TABLE hub_calendrier.agents_dsi ADD COLUMN IF NOT EXISTS date_arrivee DATE`);
+      await client.query(`ALTER TABLE hub_calendrier.agents_dsi ADD COLUMN IF NOT EXISTS date_depart DATE`);
+    } catch (e) {}
+
     // Couleur d'affichage par direction/service (calendrier DSI)
     await client.query(`
       CREATE TABLE IF NOT EXISTS hub_calendrier.service_colors (

@@ -19,6 +19,7 @@ router.get('/agents', authenticateJWT, agentsController.getAgents);
 router.post('/agents', authenticateJWT, agentsController.createAgent);
 router.get('/agents/status', authenticateJWT, controller.getAgentsStatus);
 router.get('/agents/search-matricule', authenticateJWT, agentsController.searchMatricule);
+router.put('/agents/:username/dates', authenticateJWT, agentsController.updateAgentDates);
 router.post('/sync-demabs', authenticateJWT, agentsController.syncDemabs);
 router.get('/demabs-sync-info', authenticateJWT, agentsController.getDemabsSyncInfo);
 router.put('/agents/:username', authenticateJWT, agentsController.updateAgent);

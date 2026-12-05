@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Header from '../components/Header';
 import { useAuth } from '../contexts/AuthContext';
 import { useADSearch } from '../utils/useADSearch';
-import { ArrowLeft, Plus, X, Trash2, Users, Check, RefreshCw, Link2, Unlink, Database } from 'lucide-react';
+import { ArrowLeft, Plus, X, Trash2, Users, Check, RefreshCw, Link2, Unlink, Database, CalendarDays } from 'lucide-react';
 import AgentPresenceBadge from '../components/AgentPresenceBadge';
 import { formatOrgName, getCustomServiceColor, saveServiceColor, useServiceColors } from '../utils/orgName';
 
@@ -62,7 +62,14 @@ interface AgentDSI {
   created_by: string;
   created_at: string;
   absences: AbsencePermanente[];
+  // Dates saisies à la main (priment) et dates du Studio RH (par matricule)
+  date_arrivee?: string | null;
+  date_depart?: string | null;
+  rh_date_arrivee?: string | null;
+  rh_date_depart?: string | null;
 }
+
+const frDate = (d?: string | null) => (d ? d.split('-').reverse().join('/') : '');
 
 interface MatriculeResult {
   matricule: string;
@@ -111,6 +118,13 @@ export default function AgentsDSI() {
   const [useManualMatricule, setUseManualMatricule] = useState(false);
   const [linking, setLinking] = useState(false);
   const matriculeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Dates d'arrivée / de départ
+  const [datesAgent, setDatesAgent] = useState<AgentDSI | null>(null);
+  const [dateArrivee, setDateArrivee] = useState('');
+  const [dateDepart, setDateDepart] = useState('');
+  const [savingDates, setSavingDates] = useState(false);
+  const [datesError, setDatesError] = useState<string | null>(null);
 
   // Demabs sync
   const [syncingDemabs, setSyncingDemabs] = useState(false);
@@ -343,6 +357,36 @@ export default function AgentsDSI() {
     }
   };
 
+  const openDatesModal = (agent: AgentDSI) => {
+    setDatesAgent(agent);
+    setDateArrivee(agent.date_arrivee || '');
+    setDateDepart(agent.date_depart || '');
+    setDatesError(null);
+  };
+
+  const saveDates = async (arrivee: string, depart: string) => {
+    if (!datesAgent) return;
+    if (arrivee && depart && depart < arrivee) { setDatesError("La date de départ précède la date d'arrivée"); return; }
+    setSavingDates(true);
+    setDatesError(null);
+    try {
+      const res = await fetch(`/api/calendrier-dsi/agents/${encodeURIComponent(datesAgent.username)}/dates`, {
+        method: 'PUT', headers, body: JSON.stringify({ date_arrivee: arrivee || null, date_depart: depart || null }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || `Erreur HTTP ${res.status}`);
+      }
+      const updated = await res.json();
+      setAgents(prev => prev.map(a => (a.username === datesAgent.username ? { ...a, ...updated, username: a.username } : a)));
+      setDatesAgent(null);
+    } catch (e: unknown) {
+      setDatesError(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setSavingDates(false);
+    }
+  };
+
   const syncDemabs = async () => {
     setSyncingDemabs(true);
     setError(null);
@@ -416,6 +460,7 @@ export default function AgentsDSI() {
         .badge { display: inline-flex; align-items: center; gap: 5px; background: #f0f4ff; border: 1px solid #c8d6e5; border-radius: 20px; padding: 3px 10px; font-size: 0.75rem; color: #2d3436; margin: 1px; }
         .badge .remove { cursor: pointer; color: #e17055; font-weight: 700; margin-left: 2px; font-size: 0.8rem; line-height: 1; }
         .badge .remove:hover { color: #d63031; }
+        .date-src { font-size: 0.68rem; background: #f1f5f9; color: #64748b; border-radius: 6px; padding: 0 5px; }
         .badge-matricule { background: #fff3e0; border-color: #ffb74d; color: #e65100; font-weight: 600; }
 
         .btn-icon { width: 32px; height: 32px; border-radius: 8px; border: 1px solid #e0e0e0; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #888; transition: all 0.12s; }
@@ -577,8 +622,23 @@ export default function AgentsDSI() {
                             {agent.email && <><span>·</span><span>{agent.email}</span></>}
                             {agent.matricule && <><span>·</span><span className="badge badge-matricule">Matr: {agent.matricule}</span></>}
                           </div>
+                          {(() => {
+                            const arr = agent.date_arrivee || agent.rh_date_arrivee;
+                            const dep = agent.date_depart || agent.rh_date_depart;
+                            if (!arr && !dep) return null;
+                            return (
+                              <div className="agent-detail" title="Période prise en compte dans les indicateurs (agents présents)">
+                                {arr && <span>Arrivée : {frDate(arr)} <span className="date-src">{agent.date_arrivee ? 'saisie' : 'RH'}</span></span>}
+                                {arr && dep && <span>·</span>}
+                                {dep && <span>Départ : {frDate(dep)} <span className="date-src">{agent.date_depart ? 'saisie' : 'RH'}</span></span>}
+                              </div>
+                            );
+                          })()}
                         </div>
                         <div className="agent-actions">
+                          <button className="btn-icon" onClick={() => openDatesModal(agent)} title="Dates d'arrivée et de départ">
+                            <CalendarDays size={14} />
+                          </button>
                           <button
                             className="btn-icon-matricule"
                             onClick={() => agent.matricule ? unlinkMatricule(agent.username) : openMatriculeModal(agent.username)}
@@ -640,6 +700,41 @@ export default function AgentsDSI() {
           })()
         )}
       </div>
+
+      {/* Dates d'arrivée / de départ */}
+      {datesAgent && (
+        <div className="modal-overlay">
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <div className="modal-body">
+              <h2>Dates d'arrivée et de départ</h2>
+              <p style={{ fontSize: '0.85rem', color: '#555', margin: '0 0 12px' }}>
+                <b>{datesAgent.nom}</b> — ces dates délimitent la période où l'agent compte parmi les présents
+                (indicateur « tickets fermés par agent présent »). Laisser vide pour reprendre la date du Studio RH.
+              </p>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#333', marginBottom: 4 }}>Date d'arrivée</label>
+              <input type="date" value={dateArrivee} onChange={e => setDateArrivee(e.target.value)} style={{ width: '100%', padding: '6px 8px', border: '1px solid #ddd', borderRadius: 6 }} />
+              <div style={{ fontSize: '0.75rem', color: '#888', margin: '3px 0 12px' }}>
+                Studio RH : {datesAgent.rh_date_arrivee ? frDate(datesAgent.rh_date_arrivee) : 'inconnue'}
+              </div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#333', marginBottom: 4 }}>Date de départ</label>
+              <input type="date" value={dateDepart} onChange={e => setDateDepart(e.target.value)} style={{ width: '100%', padding: '6px 8px', border: '1px solid #ddd', borderRadius: 6 }} />
+              <div style={{ fontSize: '0.75rem', color: '#888', margin: '3px 0 4px' }}>
+                Studio RH : {datesAgent.rh_date_depart ? frDate(datesAgent.rh_date_depart) : 'aucune'}
+              </div>
+              {datesError && <div style={{ color: '#b91c1c', fontSize: '0.8rem', marginTop: 8 }}>{datesError}</div>}
+            </div>
+            <div className="modal-actions">
+              <button className="btn-cancel" onClick={() => setDatesAgent(null)}>Annuler</button>
+              {(datesAgent.date_arrivee || datesAgent.date_depart) && (
+                <button className="btn-cancel" disabled={savingDates} onClick={() => saveDates('', '')} title="Supprimer les dates saisies et reprendre celles du Studio RH">
+                  Revenir au Studio RH
+                </button>
+              )}
+              <button className="btn-save" disabled={savingDates} onClick={() => saveDates(dateArrivee, dateDepart)}>Enregistrer</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Agent Modal */}
       {showAddModal && (
