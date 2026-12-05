@@ -41,11 +41,22 @@ const FRUIT_ICON: Record<string, string> = {
     cherry: '🍒', strawberry: '🍓', orange: '🍊', apple: '🍎', melon: '🍈', galaxian: '👾', bell: '🔔', key: '🔑',
 };
 
-const WALL_FILL = '#0a1266';
-const WALL_EDGE = '#3550ff';
+// Le rendu reprend les proportions et la palette de l'arcade d'origine
+// (dépôt masonicGIT/pacman, rendu procédural) : cases de 8 unités, murs en
+// traits fins bleus, gommes crème, sprites vectoriels pour Pac-Man et les fantômes.
+const UNIT = 8;
+const SCALE = CELL / UNIT;
 const BG = '#000000';
-const DOT_COLOR = '#ffe0a8';
-const PAC_COLOR = '#fde047';
+const WALL_COLOR = '#2121ff';
+const PELLET_COLOR = '#ffb8ae';
+const DOOR_COLOR = '#ffb8de';
+const PAC_COLOR = '#ffff00';
+const ARCADE_GHOST: Record<string, string> = {
+    blinky: '#ff0000', pinky: '#ffb8ff', inky: '#00ffff', clyde: '#ffb851',
+};
+
+// Directions du dépôt : UP=0, LEFT=1, DOWN=2, RIGHT=3 (sens anti-horaire).
+const DIR_ENUM: Record<Dir, number> = { up: 0, left: 1, down: 2, right: 3 };
 
 function roleLabel(e: Entity) {
     if (e.role === 'pac') return 'Pac-Man';
@@ -55,89 +66,451 @@ function roleColor(e: Entity) {
     return e.role === 'pac' ? PAC_COLOR : e.color || '#a78bfa';
 }
 
-/** Murs : blocs pleins, bord lumineux seulement côté couloir, style arcade. */
-function drawMaze(ctx: CanvasRenderingContext2D, st: State, now: number) {
+// ---------------------------------------------------------------------------
+// Murs : on reporte l'algorithme du dépôt (Map.parseWalls) qui parcourt les
+// bords des tuiles-murs et construit des tracés arrondis, dessinés en traits
+// fins bleus sur fond noir. Coordonnées calculées en unités « 8 px / case ».
+// ---------------------------------------------------------------------------
+interface WallPoint { x: number; y: number; cx?: number; cy?: number }
+
+let wallCache: { key: string; paths: WallPoint[][] } | null = null;
+
+function computeWallPaths(tiles: string[]): WallPoint[][] {
+    const numRows = tiles.length, numCols = tiles[0].length;
+    const T = UNIT;
+    const U = 0, D = 2, R = 3;
+    const rotL = (d: number) => (d + 1) % 4, rotR = (d: number) => (d + 3) % 4, rotF = (d: number) => (d + 2) % 4;
+    const setDir = (d: number) => d === U ? { x: 0, y: -1 } : d === R ? { x: 1, y: 0 } : d === D ? { x: 0, y: 1 } : { x: -1, y: 0 };
+    const tunnels: Record<number, { left: number; right: number }> = {};
+    const isTunnel = (x: number, y: number) => { const t = tunnels[y]; return !!t && (x < t.left || x > t.right); };
+    const getTile = (x: number, y: number): string | undefined => {
+        if (x >= 0 && x < numCols && y >= 0 && y < numRows) return tiles[y][x];
+        if ((x < 0 || x >= numCols) && (isTunnel(x, y - 1) || isTunnel(x, y + 1))) return '#';
+        if (isTunnel(x, y)) return ' ';
+        return undefined;
+    };
+    const isFloor = (x: number, y: number) => { const ch = getTile(x, y); return ch === ' ' || ch === '.' || ch === 'o'; };
+
+    // Tunnels (ligne où les deux bords sont franchissables) : murs prolongés hors carte.
+    for (let y = 0; y < numRows; y++) {
+        if (isFloor(0, y) && isFloor(numCols - 1, y)) {
+            const entrance = (x: number, yy: number, dx: number) => {
+                while (!isFloor(x, yy - 1) && !isFloor(x, yy + 1) && isFloor(x, yy)) x += dx;
+                return x;
+            };
+            tunnels[y] = { left: entrance(0, y, 1), right: entrance(numCols - 1, y, -1) };
+        }
+    }
+
+    const toIndex = (x: number, y: number): number | undefined =>
+        (x >= -2 && x < numCols + 2 && y >= 0 && y < numRows) ? (x + 2) + y * (numCols + 4) : undefined;
+    const edges: Record<number, boolean> = {};
+    for (let y = 0; y < numRows; y++) {
+        for (let x = -2; x < numCols + 2; x++) {
+            const i = toIndex(x, y);
+            if (i === undefined) continue;
+            if (getTile(x, y) === '#' && (
+                getTile(x - 1, y) !== '#' || getTile(x + 1, y) !== '#' ||
+                getTile(x, y - 1) !== '#' || getTile(x, y + 1) !== '#' ||
+                getTile(x - 1, y - 1) !== '#' || getTile(x - 1, y + 1) !== '#' ||
+                getTile(x + 1, y - 1) !== '#' || getTile(x + 1, y + 1) !== '#'
+            )) edges[i] = true;
+        }
+    }
+    const hasEdge = (x: number, y: number) => { const i = toIndex(x, y); return i !== undefined && !!edges[i]; };
+
+    const visited: Record<number, boolean> = {};
+    const paths: WallPoint[][] = [];
+    const makePath = (tx0: number, ty0: number) => {
+        let tx = tx0, ty = ty0;
+        let dirEnum: number;
+        if (hasEdge(tx + 1, ty)) dirEnum = R;
+        else if (hasEdge(tx, ty + 1)) dirEnum = D;
+        else return; // tuile isolée 1×1 : ignorée
+        let dir = setDir(dirEnum);
+        tx += dir.x; ty += dir.y;
+        const init = { tx, ty, dirEnum };
+        const path: WallPoint[] = [];
+        let turn = false, turnAround = false;
+        // `pad` persiste d'un appel à l'autre, comme dans le dépôt d'origine.
+        let pad = 0;
+        const startPoint = (x: number, y: number, de: number): WallPoint => {
+            const dv = setDir(de);
+            if (!hasEdge(x + dv.y, y - dv.x)) pad = isFloor(x + dv.y, y - dv.x) ? 5 : 0;
+            const px = -T / 2 + pad, py = T / 2;
+            const a = -de * Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
+            return { x: (px * c - py * s) + (x + 0.5) * T, y: (px * s + py * c) + (y + 0.5) * T };
+        };
+        for (let guard = 0; guard < 20000; guard++) {
+            const i = toIndex(tx, ty);
+            if (i !== undefined) visited[i] = true;
+            const point = startPoint(tx, ty, dirEnum);
+            if (turn) {
+                const last = path[path.length - 1];
+                if (dir.x === 0) { point.cx = point.x; point.cy = last.y; }
+                else { point.cx = last.x; point.cy = point.y; }
+            }
+            turn = false; turnAround = false;
+            if (hasEdge(tx + dir.y, ty - dir.x)) { dirEnum = rotL(dirEnum); turn = true; }
+            else if (hasEdge(tx + dir.x, ty + dir.y)) { /* tout droit */ }
+            else if (hasEdge(tx - dir.y, ty + dir.x)) { dirEnum = rotR(dirEnum); turn = true; }
+            else { dirEnum = rotF(dirEnum); turnAround = true; }
+            dir = setDir(dirEnum);
+            path.push(point);
+            if (turnAround) {
+                path.push(startPoint(tx - dir.x, ty - dir.y, rotF(dirEnum)));
+                path.push(startPoint(tx, ty, dirEnum));
+            }
+            tx += dir.x; ty += dir.y;
+            if (tx === init.tx && ty === init.ty && dirEnum === init.dirEnum) { paths.push(path); return; }
+        }
+    };
+
+    for (let y = 0; y < numRows; y++) {
+        for (let x = -2; x < numCols + 2; x++) {
+            const i = toIndex(x, y);
+            if (i !== undefined && edges[i] && !visited[i]) { visited[i] = true; makePath(x, y); }
+        }
+    }
+    return paths;
+}
+
+function getWallPaths(grid: string[]): WallPoint[][] {
+    const key = `${grid.length}x${grid[0].length}`;
+    if (wallCache && wallCache.key === key) return wallCache.paths;
+    const paths = computeWallPaths(grid);
+    wallCache = { key, paths };
+    return paths;
+}
+
+/** Labyrinthe, porte de la maison, gommes et super-gommes. */
+function drawMaze(ctx: CanvasRenderingContext2D, st: State, paths: WallPoint[][]) {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, st.w * CELL, st.h * CELL);
-    const isWall = (r: number, c: number) => r >= 0 && r < st.h && c >= 0 && c < st.w && st.grid[r][c] === '#';
-    ctx.lineWidth = 2;
+    ctx.save();
+    ctx.scale(SCALE, SCALE);
+
+    // Murs : tracés vectoriels arrondis, remplis de noir puis contournés de bleu.
+    ctx.fillStyle = BG;
+    ctx.strokeStyle = WALL_COLOR;
+    ctx.lineWidth = 1;
+    ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    st.grid.forEach((row, r) => {
-        for (let c = 0; c < row.length; c++) {
-            const ch = row[c], x = c * CELL, y = r * CELL;
-            if (ch === '#') {
-                ctx.fillStyle = WALL_FILL;
-                ctx.fillRect(x, y, CELL, CELL);
-                ctx.strokeStyle = WALL_EDGE;
-                ctx.beginPath();
-                const inset = 3;
-                if (!isWall(r - 1, c) && r > 0) { ctx.moveTo(x, y + inset); ctx.lineTo(x + CELL, y + inset); }
-                if (!isWall(r + 1, c) && r < st.h - 1) { ctx.moveTo(x, y + CELL - inset); ctx.lineTo(x + CELL, y + CELL - inset); }
-                if (!isWall(r, c - 1) && c > 0) { ctx.moveTo(x + inset, y); ctx.lineTo(x + inset, y + CELL); }
-                if (!isWall(r, c + 1) && c < st.w - 1) { ctx.moveTo(x + CELL - inset, y); ctx.lineTo(x + CELL - inset, y + CELL); }
-                ctx.stroke();
-            } else if (ch === '=') {
-                ctx.fillStyle = '#ffb8ff';
-                ctx.fillRect(x, y + CELL / 2 - 2, CELL, 4);
-            } else if (ch === '.') {
-                ctx.fillStyle = DOT_COLOR;
-                ctx.beginPath(); ctx.arc(x + CELL / 2, y + CELL / 2, 2, 0, Math.PI * 2); ctx.fill();
-            } else if (ch === 'o') {
-                const pulse = 4 + Math.sin(now / 160) * 1.5;
-                ctx.fillStyle = '#ffd1ec';
-                ctx.beginPath(); ctx.arc(x + CELL / 2, y + CELL / 2, pulse, 0, Math.PI * 2); ctx.fill();
-            }
+    for (const path of paths) {
+        if (!path.length) continue;
+        ctx.beginPath();
+        ctx.moveTo(path[0].x, path[0].y);
+        for (let j = 1; j < path.length; j++) {
+            const p = path[j];
+            if (p.cx !== undefined) ctx.quadraticCurveTo(p.cx, p.cy!, p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
         }
-    });
+        const last = path[path.length - 1];
+        ctx.quadraticCurveTo(last.x, path[0].y, path[0].x, path[0].y);
+        ctx.fill();
+        ctx.stroke();
+    }
+
+    // Porte de la maison des fantômes (barre rose sur deux cases), au-dessus des murs.
+    ctx.fillStyle = DOOR_COLOR;
+    for (let r = 0; r < st.h; r++) {
+        for (let c = 0; c < st.w - 1; c++) {
+            if (st.grid[r][c] === '=' && st.grid[r][c + 1] === '=') ctx.fillRect(c * UNIT, r * UNIT + UNIT - 2, UNIT * 2, 2);
+        }
+    }
+
+    // Gommes : petits carrés crème ; super-gommes : gros points crème.
+    ctx.fillStyle = PELLET_COLOR;
+    for (let r = 0; r < st.h; r++) {
+        for (let c = 0; c < st.w; c++) {
+            const ch = st.grid[r][c];
+            if (ch === '.') ctx.fillRect(c * UNIT + 3, r * UNIT + 3, 2, 2);
+            else if (ch === 'o') { ctx.beginPath(); ctx.arc(c * UNIT + 4, r * UNIT + 4, 4, 0, Math.PI * 2); ctx.fill(); }
+        }
+    }
+    ctx.restore();
 }
 
-/** Pac-Man : disque jaune avec une bouche en coin animée, orientée dans le sens de la marche. */
+/** Pac-Man vectoriel du dépôt (bouche ouverte d'un angle donné, orientée vers la marche). */
 function drawPac(ctx: CanvasRenderingContext2D, e: Entity, x: number, y: number, now: number) {
-    const rad = CELL / 2 + 1;
     const dir = e.dir || 'left';
-    const angle = dir === 'right' ? 0 : dir === 'down' ? Math.PI / 2 : dir === 'left' ? Math.PI : -Math.PI / 2;
-    const mouth = e.eliminated ? 0 : 0.12 + Math.abs(Math.sin(now / 110)) * 0.32;
-    ctx.fillStyle = PAC_COLOR;
+    const angle = [0, Math.PI / 6, Math.PI / 3, Math.PI / 6][e.eliminated ? 0 : Math.floor(now / 100) % 4];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(SCALE, SCALE);
+    ctx.rotate(dir === 'up' ? 3 * Math.PI / 2 : dir === 'left' ? Math.PI : dir === 'down' ? Math.PI / 2 : 0);
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.arc(x, y, rad, angle + mouth * Math.PI, angle - mouth * Math.PI + Math.PI * 2);
+    ctx.moveTo(-3, 0);
+    ctx.arc(0, 0, 6.5, angle, 2 * Math.PI - angle);
     ctx.closePath();
+    ctx.fillStyle = PAC_COLOR;
     ctx.fill();
-    // Œil
-    const [vx, vy] = VEC[dir];
-    ctx.fillStyle = '#111827';
-    ctx.beginPath();
-    ctx.arc(x + vx * 2, y - rad * 0.45 + vy * 2, 1.6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
 }
 
-/** Fantôme classique : dôme + bas ondulé, yeux qui suivent la direction. */
-function drawGhost(ctx: CanvasRenderingContext2D, e: Entity, x: number, y: number, st: State, now: number) {
-    const rad = CELL / 2;
-    const blinking = st.frightened && st.frightenedMs < 2000 && Math.floor(now / 200) % 2 === 0;
-    const body = st.frightened && !e.home ? (blinking ? '#e2e8f0' : '#1d4ed8') : e.color || '#ef4444';
-    ctx.fillStyle = body;
+// --- Fantôme vectoriel du dépôt -------------------------------------------------
+function ghostHead(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+    ctx.translate(0.5, 0);
+    ctx.moveTo(0, 6);
+    ctx.quadraticCurveTo(1.5, 0, 6.5, 0);
+    ctx.quadraticCurveTo(11.5, 0, 13, 6);
+    ctx.restore();
+}
+const GHOST_FEET = [
+    [13, 13, 11, 11, 9, 13, 8, 13, 8, 11, 5, 11, 5, 13, 4, 13, 2, 11, 0, 13],
+    [13, 12, 12, 13, 11, 13, 9, 11, 7, 13, 6, 13, 4, 11, 2, 13, 1, 13, 0, 12],
+];
+function ghostFeet(ctx: CanvasRenderingContext2D, frame: number) {
+    const coords = GHOST_FEET[frame] || GHOST_FEET[0];
+    ctx.save();
+    ctx.translate(0.5, 0.5);
+    for (let i = 0; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1]);
+    ctx.restore();
+}
+function ghostEyes(ctx: CanvasRenderingContext2D, dirEnum: number) {
+    const coords = [0, 1, 1, 0, 2, 0, 3, 1, 3, 3, 2, 4, 1, 4, 0, 3];
+    ctx.save();
+    ctx.translate(2, 3);
+    const eyeball = () => {
+        ctx.translate(0.5, 0.5);
+        ctx.beginPath();
+        ctx.moveTo(coords[0], coords[1]);
+        for (let i = 2; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.translate(-0.5, -0.5);
+    };
+    if (dirEnum === DIR_ENUM.left) ctx.translate(-1, 0);
+    else if (dirEnum === DIR_ENUM.right) ctx.translate(1, 0);
+    else if (dirEnum === DIR_ENUM.up) ctx.translate(0, -1);
+    else if (dirEnum === DIR_ENUM.down) ctx.translate(0, 1);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.lineJoin = 'round';
+    eyeball();
+    ctx.translate(6, 0);
+    eyeball();
+    if (dirEnum === DIR_ENUM.left) ctx.translate(0, 2);
+    else if (dirEnum === DIR_ENUM.right) ctx.translate(2, 2);
+    else if (dirEnum === DIR_ENUM.up) ctx.translate(1, 0);
+    else if (dirEnum === DIR_ENUM.down) ctx.translate(1, 3);
+    ctx.fillStyle = '#00f';
+    ctx.fillRect(0, 0, 2, 2);
+    ctx.translate(-6, 0);
+    ctx.fillRect(0, 0, 2, 2);
+    ctx.restore();
+}
+function ghostScaredFace(ctx: CanvasRenderingContext2D, flash: boolean) {
+    ctx.strokeStyle = ctx.fillStyle = flash ? '#f00' : '#ff0';
+    ctx.fillRect(4, 5, 2, 2);
+    ctx.fillRect(8, 5, 2, 2);
+    const coords = [1, 10, 2, 9, 3, 9, 4, 10, 5, 10, 6, 9, 7, 9, 8, 10, 9, 10, 10, 9, 11, 9, 12, 10];
+    ctx.translate(0.5, 0.5);
     ctx.beginPath();
-    ctx.arc(x, y - 1, rad, Math.PI, 0);
-    const wave = Math.sin(now / 120) * 1.5;
-    ctx.lineTo(x + rad, y + rad - 1);
-    for (let i = 0; i < 4; i++) {
-        const x1 = x + rad - (i + 0.5) * (rad / 2), x2 = x + rad - (i + 1) * (rad / 2);
-        ctx.quadraticCurveTo(x1, y + rad - 5 + (i % 2 ? wave : -wave), x2, y + rad - 1);
-    }
-    ctx.closePath(); ctx.fill();
-    if (st.frightened && !e.home) {
-        ctx.fillStyle = blinking ? '#dc2626' : '#fde68a';
-        ctx.fillRect(x - 4, y - 3, 2, 2); ctx.fillRect(x + 2, y - 3, 2, 2);
-        ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x - 5, y + 3); ctx.lineTo(x - 2, y + 1); ctx.lineTo(x, y + 3); ctx.lineTo(x + 2, y + 1); ctx.lineTo(x + 5, y + 3); ctx.stroke();
-        return;
-    }
-    const [vx, vy] = VEC[e.dir || 'down'];
+    ctx.moveTo(coords[0], coords[1]);
+    for (let i = 2; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1]);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.translate(-0.5, -0.5);
+}
+function drawGhost(ctx: CanvasRenderingContext2D, e: Entity, x: number, y: number, st: State, now: number) {
+    const scared = st.frightened && !e.home;
+    const blink = scared && st.frightenedMs < 2000 && Math.floor(now / 200) % 2 === 0;
+    const color = scared ? (blink ? '#fff' : '#2121ff') : (ARCADE_GHOST[e.ghostType || ''] || e.color || '#ff0000');
+    const frame = Math.floor(now / 130) % 2;
+    const dirEnum = DIR_ENUM[e.dir || 'down'];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(SCALE, SCALE);
+    ctx.translate(-7, -7);
+    ctx.beginPath();
+    ghostHead(ctx);
+    ghostFeet(ctx, frame);
+    ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.lineWidth = 0.5; ctx.strokeStyle = color; ctx.stroke();
+    ctx.lineWidth = 1; ctx.fillStyle = color; ctx.fill();
+    if (scared) ghostScaredFace(ctx, blink);
+    else ghostEyes(ctx, dirEnum);
+    ctx.restore();
+}
+
+// --- Fruits vectoriels du dépôt -------------------------------------------------
+function drawCherry(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    const cherry = (cx: number, cy: number) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.beginPath(); ctx.arc(2.5, 2.5, 3, 0, Math.PI * 2);
+        ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke();
+        ctx.fillStyle = '#f00'; ctx.fill();
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(1, 3); ctx.lineTo(2, 4); ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.restore();
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    cherry(-6, -1);
+    cherry(-1, 1);
+    ctx.beginPath();
+    ctx.moveTo(-3, 0);
+    ctx.bezierCurveTo(-1, -2, 2, -4, 5, -5);
+    ctx.lineTo(5, -4);
+    ctx.bezierCurveTo(3, -4, 1, 0, 1, 2);
+    ctx.strokeStyle = '#ff9900'; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+}
+function drawStrawberry(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-1, -4);
+    ctx.bezierCurveTo(-3, -4, -5, -3, -5, -1);
+    ctx.bezierCurveTo(-5, 3, -2, 5, 0, 6);
+    ctx.bezierCurveTo(3, 5, 5, 2, 5, 0);
+    ctx.bezierCurveTo(5, -3, 3, -4, 0, -4);
+    ctx.fillStyle = '#f00'; ctx.fill(); ctx.strokeStyle = '#f00'; ctx.stroke();
+    const spots = [[-4, -1], [-3, 2], [-2, 0], [-1, 4], [0, 2], [0, 0], [2, 4], [2, -1], [3, 1], [4, -2]];
     ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.ellipse(x - 3.5, y - 2, 2.6, 3.3, 0, 0, Math.PI * 2); ctx.ellipse(x + 3.5, y - 2, 2.6, 3.3, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath(); ctx.arc(x - 3.5 + vx * 1.3, y - 2 + vy * 1.5, 1.4, 0, Math.PI * 2); ctx.arc(x + 3.5 + vx * 1.3, y - 2 + vy * 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
+    for (const s of spots) { ctx.beginPath(); ctx.arc(s[0], s[1], 0.75, 0, Math.PI * 2); ctx.fill(); }
+    ctx.beginPath();
+    ctx.moveTo(0, -4); ctx.lineTo(-3, -4); ctx.lineTo(0, -4); ctx.lineTo(-2, -3); ctx.lineTo(-1, -3); ctx.lineTo(0, -4);
+    ctx.lineTo(0, -2); ctx.lineTo(0, -4); ctx.lineTo(1, -3); ctx.lineTo(2, -3); ctx.lineTo(0, -4); ctx.lineTo(3, -4);
+    ctx.closePath();
+    ctx.strokeStyle = '#0f0'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, -5); ctx.lineCap = 'round'; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+}
+function drawOrange(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-2, -2);
+    ctx.bezierCurveTo(-3, -2, -5, -1, -5, 1);
+    ctx.bezierCurveTo(-5, 4, -3, 6, 0, 6);
+    ctx.bezierCurveTo(3, 6, 5, 4, 5, 1);
+    ctx.bezierCurveTo(5, -1, 3, -2, 2, -2);
+    ctx.closePath();
+    ctx.fillStyle = '#ffcc33'; ctx.fill(); ctx.strokeStyle = '#ffcc33'; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-1, -1);
+    ctx.quadraticCurveTo(-1, -2, -2, -2);
+    ctx.quadraticCurveTo(-1, -2, -1, -4);
+    ctx.quadraticCurveTo(-1, -2, 0, -2);
+    ctx.quadraticCurveTo(-1, -2, -1, -1);
+    ctx.strokeStyle = '#ff9900'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-0.5, -4);
+    ctx.quadraticCurveTo(0, -5, 1, -5);
+    ctx.bezierCurveTo(2, -5, 3, -4, 4, -4);
+    ctx.bezierCurveTo(3, -4, 3, -3, 2, -3);
+    ctx.bezierCurveTo(1, -3, 1, -4, -0.5, -4);
+    ctx.strokeStyle = '#0f0'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = '#0f0'; ctx.fill();
+    ctx.restore();
+}
+function drawApple(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-2, -3);
+    ctx.bezierCurveTo(-2, -4, -3, -4, -4, -4);
+    ctx.bezierCurveTo(-5, -4, -6, -3, -6, 0);
+    ctx.bezierCurveTo(-6, 3, -4, 6, -2.5, 6);
+    ctx.quadraticCurveTo(-1, 6, -1, 5);
+    ctx.bezierCurveTo(-1, 6, 0, 6, 1, 6);
+    ctx.bezierCurveTo(3, 6, 5, 3, 5, 0);
+    ctx.bezierCurveTo(5, -3, 3, -4, 2, -4);
+    ctx.quadraticCurveTo(0, -4, 0, -3);
+    ctx.closePath();
+    ctx.fillStyle = '#f00'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-1, -3); ctx.quadraticCurveTo(-1, -5, 0, -5);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#ff9900'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2, 3); ctx.quadraticCurveTo(3, 3, 3, 1);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+}
+function drawMelon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath(); ctx.arc(0, 2, 5.5, 0, Math.PI * 2); ctx.fillStyle = '#7bf331'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, -5); ctx.moveTo(2, -5);
+    ctx.quadraticCurveTo(-3, -5, -3, -6);
+    ctx.strokeStyle = '#69b4af'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.fillStyle = '#69b4af';
+    const dark = [0, -2, -1, -1, -2, 0, -3, 1, -4, 2, -3, 3, -2, 4, -1, 5, -2, 6, -3, -1, 1, 7, 2, 6, 3, 5, 2, 4, 1, 3, 0, 2, 1, 1, 2, 0, 3, -1, 3, 1, 4, 2];
+    for (let i = 0; i < dark.length; i += 2) { ctx.beginPath(); ctx.arc(dark[i], dark[i + 1], 0.65, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#fff';
+    const white = [[0, -3], [-2, -1], [-4, 1], [-3, 3], [1, 0], [-1, 2], [-1, 4], [3, 2], [1, 4]];
+    for (const s of white) { ctx.beginPath(); ctx.arc(s[0], s[1], 0.65, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+}
+function drawGalaxian(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-4, -2); ctx.lineTo(4, -2); ctx.lineTo(4, -1); ctx.lineTo(2, 1); ctx.lineTo(1, 0); ctx.lineTo(0, 0);
+    ctx.lineTo(0, 5); ctx.lineTo(0, 0); ctx.lineTo(-1, 0); ctx.lineTo(-2, 1); ctx.lineTo(-4, -1); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#fffa36'; ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -5); ctx.lineTo(-3, -2); ctx.lineTo(-2, -2); ctx.lineTo(-1, -3); ctx.lineTo(0, -3);
+    ctx.lineTo(0, -1); ctx.lineTo(0, -3); ctx.lineTo(1, -3); ctx.lineTo(2, -2); ctx.lineTo(3, -2); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#f00'; ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-5, -4); ctx.lineTo(-5, -1); ctx.lineTo(-2, 2);
+    ctx.moveTo(5, -4); ctx.lineTo(5, -1); ctx.lineTo(2, 2);
+    ctx.strokeStyle = '#00f'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.restore();
+}
+function drawBell(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-1, -5);
+    ctx.bezierCurveTo(-4, -5, -6, 1, -6, 6);
+    ctx.lineTo(5, 6);
+    ctx.bezierCurveTo(5, 1, 3, -5, 0, -5);
+    ctx.closePath();
+    ctx.fillStyle = ctx.strokeStyle = '#fffa37'; ctx.stroke(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-4, 4); ctx.lineTo(-4, 3);
+    ctx.moveTo(-3, 1); ctx.quadraticCurveTo(-3, -2, -2, -2);
+    ctx.moveTo(-1, -4); ctx.lineTo(0, -4);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.stroke();
+    ctx.beginPath(); ctx.rect(-5.5, 6, 10, 2); ctx.fillStyle = '#68b9fc'; ctx.fill();
+    ctx.beginPath(); ctx.rect(-0.5, 6, 2, 2); ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.restore();
+}
+function drawKey(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-1, -2); ctx.lineTo(-1, 5);
+    ctx.moveTo(0, 6); ctx.quadraticCurveTo(1, 6, 1, 3);
+    ctx.moveTo(1, 4); ctx.lineTo(2, 4);
+    ctx.moveTo(1, 1); ctx.lineTo(1, -2);
+    ctx.moveTo(1, 0); ctx.lineTo(2, 0);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -6); ctx.quadraticCurveTo(-3, -6, -3, -4); ctx.lineTo(-3, -2); ctx.lineTo(3, -2); ctx.lineTo(3, -4);
+    ctx.quadraticCurveTo(3, -6, 0, -6);
+    ctx.strokeStyle = ctx.fillStyle = '#68b9fc'; ctx.fill(); ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1, -5); ctx.lineTo(-1, -5);
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.stroke();
+    ctx.restore();
+}
+const FRUIT_DRAW: Record<string, (ctx: CanvasRenderingContext2D, x: number, y: number) => void> = {
+    cherry: drawCherry, strawberry: drawStrawberry, orange: drawOrange, apple: drawApple,
+    melon: drawMelon, galaxian: drawGalaxian, bell: drawBell, key: drawKey,
+};
+function drawFruit(ctx: CanvasRenderingContext2D, kind: string, x: number, y: number) {
+    const fn = FRUIT_DRAW[kind];
+    if (!fn) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(SCALE, SCALE);
+    fn(ctx, 0, 0);
+    ctx.restore();
 }
 
 /**
@@ -182,11 +555,9 @@ function drawInitials(ctx: CanvasRenderingContext2D, text: string, x: number, y:
 
 /** Image complète ; elapsed = temps écoulé depuis le dernier état reçu. */
 function drawFrame(ctx: CanvasRenderingContext2D, st: State, myId: string, now: number, elapsed: number) {
-    drawMaze(ctx, st, now);
+    drawMaze(ctx, st, getWallPaths(st.grid));
     if (st.fruit) {
-        ctx.font = `${CELL + 2}px "Segoe UI Emoji","Apple Color Emoji",sans-serif`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(FRUIT_ICON[st.fruit.kind] || '🍒', st.fruit.c * CELL + CELL / 2, st.fruit.r * CELL + CELL / 2 + Math.sin(now / 200) * 1.5);
+        drawFruit(ctx, st.fruit.kind, st.fruit.c * CELL + CELL / 2, st.fruit.r * CELL + CELL / 2 + Math.sin(now / 200) * 1.5);
     }
     const drawn: { e: Entity; x: number; y: number }[] = [];
     const ordered = [...st.entities].sort((a, b) => Number(a.role !== 'ghost') - Number(b.role !== 'ghost'));
