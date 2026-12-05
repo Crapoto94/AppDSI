@@ -67,10 +67,13 @@ module.exports = {
             }
 
             if (key === 'studio_irs') {
-                const { readable, results } = await studioIrs.testConnection(cfg);
+                const { readable, results, hosts } = await studioIrs.testConnection(cfg);
+                const alerteTenant = hosts === 0
+                    ? ' ATTENTION : la clé ne voit aucun hôte. Elle est sans doute rattachée à un tenant vide : dans Studio IRS (Administration → Clés API), la rattacher au bon tenant, ou la laisser globale (lecture seule).'
+                    : hosts != null ? ` ${hosts} hôte(s) visibles.` : '';
                 return res.json({
-                    ok: true, count: readable.length, sample: results,
-                    message: `Connexion OK — la clé peut lire : ${readable.map((x) => x.label).join(', ')}.`,
+                    ok: true, count: readable.length, sample: results, hosts,
+                    message: `Connexion OK — la clé peut lire : ${readable.map((x) => x.label).join(', ')}.${alerteTenant}`,
                 });
             }
 

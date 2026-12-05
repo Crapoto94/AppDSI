@@ -8,7 +8,7 @@ type Row = Record<string, unknown>;
 const TABS: { key: string; label: string; columns?: string[] }[] = [
   { key: 'dashboard/summary', label: 'Synthèse' },
   { key: 'desktops', label: 'Postes Windows', columns: ['hostname', 'display_name', 'os_name', 'os_version', 'status', 'last_seen_at', 'agent_version', 'tags'] },
-  { key: 'hosts', label: 'Hôtes', columns: ['hostname', 'display_name', 'os_name', 'os_version', 'status', 'last_seen_at', 'agent_version', 'tags'] },
+  { key: 'hosts', label: 'Hôtes', columns: ['categorie', 'hostname', 'display_name', 'os_name', 'os_version', 'status', 'last_seen_at', 'agent_version', 'tags'] },
   { key: 'alerts', label: 'Alertes', columns: ['fired_at', 'severity', 'state', 'hostname', 'rule_name', 'message'] },
   { key: 'incidents', label: 'Incidents', columns: ['created_at', 'severity', 'status', 'title', 'assigned_login'] },
   { key: 'patches', label: 'Logiciels', columns: ['hostname', 'name', 'version', 'update_available', 'new_version'] },
@@ -25,8 +25,26 @@ const LABELS: Record<string, string> = {
   message: 'Message', value: 'Valeur', created_at: 'Créé le', updated_at: 'Modifié le', closed_at: 'Clos le', title: 'Titre',
   description: 'Description', assigned_login: 'Assigné à', name: 'Nom', version: 'Version', update_available: 'Mise à jour dispo',
   new_version: 'Nouvelle version', installed_at: 'Installé le', occurred_at: 'Date', users: 'Utilisateurs', type: 'Type', target: 'Cible',
-  current_status: 'État', last_checked_at: 'Vérifié le', enabled: 'Actif',
+  current_status: 'État', last_checked_at: 'Vérifié le', enabled: 'Actif', categorie: 'Catégorie',
 };
+
+// ── Classement des hôtes : le système d'abord, puis la convention de nommage de la Ville ──
+// Serveur : OS serveur (Windows Server, Linux), quel que soit le nom.
+// Poste : OS client (Windows 10/11, macOS) ET nom en PO*, UC*, AIO* ou MAC*.
+// Autre : tout le reste (bornes, équipements dédiés, postes hors convention de nommage) — à vérifier.
+type Categorie = 'poste' | 'serveur' | 'autre';
+const PREFIXES_POSTES = /^(PO|UC|AIO|MAC)/i;
+const CATEGORIES: { key: Categorie; label: string }[] = [
+  { key: 'poste', label: 'Postes' }, { key: 'serveur', label: 'Serveurs' }, { key: 'autre', label: 'Autres' },
+];
+function categorie(h: Row): Categorie {
+  const os = `${h.os_family ?? ''} ${h.os_name ?? ''}`.toLowerCase();
+  if (/server|linux|ubuntu|debian|red ?hat|rhel|centos|rocky|alma|suse|freebsd/.test(os)) return 'serveur';
+  const nom = String(h.hostname || h.display_name || '');
+  const osClient = /windows (10|11)|mac ?os|darwin/.test(os) && !/iot|ltsc/.test(os);
+  return osClient && PREFIXES_POSTES.test(nom) ? 'poste' : 'autre';
+}
+const LIBELLE_CATEGORIE: Record<Categorie, string> = { poste: 'Poste', serveur: 'Serveur', autre: 'Autre' };
 
 const MAX_ROWS = 200;
 const label = (k: string) => LABELS[k] || k.replace(/_/g, ' ');
@@ -92,6 +110,7 @@ export default function StudioIrsBrowser() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<Categorie | ''>('');
   const [selected, setSelected] = useState<Row | null>(null);
   const [detail, setDetail] = useState<{ kind: string; data: unknown; error?: string } | null>(null);
   // Une réponse arrivée après un changement d'onglet ou de ligne est ignorée.
@@ -126,15 +145,19 @@ export default function StudioIrsBrowser() {
     }
   };
 
-  const rows = Array.isArray(data) ? (data as Row[]) : null;
+  const estHotes = tab.key === 'hosts';
+  const brutes = Array.isArray(data) ? (data as Row[]) : null;
+  const rows = brutes && estHotes ? brutes.map(r => ({ ...r, categorie: LIBELLE_CATEGORIE[categorie(r)] })) : brutes;
+  const compte = (c: Categorie) => rows?.filter(r => r.categorie === LIBELLE_CATEGORIE[c]).length ?? 0;
   const q = query.trim().toLowerCase();
-  const found = rows?.filter(r => !q || Object.values(r).some(v => format(v).toLowerCase().includes(q)));
+  const found = rows?.filter(r => (!estHotes || !cat || r.categorie === LIBELLE_CATEGORIE[cat])
+    && (!q || Object.values(r).some(v => format(v).toLowerCase().includes(q))));
 
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
         {TABS.map(t => (
-          <button key={t.key} onClick={() => { setTab(t); setQuery(''); select(null); }}
+          <button key={t.key} onClick={() => { setTab(t); setQuery(''); setCat(''); select(null); }}
             style={{ ...btn, ...(t.key === tab.key ? { background: '#0f172a', color: '#fff', border: '1.5px solid #0f172a' } : {}) }}>
             {t.label}
           </button>
@@ -154,6 +177,19 @@ export default function StudioIrsBrowser() {
             <RefreshCw size={14} /> Actualiser
           </button>
         </div>
+        {estHotes && rows && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+            {[{ key: '' as const, label: 'Tous', n: rows.length }, ...CATEGORIES.map(c => ({ ...c, n: compte(c.key) }))].map(c => (
+              <button key={c.key || 'tous'} onClick={() => setCat(c.key)}
+                style={{ ...btn, padding: '5px 10px', ...(cat === c.key ? { background: '#1e40af', color: '#fff', border: '1.5px solid #1e40af' } : {}) }}>
+                {c.label} ({c.n})
+              </button>
+            ))}
+            <span style={{ ...hint, marginLeft: 6 }}>
+              Serveur : Windows Server ou Linux. Poste : Windows 10/11 ou macOS nommé PO, UC, AIO ou MAC. Autre : le reste (bornes, postes mal nommés) — à vérifier.
+            </span>
+          </div>
+        )}
         {tab.key === 'vuln' || tab.key === 'siem/events' ? <div style={{ ...hint, marginBottom: 8 }}>L'API Studio IRS renvoie au plus 500 éléments : la recherche porte sur ceux-là.</div> : null}
         {loading && <div style={hint}>Chargement…</div>}
         {error && <div style={err}>{error}</div>}
