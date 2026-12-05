@@ -1,8 +1,21 @@
 {
   "module": "entretiens",
-  "version": "1.3.2",
-  "date": "2026-12-03",
+  "version": "1.4.0",
+  "date": "2026-12-05",
   "releases": [
+    {
+      "version": "1.4.0",
+      "date": "2026-12-05",
+      "commit": "0f0d6cc6",
+      "groups": {
+        "nouveautes": [
+          "Recherche d'un agent (évaluateur et évalués) pour les admins",
+          "Planification possible quand l'e-mail du compte manque"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "1.3.2",
       "date": "2026-12-03",
