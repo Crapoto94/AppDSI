@@ -8,6 +8,11 @@
 // =====================================================================
 
 const W = 10, H = 20;
+// Délai de pose : une pièce arrivée en bas (gravité ou flèche bas) peut encore
+// glisser à gauche/droite ou tourner pendant LOCK_DELAY_MS ; chaque mouvement
+// réussi relance ce délai, dans la limite de MAX_LOCK_MS depuis le premier contact.
+const LOCK_DELAY_MS = 500;
+const MAX_LOCK_MS = 2000;
 
 // 7 tétrominos ; l'indice de couleur (1..7) sert au rendu côté client.
 const PIECES = {
@@ -89,6 +94,22 @@ class TetrisGame {
     }
     pl.piece = piece;
     pl.fall = 0;
+    pl.landedAt = null;
+    pl.firstLandedAt = null;
+  }
+
+  /** La pièce touche le fond : démarre le délai de pose (sans verrouiller tout de suite). */
+  land(pl, now = Date.now()) {
+    if (!pl.landedAt) pl.landedAt = now;
+    if (!pl.firstLandedAt) pl.firstLandedAt = now;
+  }
+
+  /** Après un déplacement ou une rotation réussis pendant le délai de pose. */
+  afterShift(pl) {
+    if (!pl.landedAt) return;
+    const p = pl.piece;
+    if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) pl.landedAt = null; // elle peut de nouveau tomber
+    else pl.landedAt = Date.now();                                          // délai relancé
   }
 
   collide(board, mat, r, c) {
@@ -130,16 +151,17 @@ class TetrisGame {
     if (!pl || pl.eliminated || !pl.piece) return;
     const p = pl.piece;
     if ((dir === 'left' || dir === 'right') && pl.lockUntil && Date.now() < pl.lockUntil) return;
-    if (dir === 'left' && !this.collide(pl.board, p.mat, p.r, p.c - 1)) p.c--;
-    else if (dir === 'right' && !this.collide(pl.board, p.mat, p.r, p.c + 1)) p.c++;
+    if (dir === 'left' && !this.collide(pl.board, p.mat, p.r, p.c - 1)) { p.c--; this.afterShift(pl); }
+    else if (dir === 'right' && !this.collide(pl.board, p.mat, p.r, p.c + 1)) { p.c++; this.afterShift(pl); }
     else if (dir === 'rotate') {
       const m = rotate(p.mat);
       for (const k of [0, -1, 1, -2, 2]) { // wall kicks simples
-        if (!this.collide(pl.board, m, p.r, p.c + k)) { p.mat = m; p.c += k; break; }
+        if (!this.collide(pl.board, m, p.r, p.c + k)) { p.mat = m; p.c += k; this.afterShift(pl); break; }
       }
     } else if (dir === 'down') {
-      if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) { p.r++; pl.fall = 0; pl.score += 1; }
-      else this.lock(pl);
+      // La flèche bas ne verrouille plus : la pièce posée peut encore glisser (délai de pose).
+      if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) { p.r++; pl.fall = 0; pl.score += 1; pl.landedAt = null; }
+      else this.land(pl);
     } else if (dir === 'drop') {
       let n = 0;
       while (!this.collide(pl.board, p.mat, p.r + 1, p.c)) { p.r++; n++; }
@@ -162,13 +184,19 @@ class TetrisGame {
     if (this.status !== 'playing') return;
     if (Date.now() - this.startTime > this.duration) return this.end();
     const g = this.curGravity();
+    const now = Date.now();
     for (const pl of this.players) {
       if (pl.eliminated || !pl.piece) continue;
+      const p = pl.piece;
+      if (pl.landedAt) {
+        // Délai de pose : verrouillage quand il est écoulé (ou au plus tard MAX_LOCK_MS après le premier contact).
+        if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) pl.landedAt = null;
+        else if (now - pl.landedAt >= LOCK_DELAY_MS || now - pl.firstLandedAt >= MAX_LOCK_MS) { this.lock(pl); continue; }
+      }
       if (++pl.fall >= g) {
         pl.fall = 0;
-        const p = pl.piece;
-        if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) p.r++;
-        else this.lock(pl);
+        if (!this.collide(pl.board, p.mat, p.r + 1, p.c)) { p.r++; pl.landedAt = null; }
+        else this.land(pl, now);
       }
     }
     // Fin : en multi, dernier survivant ; sinon tout le monde éliminé
