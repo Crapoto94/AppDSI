@@ -28,6 +28,7 @@ async function leaderboard() {
                 COUNT(*)::int AS wins,
                 COUNT(*) FILTER (WHERE game = 'tetris')::int AS tetris,
                 COUNT(*) FILTER (WHERE game = 'pacman')::int AS pacman,
+                COUNT(*) FILTER (WHERE game = 'pacman_classic')::int AS pacman_classic,
                 MAX(score)::int AS best
          FROM reunions_service.game_wins
          GROUP BY username

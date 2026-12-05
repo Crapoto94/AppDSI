@@ -8,6 +8,7 @@
  */
 const { TetrisGame } = require('./tetris');
 const pacmanRoom = require('./pacman-room');
+const pacmanClassicRoom = require('./pacman-classic-room');
 const { recordWin, leaderboard } = require('./game-wins');
 const { pgDb } = require('../../shared/database');
 const { isAdminLike, isModuleAdmin } = require('../../shared/middleware');
@@ -179,6 +180,7 @@ function winners(room) {
 /** Ferme immédiatement tous les jeux de pause d'une réunion. */
 function closeMeeting(io, meetingId, message = 'La pause est terminée.') {
     pacmanRoom.closeMeeting(io, meetingId, message);
+    pacmanClassicRoom.closeMeeting(io, meetingId, message);
     for (const [key, room] of rooms) {
         if (Number(room.meetingId) !== Number(meetingId)) continue;
         // Partie interrompue par la fin de la pause : la victoire compte quand même.
@@ -197,6 +199,7 @@ function closeMeeting(io, meetingId, message = 'La pause est terminée.') {
 
 function handleConnection(io, socket) {
     pacmanRoom.handleConnection(io, socket, { isPauseActive, pauseRemainingSeconds, PAUSE_WAIT_MESSAGE });
+    pacmanClassicRoom.handleConnection(io, socket, { isPauseActive, pauseRemainingSeconds, PAUSE_WAIT_MESSAGE });
     const username = String(socket.user?.username || '').toLowerCase();
     const remember = (room) => { (room.usernames = room.usernames || new Map()).set(socket.id, username); };
     socket.on('games_leaderboard', async (_data, reply) => {

@@ -13,6 +13,7 @@ import { PollComposerModal, PollCard, PollAnswerForm } from './InteractPoll';
 import type { Poll } from './InteractPoll';
 import TetrisPause from './TetrisPause';
 import PacmanPause from './PacmanPause';
+import PacmanClassicPause from './PacmanClassicPause';
 import MarioKartPause from './MarioKartPause';
 import KpiSnapshots from './KpiSnapshots';
 import type { KpiSnapshot } from './KpiSnapshots';
@@ -221,6 +222,7 @@ export default function ReunionServiceMeetingView() {
     const [itemModal, setItemModal] = useState<{ sectionId: number; item?: Item } | null>(null);
     const [showTetris, setShowTetris] = useState<{ itemId: number; sectionId: number; title?: string } | null>(null);
     const [showPacman, setShowPacman] = useState<{ itemId: number; sectionId: number } | null>(null);
+    const [showPacmanClassic, setShowPacmanClassic] = useState<{ itemId: number; sectionId: number } | null>(null);
     const [showMarioKart, setShowMarioKart] = useState<{ sectionId: number } | null>(null);
     const [dragSectionId, setDragSectionId] = useState<number | null>(null);
     const [dragItemId, setDragItemId] = useState<number | null>(null);
@@ -1451,6 +1453,11 @@ export default function ReunionServiceMeetingView() {
                                                 <Gamepad2 size={16} /> Glouton
                                             </button>
                                             <button className="rsv-btn"
+                                                onClick={() => setShowPacmanClassic({ itemId: displayedSection.id, sectionId: displayedSection.id })}
+                                                style={{ background: '#ca8a04', color: '#fff', fontWeight: 800 }}>
+                                                <Gamepad2 size={16} /> Pac-Man
+                                            </button>
+                                            <button className="rsv-btn"
                                                 onClick={() => setShowMarioKart({ sectionId: displayedSection.id })}
                                                 style={{ background: '#dc2626', color: '#fff', fontWeight: 800 }}>
                                                 <Car size={16} /> Mario Kart
@@ -1805,6 +1812,17 @@ export default function ReunionServiceMeetingView() {
                     allowed={isPauseLive(showPacman.sectionId)}
                     playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
                     onClose={() => setShowPacman(null)}
+                />
+            )}
+
+            {showPacmanClassic && (
+                <PacmanClassicPause
+                    socket={socketRef.current}
+                    meetingId={Number(meetingId)}
+                    itemId={showPacmanClassic.itemId}
+                    allowed={isPauseLive(showPacmanClassic.sectionId)}
+                    playerName={String((user as { name?: string; username?: string } | null)?.name || (user as { username?: string } | null)?.username || 'Participant')}
+                    onClose={() => setShowPacmanClassic(null)}
                 />
             )}
 

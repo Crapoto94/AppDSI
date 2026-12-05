@@ -8,6 +8,7 @@ import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import TetrisPause from './TetrisPause';
 import PacmanPause from './PacmanPause';
+import PacmanClassicPause from './PacmanClassicPause';
 import MarioKartPause from './MarioKartPause';
 import {
     Plus, Calendar, Clock, Users, ListChecks, Presentation, Pencil, Copy,
@@ -157,7 +158,7 @@ export default function ReunionsServiceIndex() {
     const isAdmin = useReunionAccess();
     // Test des jeux de pause (admins) : réunion fictive -1, sans pause réelle ni classement.
     const TEST_MEETING_ID = -1;
-    const [testGame, setTestGame] = useState<'menu' | 'tetris' | 'pacman' | 'mariokart' | null>(null);
+    const [testGame, setTestGame] = useState<'menu' | 'tetris' | 'pacman' | 'pacmanclassic' | 'mariokart' | null>(null);
     const [testSocket, setTestSocket] = useState<Socket | null>(null);
     const testSocketRef = useRef<Socket | null>(null);
     useEffect(() => {
@@ -584,7 +585,7 @@ export default function ReunionsServiceIndex() {
                             <Search size={16} /> Recherche transverse
                         </button>
                         {isAdmin && (
-                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris, Glouton et Mario Kart sans réunion en cours">
+                            <button className="rsx-btn rsx-btn-secondary" onClick={() => setTestGame('menu')} title="Tester Tetris, Glouton, Pac-Man et Mario Kart sans réunion en cours">
                                 <Gamepad2 size={16} /> Test jeux
                             </button>
                         )}
@@ -765,6 +766,7 @@ export default function ReunionsServiceIndex() {
                         <div style={{ display: 'flex', gap: 10 }}>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('tetris')}><Gamepad2 size={16} /> Tetris</button>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacman')}><Gamepad2 size={16} /> Glouton</button>
+                            <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('pacmanclassic')}><Gamepad2 size={16} /> Pac-Man</button>
                             <button className="rsx-btn rsx-btn-primary" onClick={() => setTestGame('mariokart')}><Gamepad2 size={16} /> Mario Kart</button>
                         </div>
                     </div>
@@ -775,6 +777,9 @@ export default function ReunionsServiceIndex() {
             )}
             {isAdmin && testGame === 'pacman' && (
                 <PacmanPause socket={testSocket} meetingId={TEST_MEETING_ID} itemId={1} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
+            )}
+            {isAdmin && testGame === 'pacmanclassic' && (
+                <PacmanClassicPause socket={testSocket} meetingId={TEST_MEETING_ID} itemId={1} playerName="Test admin" allowed onClose={() => setTestGame(null)} />
             )}
             {isAdmin && testGame === 'mariokart' && (
                 <MarioKartPause playerName="Test admin" allowed onClose={() => setTestGame(null)} />
