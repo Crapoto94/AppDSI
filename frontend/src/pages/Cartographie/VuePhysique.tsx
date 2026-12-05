@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { useCarto, card, input, btn, td, th, ObjLink, TypeIcon, downloadCsv } from './shared';
 import type { Obj } from './shared';
+import { LegendeIrs } from './irsRendu';
 
 const EQUIPMENT = ['physical_server', 'storage_device', 'router', 'security_device', 'peripheral'];
 
@@ -68,6 +69,7 @@ function Sites() {
         <span style={{ flex: 1 }} />
         {totals.map(({ t, n }) => <span key={t.key} style={{ fontSize: 12, color: '#475569', display: 'inline-flex', alignItems: 'center', gap: 4 }}><TypeIcon name={t.icon} color={t.color} size={13} />{n} {t.plural.toLowerCase()}</span>)}
       </div>
+      <LegendeIrs />
       <div style={{ ...card, maxHeight: '70vh', overflowY: 'auto' }}>
         {sites.map((s) => <Row key={s.id} o={s} depth={0} />)}
         <div style={{ padding: 8, fontSize: 11.5, color: '#94a3b8' }}>{sites.length} site(s) sur {graph.of('site').length}</div>

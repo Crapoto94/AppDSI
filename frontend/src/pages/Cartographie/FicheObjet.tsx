@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import OngletStudioIrs, { BadgeServeurIrs } from './OngletStudioIrs';
 import { Archive, ArchiveRestore, Copy, Eye, EyeOff, ExternalLink, GitBranch, KeyRound, Lock, LockOpen, Pencil, Plus, Save, Trash2, X, Zap, AlertTriangle, Send } from 'lucide-react';
 import { MiniRichEditor } from '../../components/MiniRichEditor';
 import { useCarto, input, btn, pill, LevelBadge, LEVEL_LABELS, fmtMinutes, fmtDate, fmtDateTime, TypeIcon, ObjLink, linkBtn, Empty, stripHtml } from './shared';
@@ -59,7 +60,7 @@ export function FieldInput({ f, v, onChange }: { f: FieldDef; v: any; onChange: 
   }
 }
 
-type Tab = 'fiche' | 'relations' | 'flux' | 'documents' | 'contrats' | 'comptes' | 'impact' | 'journal' | 'mercator';
+type Tab = 'fiche' | 'relations' | 'flux' | 'documents' | 'contrats' | 'comptes' | 'studio-irs' | 'impact' | 'journal' | 'mercator';
 
 export default function FicheObjet({ id, onClose }: { id: number; onClose: () => void }) {
   const { token, typeOf, meta, reload } = useCarto();
@@ -98,6 +99,7 @@ export default function FicheObjet({ id, onClose }: { id: number; onClose: () =>
     ['documents', 'Schémas & documents', o.documents.length],
     ...(o.type === 'application' ? [['contrats', 'Contrats'] as [Tab, string]] : []),
     ...(appLike && o.can_edit ? [['comptes', 'Comptes'] as [Tab, string]] : []),
+    ...(['logical_server', 'physical_server'].includes(o.type) ? [['studio-irs', 'Studio IRS'] as [Tab, string]] : []),
     ['impact', 'Analyse d\'impact'], ['journal', 'Journal', o.journal.length],
     ...(o.mercator_raw ? [['mercator', 'Données Mercator'] as [Tab, string]] : []),
   ] : [];
@@ -114,7 +116,8 @@ export default function FicheObjet({ id, onClose }: { id: number; onClose: () =>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ width: 38, height: 38, borderRadius: 10, background: `${t?.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><TypeIcon name={t?.icon} color={t?.color} size={20} /></div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>{t?.label}{o.archived && <span style={{ ...pill('#991b1b', '#fee2e2'), marginLeft: 6 }}>archivé</span>}{o.attrs?.vibecoded && <span title={o.attrs.repository || 'dépôt non renseigné'} style={{ ...pill('#6d28d9', '#ede9fe'), marginLeft: 6 }}>vibecodée</span>}</div>
+                  <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>{t?.label}{o.archived && <span style={{ ...pill('#991b1b', '#fee2e2'), marginLeft: 6 }}>archivé</span>}{o.attrs?.vibecoded && <span title={o.attrs.repository || 'dépôt non renseigné'} style={{ ...pill('#6d28d9', '#ede9fe'), marginLeft: 6 }}>vibecodée</span>}
+                    {['logical_server', 'physical_server'].includes(o.type) && <span style={{ marginLeft: 6, textTransform: 'none', cursor: 'pointer' }} onClick={() => setTab('studio-irs')}><BadgeServeurIrs id={o.id} type={o.type} /></span>}</div>
                   {edit ? <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} style={{ ...input, fontSize: 18, fontWeight: 800, width: '100%' }} />
                     : <div style={{ fontSize: 19, fontWeight: 800, color: '#0f172a' }}>{o.name}</div>}
                 </div>
@@ -148,6 +151,7 @@ export default function FicheObjet({ id, onClose }: { id: number; onClose: () =>
               {tab === 'documents' && <OngletDocuments o={o} refresh={refresh} />}
               {tab === 'contrats' && <OngletContrats o={o} refresh={refresh} />}
               {tab === 'comptes' && <OngletComptes o={o} refresh={refresh} />}
+              {tab === 'studio-irs' && <OngletStudioIrs o={o} refresh={refresh} />}
               {tab === 'impact' && <OngletImpact o={o} />}
               {tab === 'journal' && <OngletJournal o={o} refresh={refresh} />}
               {tab === 'mercator' && <OngletMercator o={o} />}

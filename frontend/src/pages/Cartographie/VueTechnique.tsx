@@ -5,6 +5,7 @@ import '@xyflow/react/dist/style.css';
 import { AlertTriangle, Download } from 'lucide-react';
 import { useCarto, card, input, btn, td, th, ObjLink, downloadCsv, TypeIcon } from './shared';
 import type { Obj } from './shared';
+import { LegendeIrs, MarqueIrs, infoBulle, statutDe, styleBoite, useIrsStatuts } from './irsRendu';
 
 const OBSOLETE_OS = /(2003|2008|2012|windows 7|xp|centos ?[4-7]|debian ?[5-9]\b|ubuntu ?(1[0-6])\.)/i;
 const COLUMNS = [
@@ -30,7 +31,8 @@ export default function VueTechnique() {
 }
 
 function Chaine() {
-  const { graph, openObject, typeOf } = useCarto();
+  const { graph, openObject, typeOf, token } = useCarto();
+  const statuts = useIrsStatuts(token);
   const [block, setBlock] = useState('');
   const [app, setApp] = useState('');
   const apps = graph.of('application');
@@ -76,11 +78,12 @@ function Chaine() {
       const o = graph.byId.get(id)!; const t = typeOf(o.type);
       const spacing = 64; const offset = ((maxRows - ids.length) * spacing) / 2;
       const obs = o.type === 'logical_server' && OBSOLETE_OS.test(o.attrs.operating_system || '');
+      const irs = statutDe(statuts, o); // serveur vu dans Studio IRS ou seulement déclaré
       nodes.push({
         id: String(id), position: { x: c * 250, y: offset + i * spacing },
-        data: { label: <div style={{ textAlign: 'left' }}><div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700 }}><TypeIcon name={t?.icon} color={t?.color} size={12} />{o.name}{obs && <AlertTriangle size={11} color="#c2410c" />}</div>
+        data: { label: <div style={{ textAlign: 'left' }} title={infoBulle(irs)}><div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700 }}><MarqueIrs s={irs} /><TypeIcon name={t?.icon} color={t?.color} size={12} />{o.name}{obs && <AlertTriangle size={11} color="#c2410c" />}</div>
           <div style={{ fontSize: 9.5, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.type === 'logical_server' ? `${o.attrs.operating_system || ''}` : o.type === 'database' ? o.attrs.type || '' : o.type === 'application' ? o.attrs.editor || '' : t?.label}</div></div> },
-        style: { width: 200, fontSize: 11, padding: '5px 8px', borderRadius: 8, border: `1.5px solid ${obs ? '#f97316' : t?.color}`, background: '#fff' },
+        style: { width: 200, fontSize: 11, padding: '5px 8px', borderRadius: 8, border: `1.5px solid ${obs ? '#f97316' : t?.color}`, background: '#fff', ...styleBoite(irs, obs ? '#f97316' : t?.color || '#10b981') },
         sourcePosition: 'right' as any, targetPosition: 'left' as any,
       });
     }));
@@ -90,7 +93,7 @@ function Chaine() {
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: '#94a3b8' },
     }));
     return { nodes, edges, count: roots.length };
-  }, [graph, block, app]);
+  }, [graph, block, app, statuts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -106,6 +109,7 @@ function Chaine() {
         </select>
         <span style={{ fontSize: 11.5, color: '#64748b' }}>Cliquez un élément pour ouvrir sa fiche · <AlertTriangle size={11} color="#c2410c" /> OS hors support</span>
       </div>
+      <LegendeIrs />
       <div style={{ display: 'flex', gap: 0, paddingLeft: 10 }}>{COLUMNS.map((c) => <div key={c.key} style={{ width: 250, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>{c.label}</div>)}</div>
       <div style={{ ...card, height: Math.min(900, Math.max(420, nodes.length * 30)), overflow: 'hidden' }}>
         {count === 0 ? <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>Sélectionnez une application ou un bloc pour afficher sa chaîne d'hébergement.</div> : (
@@ -139,6 +143,7 @@ function Serveurs() {
         <span style={{ flex: 1, fontSize: 12, color: '#94a3b8' }}>{rows.length} serveur(s)</span>
         <button type="button" style={btn()} onClick={exportCsv}><Download size={14} /> CSV</button>
       </div>
+      <LegendeIrs style={{ padding: '0 10px 8px' }} />
       <div style={{ maxHeight: 640, overflowY: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>{['Serveur', 'Env.', 'Système', 'IP', 'CPU / RAM / disque', 'Cluster', 'Héberge'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>

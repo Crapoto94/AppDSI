@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { RefreshCw, Search, X } from 'lucide-react';
+import StudioIrsSynthese from './StudioIrsSynthese';
 
 // Consultation des données de Studio IRS (lecture seule, administrateurs). Rien n'est stocké dans AppDSI.
 type Row = Record<string, unknown>;
@@ -8,8 +9,8 @@ type Row = Record<string, unknown>;
 const TABS: { key: string; label: string; columns?: string[] }[] = [
   { key: 'dashboard/summary', label: 'Synthèse' },
   { key: 'desktops', label: 'Postes Windows', columns: ['hostname', 'display_name', 'os_name', 'os_version', 'status', 'last_seen_at', 'agent_version', 'tags'] },
-  { key: 'hosts', label: 'Hôtes', columns: ['categorie', 'hostname', 'display_name', 'os_name', 'os_version', 'status', 'last_seen_at', 'agent_version', 'tags'] },
-  { key: 'alerts', label: 'Alertes', columns: ['fired_at', 'severity', 'state', 'hostname', 'rule_name', 'message'] },
+  { key: 'hosts', label: 'Hôtes', columns: ['categorie', 'tenant_name', 'hostname', 'os_name', 'os_version', 'status', 'cpu_pct', 'ram_used_pct', 'ram_total', 'disk_max_pct', 'measured_at', 'last_seen_at', 'agent_version'] },
+  { key: 'alerts', label: 'Alertes actives', columns: ['fired_at', 'severity', 'state', 'tenant_name', 'hostname', 'rule_name', 'message'] },
   { key: 'incidents', label: 'Incidents', columns: ['created_at', 'severity', 'status', 'title', 'assigned_login'] },
   { key: 'patches', label: 'Logiciels', columns: ['hostname', 'name', 'version', 'update_available', 'new_version'] },
   { key: 'vuln', label: 'Vulnérabilités' },
@@ -25,7 +26,9 @@ const LABELS: Record<string, string> = {
   message: 'Message', value: 'Valeur', created_at: 'Créé le', updated_at: 'Modifié le', closed_at: 'Clos le', title: 'Titre',
   description: 'Description', assigned_login: 'Assigné à', name: 'Nom', version: 'Version', update_available: 'Mise à jour dispo',
   new_version: 'Nouvelle version', installed_at: 'Installé le', occurred_at: 'Date', users: 'Utilisateurs', type: 'Type', target: 'Cible',
-  current_status: 'État', last_checked_at: 'Vérifié le', enabled: 'Actif', categorie: 'Catégorie',
+  current_status: 'État', last_checked_at: 'Vérifié le', enabled: 'Actif', categorie: 'Catégorie', tenant_name: 'Tenant',
+  cpu_pct: 'CPU', ram_used_pct: 'RAM', ram_total: 'RAM totale', ram_used: 'RAM utilisée', swap_used_pct: 'Swap', disk_max_pct: 'Disque le plus plein',
+  measured_at: 'Mesuré le', disks: 'Disques', mount_point: 'Volume', total: 'Taille', used: 'Utilisé', used_pct: 'Occupation',
 };
 
 // ── Classement des hôtes : le système d'abord, puis la convention de nommage de la Ville ──
@@ -47,7 +50,20 @@ function categorie(h: Row): Categorie {
 const LIBELLE_CATEGORIE: Record<Categorie, string> = { poste: 'Poste', serveur: 'Serveur', autre: 'Autre' };
 
 const MAX_ROWS = 200;
+const SANS_TENANT = '(sans tenant)';
+const tenantDe = (r: Row) => String(r.tenant_name || '') || SANS_TENANT;
 const label = (k: string) => LABELS[k] || k.replace(/_/g, ' ');
+
+const OCTETS = new Set(['ram_total', 'ram_used', 'total', 'used', 'size_bytes', 'vram_bytes']);
+/** Valeur d'une cellule : pourcentages et tailles lisibles, le reste comme format(). */
+function cell(k: string, v: unknown): string {
+  if (typeof v === 'number' && /_pct$/.test(k)) return `${Math.round(v)} %`;
+  if (typeof v === 'number' && OCTETS.has(k)) return v >= 1e12 ? `${(v / 1e12).toFixed(1)} To` : `${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1)} Go`;
+  return format(v);
+}
+/** Couleur d'un pourcentage de charge : rouge ≥ 90, ambre ≥ 75. */
+const charge = (k: string, v: unknown): React.CSSProperties | undefined =>
+  typeof v === 'number' && /_pct$/.test(k) ? (v >= 90 ? { color: '#dc2626', fontWeight: 700 } : v >= 75 ? { color: '#b45309', fontWeight: 600 } : undefined) : undefined;
 
 function format(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
@@ -91,7 +107,7 @@ function Table({ rows, columns, onSelect }: { rows: Row[]; columns?: string[]; o
         <tbody>
           {rows.slice(0, MAX_ROWS).map((r, i) => (
             <tr key={String(r.id ?? i)} onClick={onSelect && (() => onSelect(r))} style={{ cursor: onSelect ? 'pointer' : 'default' }}>
-              {cols.map(c => <td key={c} style={td}>{format(r[c])}</td>)}
+              {cols.map(c => <td key={c} style={{ ...td, ...charge(c, r[c]) }}>{cell(c, r[c])}</td>)}
             </tr>
           ))}
         </tbody>
@@ -111,6 +127,7 @@ export default function StudioIrsBrowser() {
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<Categorie | ''>('');
+  const [tenant, setTenant] = useState('');
   const [selected, setSelected] = useState<Row | null>(null);
   const [detail, setDetail] = useState<{ kind: string; data: unknown; error?: string } | null>(null);
   // Une réponse arrivée après un changement d'onglet ou de ligne est ignorée.
@@ -121,8 +138,13 @@ export default function StudioIrsBrowser() {
     const seq = ++loadSeq.current;
     setLoading(true); setError(''); setData(null);
     try {
-      const d = await get(`browse/${key}`);
-      if (seq === loadSeq.current) setData(d);
+      // Hôtes : liste + dernière mesure de chacun (CPU, RAM, disques), réunies par identifiant d'hôte.
+      const [d, m] = await Promise.all([get(`browse/${key}`), key === 'hosts' ? get('browse/hosts/metrics').catch(() => null) : null]);
+      const mesures = new Map((Array.isArray(m) ? m as Row[] : []).map(x => [x.host_id, x]));
+      const fusion = Array.isArray(d) && mesures.size
+        ? (d as Row[]).map(h => { const x = mesures.get(h.id); return x ? { ...h, cpu_pct: x.cpu_pct, ram_used_pct: x.ram_used_pct, ram_used: x.ram_used, ram_total: x.ram_total, swap_used_pct: x.swap_used_pct, disk_max_pct: x.disk_max_pct, disks: x.disks, measured_at: x.measured_at } : h; })
+        : d;
+      if (seq === loadSeq.current) setData(fusion);
     } catch (e) {
       if (seq === loadSeq.current) setError(errorText(e));
     } finally {
@@ -133,12 +155,13 @@ export default function StudioIrsBrowser() {
   useEffect(() => { load(tab.key); }, [tab, load]);
 
   const select = (row: Row | null) => { detailSeq.current++; setSelected(row); setDetail(null); };
+  const ouvrir = (t: typeof TABS[number]) => { setTab(t); setQuery(''); setCat(''); setTenant(''); select(null); };
 
   const openDetail = async (kind: string) => {
     const seq = ++detailSeq.current;
     setDetail({ kind, data: null });
     try {
-      const d = await get(`desktops/${selected?.id}/${kind}`);
+      const d = await get(tab.key === 'hosts' ? `hosts/${selected?.id}/${kind}` : `desktops/${selected?.id}/${kind}`);
       if (seq === detailSeq.current) setDetail({ kind, data: d });
     } catch (e) {
       if (seq === detailSeq.current) setDetail({ kind, data: null, error: errorText(e) });
@@ -149,15 +172,21 @@ export default function StudioIrsBrowser() {
   const brutes = Array.isArray(data) ? (data as Row[]) : null;
   const rows = brutes && estHotes ? brutes.map(r => ({ ...r, categorie: LIBELLE_CATEGORIE[categorie(r)] })) : brutes;
   const compte = (c: Categorie) => rows?.filter(r => r.categorie === LIBELLE_CATEGORIE[c]).length ?? 0;
+  // Tenants Studio IRS (champ tenant_name des hôtes et des alertes), avec leur nombre d'éléments.
+  const tenants = rows && rows.some(r => 'tenant_name' in r)
+    ? Object.entries(rows.reduce<Record<string, number>>((acc, r) => { const t = tenantDe(r); acc[t] = (acc[t] || 0) + 1; return acc; }, {}))
+      .sort(([a], [b]) => a.localeCompare(b, 'fr'))
+    : [];
   const q = query.trim().toLowerCase();
   const found = rows?.filter(r => (!estHotes || !cat || r.categorie === LIBELLE_CATEGORIE[cat])
+    && (!tenant || tenantDe(r) === tenant)
     && (!q || Object.values(r).some(v => format(v).toLowerCase().includes(q))));
 
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
         {TABS.map(t => (
-          <button key={t.key} onClick={() => { setTab(t); setQuery(''); setCat(''); select(null); }}
+          <button key={t.key} onClick={() => ouvrir(t)}
             style={{ ...btn, ...(t.key === tab.key ? { background: '#0f172a', color: '#fff', border: '1.5px solid #0f172a' } : {}) }}>
             {t.label}
           </button>
@@ -190,13 +219,29 @@ export default function StudioIrsBrowser() {
             </span>
           </div>
         )}
+        {tenants.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+            <span style={{ ...hint, marginRight: 4 }}>Tenant :</span>
+            {[['', rows?.length ?? 0] as [string, number], ...tenants].map(([t, n]) => (
+              <button key={t || 'tous'} onClick={() => setTenant(t)}
+                style={{ ...btn, padding: '5px 10px', ...(tenant === t ? { background: '#0f766e', color: '#fff', border: '1.5px solid #0f766e' } : {}) }}>
+                {t || 'Tous'} ({n})
+              </button>
+            ))}
+          </div>
+        )}
+        {tab.key === 'alerts' && (rows && rows.length >= 500
+          ? <div style={{ ...hint, color: '#b45309', marginBottom: 8 }}>Limite de 500 alertes en cours atteinte : Studio IRS en compte sans doute davantage, les compteurs par tenant sont incomplets.</div>
+          : <div style={{ ...hint, marginBottom: 8 }}>Alertes en cours uniquement (state=firing), 500 au plus.</div>)}
         {tab.key === 'vuln' || tab.key === 'siem/events' ? <div style={{ ...hint, marginBottom: 8 }}>L'API Studio IRS renvoie au plus 500 éléments : la recherche porte sur ceux-là.</div> : null}
         {loading && <div style={hint}>Chargement…</div>}
         {error && <div style={err}>{error}</div>}
         {found && (found.length
           ? <Table rows={found} columns={tab.columns} onSelect={select} />
           : <div style={hint}>Aucun élément.</div>)}
-        {!rows && data !== null && <Tree data={data} />}
+        {!rows && data !== null && (tab.key === 'dashboard/summary'
+          ? <StudioIrsSynthese data={data} onOpenTab={(key) => { const t = TABS.find(x => x.key === key); if (t) ouvrir(t); }} />
+          : <Tree data={data} />)}
       </div>
 
       {selected && (
@@ -206,6 +251,12 @@ export default function StudioIrsBrowser() {
               <strong>{format(selected.display_name || selected.hostname || selected.title || selected.name || selected.rule_name || 'Détail')}</strong>
               <button onClick={() => select(null)} style={btn} aria-label="Fermer"><X size={14} /></button>
             </div>
+            {tab.key === 'hosts' && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                <button onClick={() => openDetail('hardware')} style={btn}>Matériel</button>
+                <button onClick={() => openDetail('metrics')} style={btn}>CPU sur 24 h</button>
+              </div>
+            )}
             {tab.key === 'desktops' && (
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <button onClick={() => openDetail('packages')} style={btn}>Logiciels installés</button>

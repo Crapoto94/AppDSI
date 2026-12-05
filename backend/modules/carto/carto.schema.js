@@ -120,6 +120,16 @@ const SQL = `
     PRIMARY KEY (object_id, contrat_id)
   );
 
+  -- Rattachement manuel d'un serveur à un hôte Studio IRS (le rattachement par nom n'est pas stocké).
+  -- host_id NULL = serveur sans agent Studio IRS (ESXi, appliance…).
+  CREATE TABLE IF NOT EXISTS carto.irs_links (
+    object_id   INTEGER PRIMARY KEY REFERENCES carto.objects(id) ON DELETE CASCADE,
+    host_id     TEXT,
+    hostname    TEXT,
+    linked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    linked_by   TEXT
+  );
+
   CREATE TABLE IF NOT EXISTS carto.layouts (
     key         TEXT PRIMARY KEY,                -- ex. « flux », « flux:bloc:12 »
     positions   JSONB NOT NULL DEFAULT '{}'::jsonb, -- { objectId: { x, y } }

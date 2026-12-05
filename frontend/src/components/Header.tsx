@@ -441,8 +441,8 @@ const Header: React.FC<HeaderProps> = ({ columns, onColumnsChange }) => {
                         <Link to="/admin/ged" className="nav-tile-item" onClick={() => setShowAdminDropdown(false)}>
                           📄 GED
                         </Link>
-                        <Link to="/admin/inventaire" className="nav-tile-item" onClick={() => setShowAdminDropdown(false)}>
-                          📦 Inventaire
+                        <Link to="/admin/studio-irs" className="nav-tile-item" onClick={() => setShowAdminDropdown(false)}>
+                          📦 Studio IRS
                         </Link>
                         <Link to="/admin/security" className="nav-tile-item" onClick={() => setShowAdminDropdown(false)}>
                           🔒 Sécurité

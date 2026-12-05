@@ -56,6 +56,8 @@ const SecurisationIndicateursWidget = lazy(() => import('./SecurisationIndicateu
 const SecurisationKpiWidget = lazy(() => import('./SecurisationKpiWidget'));
 const CartoKpiWidget = lazy(() => import('./CartoKpiWidget'));
 const CartoCompletudeWidget = lazy(() => import('./CartoCompletudeWidget'));
+const CartoStudioIrsWidget = lazy(() => import('./CartoStudioIrsWidget'));
+const StudioIrsSyntheseWidget = lazy(() => import('./StudioIrsSyntheseWidget'));
 const SecurisationChantiersWidget = lazy(() => import('./SecurisationChantiersWidget'));
 const SecurisationCouvertureWidget = lazy(() => import('./SecurisationCouvertureWidget'));
 
@@ -124,6 +126,8 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   securisation_kpi:        SecurisationKpiWidget,
   carto_kpi:               CartoKpiWidget,
   carto_completude:        CartoCompletudeWidget,
+  carto_studio_irs:        CartoStudioIrsWidget,
+  studio_irs_synthese:     StudioIrsSyntheseWidget,
   securisation_indicateurs: SecurisationIndicateursWidget,
   securisation_chantiers:  SecurisationChantiersWidget,
   securisation_couverture: SecurisationCouvertureWidget,

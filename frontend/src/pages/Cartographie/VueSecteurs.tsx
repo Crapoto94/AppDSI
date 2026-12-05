@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRightLeft, CheckCircle2, Download, EyeOff, Globe, L
 import { useCarto, card, btn, input, ObjLink, Empty, pill } from './shared';
 import type { Obj } from './shared';
 import ObjectPicker from './ObjectPicker';
+import { LegendeIrs, couleurEtat, infoBulle, statutDe, useIrsStatuts } from './irsRendu';
 
 // ── Types renvoyés par /api/carto/secteurs ──────────────────────────────────
 interface Run { t: string; sz?: number; b?: boolean; i?: boolean; u?: boolean; color?: string; font?: string }
@@ -172,6 +173,7 @@ export default function VueSecteurs() {
   const { token, meta, graph, openObject, reload } = useCarto();
   const auth = useMemo(() => ({ headers: { Authorization: `Bearer ${token}` } }), [token]);
   const canEdit = meta.me.admin || meta.me.cdp_apps.length > 0;
+  const irsStatuts = useIrsStatuts(token);
   const [list, setList] = useState<SchemaSummary[] | null>(null);
   const [cats, setCats] = useState<Category[]>([]);
   const [current, setCurrent] = useState<number | null>(() => Number(new URLSearchParams(window.location.search).get('secteur')) || null);
@@ -709,6 +711,14 @@ export default function VueSecteurs() {
                         </g>
                       )}
                       {flagged && <rect x={b[0] - 2.5} y={b[1] - 2.5} width={b[2] + 5} height={b[3] + 5} fill="none" stroke="#ea580c" strokeWidth={1.6} strokeDasharray="4 2" rx={3} pointerEvents="none" />}
+                      {(() => {
+                        // serveur : déclaré seulement (voile + contour pointillé) ou vu dans Studio IRS (point d'état)
+                        const st = o ? statutDe(irsStatuts, o) : null;
+                        if (!st || dimmed(n.el)) return null;
+                        return st.statut === 'vu'
+                          ? <circle cx={b[0] + b[2] - 1} cy={b[1] + 1} r={3.6} fill={couleurEtat(st)} stroke="#fff" strokeWidth={1} pointerEvents="none"><title>{infoBulle(st)}</title></circle>
+                          : <rect x={b[0]} y={b[1]} width={b[2]} height={b[3]} fill="#f8fafc" fillOpacity={0.45} stroke="#64748b" strokeWidth={1.2} strokeDasharray="4 3" pointerEvents="none" />;
+                      })()}
                       <rect x={b[0] - 1.5} y={b[1] - 1.5} width={b[2] + 3} height={b[3] + 3} fill="transparent" rx={2}
                         stroke={isSel ? '#f59e0b' : 'transparent'} strokeWidth={2.5}
                         style={{ cursor: linking !== null ? 'crosshair' : edit ? 'move' : 'pointer' }}
@@ -727,6 +737,7 @@ export default function VueSecteurs() {
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Globe size={12} color="#0e7490" /> exposé sur Internet (reverse proxy)</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Mail size={12} color="#1d4ed8" /> envoie des mails par notre relais SMTP</span>
                 <span style={{ color: DATA_COLOR }}>╌▶ flux présent dans les données, non dessiné sur le PowerPoint</span>
+                <LegendeIrs />
                 <span style={{ flex: 1 }} />
                 <span style={{ color: '#94a3b8' }}>Source : {s.source_file} · importé le {new Date(s.imported_at).toLocaleDateString('fr-FR')}{s.updated_by ? ` · modifié par ${s.updated_by} le ${new Date(s.updated_at).toLocaleDateString('fr-FR')}` : ''}</span>
               </div>

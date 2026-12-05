@@ -32,5 +32,10 @@ router.get('/rh-studio/agents/search',      ctrl.searchStudioAgents);
 router.get('/studio-irs/browse/:group',           authenticateAdmin, ctrl.browseStudioIrs);
 router.get('/studio-irs/browse/:group/:name',     authenticateAdmin, ctrl.browseStudioIrs);
 router.get('/studio-irs/desktops/:id/:detail', authenticateAdmin, ctrl.browseStudioIrs);
+// hôte : matériel (hardware) ou historique CPU 24 h (metrics)
+router.get('/studio-irs/hosts/:id/:detail', authenticateAdmin, (req, res) => {
+    req.params.detail = `host-${req.params.detail}`;
+    return ctrl.browseStudioIrs(req, res);
+});
 
 module.exports = router;

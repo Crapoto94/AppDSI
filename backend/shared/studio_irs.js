@@ -134,23 +134,31 @@ async function listDesktops(row) {
 }
 
 // Consultation (écran /admin/studio-irs) : seules ces lectures sont relayées.
-const BROWSE = ['hosts', 'desktops', 'alerts', 'incidents', 'patches', 'vuln', 'siem/events', 'health-checks', 'network-checks', 'dashboard/summary'];
-const DETAILS = { packages: (id) => `desktops/${id}/packages`, hardware: (id) => `desktops/${id}/hardware` };
+const BROWSE = ['hosts', 'hosts/metrics', 'desktops', 'alerts', 'incidents', 'patches', 'vuln', 'siem/events', 'health-checks', 'network-checks', 'dashboard/summary'];
+// « hosts/metrics » : dernière mesure de chaque hôte (CPU, RAM, swap, disques) — route hosts/metrics/latest.
+const ALIASES = { 'hosts/metrics': 'hosts/metrics/latest' };
+const DETAILS = {
+    packages: (id) => `desktops/${id}/packages`, hardware: (id) => `desktops/${id}/hardware`,
+    'host-hardware': (id) => `hosts/${id}/hardware`, // inventaire matériel : CPU, disques, cartes réseau, dernière connexion
+    'host-metrics': (id) => `hosts/${id}/metrics`,   // historique CPU sur 24 h
+};
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Chemin de l'API externe pour une demande de consultation, ou null si elle n'est pas autorisée. */
 function browsePath(resource, id) {
     if (id !== undefined) return DETAILS[resource] && UUID.test(id) ? DETAILS[resource](id) : null;
-    return BROWSE.includes(resource) ? resource : null;
+    return BROWSE.includes(resource) ? ALIASES[resource] || resource : null;
 }
 
 /** Lecture GET d'un chemin renvoyé par browsePath. Les données ne sont ni stockées ni journalisées. */
-async function read(row, path) {
+async function read(row, path, extraParams) {
     const cfg = withEnv(row);
     if (!cfg.base_url || !cfg.api_key) throw new Error('URL ou clé API de Studio IRS non renseignée');
+    // 500 = maximum de l'API. Onglet Alertes : uniquement les alertes en cours (state=firing).
+    const params = path === 'alerts' ? { state: 'firing', limit: 500 } : ['vuln', 'siem/events'].includes(path) ? { limit: 500 } : undefined;
     const r = await axios.get(`${String(cfg.base_url).replace(/\/+$/, '')}${API}/${path}`, {
         headers: { [cfg.header_name || 'X-API-Key']: cfg.api_key },
-        params: ['vuln', 'siem/events'].includes(path) ? { limit: 500 } : undefined, // 500 = maximum de l'API
+        params: extraParams ? { ...params, ...extraParams } : params,
         timeout: 30000,
         maxRedirects: 0,
         validateStatus: () => true,

@@ -6,6 +6,7 @@ const c = require('./carto.controller');
 const sect = require('./carto.secteurs');
 const acc = require('./carto.accounts')(c);
 const ctr = require('./carto.contracts')(c);
+const irs = require('./carto.irs')(c);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 80 * 1024 * 1024 } });
 
@@ -34,6 +35,13 @@ router.get('/contracts/search', ctr.search);
 router.get('/objects/:id/contracts', ctr.list);
 router.post('/objects/:id/contracts', ctr.link);
 router.delete('/objects/:id/contracts/:contratId', ctr.unlink);
+// serveurs ↔ hôtes Studio IRS (rattachement, OS repris de Studio IRS, cohérence)
+router.get('/irs/coherence', irs.coherence);
+router.get('/irs/statuts', irs.statuts);
+router.get('/irs/hosts', irs.search);
+router.post('/irs/create', c.requireAdmin, irs.create);
+router.get('/objects/:id/irs', irs.get);
+router.put('/objects/:id/irs', irs.set);
 router.get('/account-kinds', acc.kinds);
 router.get('/objects/:id/accounts', acc.list);
 router.post('/objects/:id/accounts', acc.create);

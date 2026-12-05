@@ -493,6 +493,22 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 3, h: 3 },
   },
   {
+    key: 'carto_studio_irs',
+    label: 'Serveurs carto ↔ Studio IRS',
+    description: 'Taux de serveurs de la cartographie rattachés à un hôte Studio IRS, serveurs sans hôte, hôtes supervisés sans fiche',
+    module: 'Cartographie',
+    defaultSize: { w: 4, h: 2 },
+    minSize: { w: 3, h: 2 },
+  },
+  {
+    key: 'studio_irs_synthese',
+    label: 'Studio IRS — synthèse',
+    description: 'Hôtes en ligne, alertes et vulnérabilités critiques, checks en panne, mises à jour en attente, sauvegardes en échec',
+    module: 'Sécurité',
+    defaultSize: { w: 6, h: 2 },
+    minSize: { w: 4, h: 2 },
+  },
+  {
     key: 'securisation_kpi',
     label: 'Plan de sécurisation — KPIs',
     description: 'Avancement, chantiers en cours, retards, blocages, objectifs non couverts',

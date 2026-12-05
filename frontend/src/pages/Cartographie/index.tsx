@@ -16,6 +16,7 @@ import VueMetier from './VueMetier';
 import VueSecurite from './VueSecurite';
 import VuePhysique from './VuePhysique';
 import VueDocuments from './VueDocuments';
+import VueStudioIrs from './VueStudioIrs';
 import Referentiel from './Referentiel';
 import Administration from './Administration';
 import FicheObjet from './FicheObjet';
@@ -29,6 +30,7 @@ const VUES = [
   { key: 'metier', label: 'Vue métier', hint: 'Qui utilise quoi : directions × applications' },
   { key: 'securite', label: 'Sécurité', hint: 'DICT, RTO/RPO, obsolescence, certificats' },
   { key: 'physique', label: 'Infrastructure physique', hint: 'Sites, salles, baies, équipements, réseau' },
+  { key: 'studio-irs', label: 'Serveurs ↔ Studio IRS', hint: 'Cohérence entre les serveurs de la cartographie et les hôtes supervisés par Studio IRS' },
   { key: 'documents', label: 'Schémas & documents', hint: 'Schémas d\'architecture PDF / PowerPoint' },
   { key: 'referentiel', label: 'Référentiel', hint: 'Tous les objets, par type' },
   { key: 'admin', label: 'Administration', hint: 'Import Mercator, MagApp, journal', admin: true },
@@ -133,6 +135,7 @@ export default function Cartographie() {
               {current?.key === 'metier' && <VueMetier />}
               {current?.key === 'securite' && <VueSecurite />}
               {current?.key === 'physique' && <VuePhysique />}
+              {current?.key === 'studio-irs' && <VueStudioIrs />}
               {current?.key === 'documents' && <VueDocuments />}
               {current?.key === 'referentiel' && <Referentiel />}
               {current?.key === 'admin' && <Administration />}

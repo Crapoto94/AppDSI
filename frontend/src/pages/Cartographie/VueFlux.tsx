@@ -8,6 +8,7 @@ import { useCarto, card, input, btn, td, th, ObjLink, downloadCsv, TypeIcon } fr
 import type { Link } from './shared';
 import { forceLayout } from './forceLayout';
 import { FieldInput } from './FicheObjet';
+import { LegendeIrs, MarqueIrs, infoBulle, statutDe, styleBoite, useIrsStatuts } from './irsRendu';
 import ObjectPicker from './ObjectPicker';
 import NouvelObjet from './NouvelObjet';
 
@@ -60,6 +61,7 @@ export default function VueFlux() {
   const { graph, openObject, typeOf, relOf, meta, token, reload } = useCarto();
   const canEdit = meta.me.admin || meta.me.cdp_apps.length > 0;
   const auth = useMemo(() => ({ headers: { Authorization: `Bearer ${token}` } }), [token]);
+  const statuts = useIrsStatuts(token);
   const [block, setBlock] = useState('');
   const [focus, setFocus] = useState('');
   const [depth, setDepth] = useState(1);
@@ -109,11 +111,13 @@ export default function VueFlux() {
     const baseNodes: Node[] = idList.map((id) => {
       const o = graph.byId.get(Number(id))!; const t = typeOf(o.type);
       const isFocus = id === focus;
+      const s = statutDe(statuts, o);
       return {
         id, position: saved?.[id] || auto[id],
-        data: { label: <div style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center' }}><TypeIcon name={t?.icon} color={t?.color} size={12} /><span>{o.name}</span></div> },
+        data: { label: <div title={infoBulle(s)} style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center' }}><TypeIcon name={t?.icon} color={t?.color} size={12} /><span>{o.name}</span><MarqueIrs s={s} /></div> },
         style: { fontSize: 11.5, fontWeight: 600, padding: '6px 8px', width: 'auto', minWidth: 90, borderRadius: o.type === 'database' ? 16 : 8,
-          border: `${isFocus ? 3 : 1.5}px solid ${t?.color || '#94a3b8'}`, background: isFocus ? '#ede9fe' : '#fff', color: '#0f172a' },
+          border: `${isFocus ? 3 : 1.5}px solid ${t?.color || '#94a3b8'}`, background: isFocus ? '#ede9fe' : '#fff', color: '#0f172a',
+          ...styleBoite(s, t?.color || '#94a3b8', isFocus ? 3 : 1.5) },
       };
     });
     const edges: Edge[] = links.map((l) => {
@@ -131,7 +135,7 @@ export default function VueFlux() {
     });
     return { baseNodes, edges, shownFlows: links.filter((l) => l.kind === 'flux') };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, block, focus, depth, withDb, withIsolated, saved, selectedId]);
+  }, [graph, block, focus, depth, withDb, withIsolated, saved, selectedId, statuts]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   useEffect(() => { setNodes(baseNodes); }, [baseNodes, setNodes]);
@@ -198,6 +202,7 @@ export default function VueFlux() {
         {canEdit && <span style={{ color: '#6d28d9' }}>Glissez un élément pour le déplacer (position partagée) · tirez d'une poignée d'un élément vers un autre pour créer un flux · cliquez un flux pour le modifier ou le supprimer · double-cliquez un élément pour ouvrir sa fiche</span>}
         {msg && <span style={{ color: '#16a34a', fontWeight: 600 }}>{msg}</span>}
       </div>
+      {nodes.some((n) => ['logical_server', 'physical_server'].includes(graph.byId.get(Number(n.id))?.type || '')) && <LegendeIrs />}
 
       <div style={{ ...card, height: 640, position: 'relative', overflow: 'hidden' }}>
         {nodes.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>Aucun flux pour cette sélection.{canEdit ? ' Utilisez « + Flux » pour en déclarer un.' : ''}</div> : (

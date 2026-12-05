@@ -14,7 +14,6 @@ import Tiers from './pages/Tiers';
 import MagappAdmin from './pages/MagappAdmin';
 import AdminSQL from './pages/AdminSQL';
 import AdminSettings from './pages/AdminSettings';
-import AdminInventaire from './pages/AdminInventaire';
 import AdminInfra from './pages/AdminInfra';
 import StudioIrsBrowser from './pages/Admin/StudioIrsBrowser';
 import AdminFinance from './pages/AdminFinance';
@@ -308,7 +307,8 @@ function App() {
           <Route path="parapheur-certificats" element={<ParapheurCertificats />} />
           <Route path="tickets" element={<TicketAdmin />} />
           <Route path="ged" element={<AdminGED />} />
-          <Route path="inventaire" element={<AdminInventaire />} />
+          {/* Ancien écran « Inventaire IRS » (API retirée) fusionné dans Studio IRS : même source de données. */}
+          <Route path="inventaire" element={<Navigate to="/admin/studio-irs" replace />} />
           <Route path="infra" element={<AdminInfra />} />
           <Route path="studio-irs" element={<StudioIrsBrowser />} />
           <Route path="security" element={<SecurityMenu />} />

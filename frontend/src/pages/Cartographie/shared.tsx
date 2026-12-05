@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import * as Icons from 'lucide-react';
+import { MarqueIrs, SERVEURS, infoBulle, statutDe, useIrsStatuts } from './irsRendu';
 
 // ── Types renvoyés par /api/carto ───────────────────────────────────────────
 export interface FieldDef { key: string; label: string; kind: string; group?: string; options?: string[]; allowFree?: boolean; help?: string }
@@ -80,11 +81,17 @@ export function LevelBadge({ v, title }: { v: number; title?: string }) {
 
 /** Lien cliquable vers la fiche d'un objet. */
 export function ObjLink({ o, showIcon = true }: { o: Pick<Obj, 'id' | 'name' | 'type' | 'archived'> | null | undefined; showIcon?: boolean }) {
-  const { openObject, typeOf } = useCarto();
+  const { openObject, typeOf, token } = useCarto();
+  // Serveurs : rendu « vu dans Studio IRS » (point d'état) ou « déclaré seulement » (estompé, icône document)
+  const statuts = useIrsStatuts(token, !!o && SERVEURS.includes(o.type));
   if (!o) return <span style={{ color: '#94a3b8' }}>—</span>;
   const t = typeOf(o.type);
+  const irs = statutDe(statuts, o);
+  const declare = !!irs && irs.statut !== 'vu';
   return (
-    <button type="button" onClick={() => openObject(o.id)} style={{ ...linkBtn, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: o.archived ? 'line-through' : 'none', color: o.archived ? '#94a3b8' : '#4338ca' }}>
+    <button type="button" onClick={() => openObject(o.id)} title={infoBulle(irs)}
+      style={{ ...linkBtn, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: o.archived ? 'line-through' : declare ? 'underline dashed #94a3b8' : 'none', textUnderlineOffset: 3, color: o.archived ? '#94a3b8' : declare ? '#64748b' : '#4338ca', opacity: declare ? 0.85 : 1 }}>
+      {irs && <MarqueIrs s={irs} />}
       {showIcon && <TypeIcon name={t?.icon} size={12} color={t?.color} />}{o.name}
     </button>
   );
