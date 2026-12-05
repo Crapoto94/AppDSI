@@ -16,6 +16,8 @@ RUN npm ci
 # Copier le reste du code source frontend et les documents du guide
 COPY frontend/ .
 COPY ["Process tickets/", "/Process tickets/"]
+# « Process projets » : méthode projets, note DG et trames (/projets/guide)
+COPY ["Process projets/", "/Process projets/"]
 
 # Construire l'application React/Vite
 RUN npm run build

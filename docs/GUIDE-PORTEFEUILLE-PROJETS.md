@@ -106,7 +106,7 @@ Chaque projet dispose d'un espace de travail complet découpé en 10 onglets :
 
 ## 5. Matrice de scoring, projets DG et contrôles de complétude
 
-La méthode de référence est [METHODE-PROJETS.md](METHODE-PROJETS.md) (version imprimable : Exporter › « Imprimer la méthode projets »).
+La méthode de référence est [la méthode projets](../Process%20projets/PROJETS-METHODE.md) (consultable dans le Hub : Portefeuille projets › Guide, `/projets/guide`) (version imprimable : Exporter › « Imprimer la méthode projets »).
 
 - **Notation** : 10 critères notés de 1 à 5, pondérés (alignement 15, valeur métier 15, obligation 15, urgence 10, risque 10, faisabilité 10, impact transverse 10, dépendances 5, complexité 5, coût 5). Score = Σ note ÷ 5 × poids.
 - **Projet DG** : score ≥ 70/100, ou cas de saisine coché dans la fiche (« Coût et arbitrage »), ou investissement > 100 000 € TTC, ou coût récurrent > 25 000 €/an. Badge **DG** dans la liste, filtre « Arbitrage : Projets DG / Autres projets », cartes « Projets DG » et « À arbitrer par la DG ».
@@ -184,7 +184,7 @@ Le planning général consolide sur une même frise chronologique l'ensemble des
 
 ## 12. Guide des bonnes pratiques de chefferie de projet
 
-- 💡 **Méthode** : voir [METHODE-PROJETS.md](METHODE-PROJETS.md) — six règles du jeu, minimum vital du chef de projet, plan de communication minimal.
+- 💡 **Méthode** : voir [la méthode projets](../Process%20projets/PROJETS-METHODE.md) (consultable dans le Hub : Portefeuille projets › Guide, `/projets/guide`) — six règles du jeu, minimum vital du chef de projet, plan de communication minimal.
 - 💡 **Météo sincère** : La météo n'est pas un jugement de valeur mais un signal d'alerte. Une météo dégradée permet de débloquer des arbitrages managériaux avant qu'il ne soit trop tard.
 - 💡 **Mise à jour hebdomadaire** : Actualisez vos tâches et vos jalons chaque semaine avant la revue de projet.
 - ⚠️ **Livrables de recette** : Ne validez jamais une étape « Clôturé » sans avoir téléversé le procès-verbal de recette formellement signé par le directeur métier commanditaire.

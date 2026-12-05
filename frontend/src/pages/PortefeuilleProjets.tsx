@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { FolderOpen, Plus, Search, Download, Printer, ChevronDown, FileSpreadsheet, Settings, Users, UserCog, CalendarRange, ClipboardList, ScrollText, Archive, ArrowLeft, X } from 'lucide-react';
+import { FolderOpen, Plus, Search, Download, Printer, ChevronDown, FileSpreadsheet, Settings, Users, UserCog, CalendarRange, ClipboardList, ScrollText, Archive, ArrowLeft, X, BookOpen } from 'lucide-react';
 import Header from '../components/Header';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
 import ClotureProjetModal from '../components/projets/ClotureProjetModal';
@@ -489,6 +489,7 @@ const PortefeuilleProjets: React.FC = () => {
           {([
             ['/planning-general', 'Planning général', <CalendarRange size={16} />],
             ['/projets-log', 'Journal général', <ScrollText size={16} />],
+            ['/projets/guide', 'Guide de la méthode', <BookOpen size={16} />],
             ...(isPMO ? [['/revue-de-projets', 'Revue de projets', <ClipboardList size={16} />]] : []),
           ] as [string, string, React.ReactNode][]).map(([chemin, label, icone]) => (
             <button key={chemin} onClick={() => navigate(chemin)} style={{ ...boutonStyle, border: 'none', background: 'transparent', color: '#475569' }}>

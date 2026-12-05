@@ -46,8 +46,8 @@ const slugify = (value: string) => value
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'section';
 const plain = (md: string) => md.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim();
 
-interface TocEntry { id: string; text: string; level: 2 | 3 }
-function buildToc(md: string): TocEntry[] {
+export interface TocEntry { id: string; text: string; level: 2 | 3 }
+export function buildToc(md: string): TocEntry[] {
   const out: TocEntry[] = [];
   let lastAnchor: string | null = null;
   let inCode = false;

@@ -17,7 +17,7 @@ export default defineConfig({
     // Le guide du support (/tickets/guide) importe ses Markdown depuis le dossier
     // « Process tickets » à la racine du dépôt : on n'ouvre que ce dossier, en plus du projet.
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../Process tickets')],
+      allow: [searchForWorkspaceRoot(process.cwd()), path.resolve(__dirname, '../Process tickets'), path.resolve(__dirname, '../Process projets')],
     },
     allowedHosts: ['po22038', 'PO22038', 'dsihub.ivry.local', 'magapp.ivry.local'],
     proxy: {

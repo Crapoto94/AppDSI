@@ -67,6 +67,7 @@ import TicketAdmin from './pages/Tickets/TicketAdmin';
 import TicketAdminPage from './pages/Tickets/TicketAdminPage';
 import TicketsStats from './pages/Tickets/TicketsStats';
 import TicketGuide from './pages/Tickets/TicketGuide';
+import ProjetGuide from './pages/ProjetGuide';
 import ChatEcole from './pages/Tickets/ChatEcole';
 import AdminGED from './pages/AdminGED';
 import PublicTicketReply from './pages/PublicTicketReply';
@@ -223,6 +224,9 @@ function App() {
         <Route path="/projets-log" element={<PrivateRoute path="/portefeuille-projets"><LogProjets /></PrivateRoute>} />
         <Route path="/planning-general" element={<PrivateRoute path="/portefeuille-projets"><PlanningGeneral /></PrivateRoute>} />
         <Route path="/projets" element={<Navigate to="/portefeuille-projets" replace />} />
+        <Route path="/projets/guide" element={<PrivateRoute path="/portefeuille-projets"><ProjetGuide /></PrivateRoute>} />
+        <Route path="/projets/guide/note-dg" element={<PrivateRoute path="/portefeuille-projets"><ProjetGuide /></PrivateRoute>} />
+        <Route path="/projets/guide/trames" element={<PrivateRoute path="/portefeuille-projets"><ProjetGuide /></PrivateRoute>} />
         <Route path="/projets/:id" element={<PrivateRoute path="/portefeuille-projets"><ProjetDetail /></PrivateRoute>} />
         <Route path="/projets/nouveau" element={<PrivateRoute path="/portefeuille-projets"><PortefeuilleProjets /></PrivateRoute>} />
         
