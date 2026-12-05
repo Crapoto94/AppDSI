@@ -44,6 +44,19 @@ const APP_SCHEMAS = [
   'projets',
   'transcript',
   'finance',
+  'hub_budget_prep',
+  'hub_deploiements',
+  'hub_entretiens',
+  'hub_notes',
+  'hub_parapheur',
+  'hub_parc',
+  'hub_prets',
+  'hub_reseau',
+  'hub_stocks',
+  'hub_telecom',
+  'hub_vols',
+  'reunions_service',
+  'journal',   // requis par les déclencheurs des tables hub_tickets
 ];
 
 /** True if a PostgreSQL client binary (pg_dump/psql) can actually be spawned. */
@@ -91,7 +104,8 @@ async function tableColumns(schema, name) {
 
 /** Dumps the whole database (data only) to an NDJSON file. */
 async function jsDumpToFile(filePath, schemas = APP_SCHEMAS) {
-  const tables = await listTables(schemas);
+  // Le journal SQL n'est pas repris en NDJSON : une restauration effacerait les traces récentes.
+  const tables = await listTables(schemas.filter(s => s !== 'journal'));
   const out = fs.createWriteStream(filePath, { encoding: 'utf8' });
 
   // Single persistent error handler (avoids leaking a listener per write()).

@@ -368,6 +368,12 @@ export default function SecurityMenu() {
             <li className="sec-mono"><span>Base</span><code>{status?.postgres?.database || 'N/A'}</code></li>
             <li><span>Méthode</span><strong title={status?.postgres?.method === 'pg_dump' ? 'Outils client PostgreSQL détectés' : 'Fallback JavaScript (pg_dump non installé)'}>{status?.postgres?.method === 'pg_dump' ? 'pg_dump (.sql)' : status?.postgres?.method === 'js' ? 'JS (.ndjson)' : 'N/A'}</strong></li>
           </ul>
+          {status?.postgres?.method === 'js' && (
+            <p role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: 8, padding: '8px 10px', fontSize: 13, margin: '8px 0' }}>
+              Sauvegarde incomplète : <code>pg_dump</code> n'est pas installé. Le fichier .ndjson ne contient que les données,
+              les clés, numérotations et liens ne seraient pas restaurés.
+            </p>
+          )}
         </div>
         <div className="sec-stat-card">
           <div className="sec-stat-head"><span className="sec-dot" style={{ background: '#8b5cf6' }} /><HardDrive size={18} color="#8b5cf6" /><h3>Stockage fichiers</h3></div>

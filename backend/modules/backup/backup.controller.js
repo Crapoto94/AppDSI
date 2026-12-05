@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { promisify } = require('util');
 const { execFile } = require('child_process');
@@ -28,6 +29,12 @@ const AUTO_CFG_KEY = 'backup.auto_config';
 
 // Clé de la sélection des schémas PostgreSQL à sauvegarder (SQLite app_settings).
 const SCHEMAS_CFG_KEY = 'backup.schemas';
+const SCHEMAS_KNOWN_KEY = 'backup.schemas_known';
+// Liste proposée quand les choix ont été enregistrés avant SCHEMAS_KNOWN_KEY.
+const SCHEMAS_HISTORIQUES = ['public', 'hub', 'hub_tickets', 'hub_consommables', 'hub_contrats', 'hub_copieurs',
+  'hub_rencontres', 'hub_calendrier', 'hub_docs', 'glpi', 'oracle', 'magapp', 'projets', 'transcript', 'finance'];
+// Les déclencheurs de hub_tickets appellent des fonctions du schéma journal.
+const withJournal = list => (list.includes('hub_tickets') && !list.includes('journal') ? [...list, 'journal'] : list);
 
 // Schémas exclus par défaut de la sauvegarde (données volumineuses/synchronisées
 // régénérées par ailleurs). GLPI est un miroir de synchro -> non sauvegardé par défaut.
@@ -48,13 +55,16 @@ async function getSelectedSchemas() {
       if (row && row.setting_value) {
         const sel = JSON.parse(row.setting_value);
         if (Array.isArray(sel)) {
-          const filtered = all.filter(s => sel.includes(s));
-          if (filtered.length) return filtered;
+          // Un schéma ajouté après l'enregistrement du choix est inclus d'office.
+          const known = await db.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', SCHEMAS_KNOWN_KEY);
+          const connus = known?.setting_value ? JSON.parse(known.setting_value) : SCHEMAS_HISTORIQUES;
+          const filtered = all.filter(s => sel.includes(s) || !connus.includes(s));
+          if (filtered.length) return withJournal(filtered);
         }
       }
     } catch (e) { /* config absente/invalide -> défaut */ }
   }
-  return all.filter(s => !DEFAULT_EXCLUDED_SCHEMAS.includes(s));
+  return withJournal(all.filter(s => !DEFAULT_EXCLUDED_SCHEMAS.includes(s)));
 }
 
 /** Persiste la sélection des schémas (intersection avec les schémas connus). */
@@ -68,6 +78,12 @@ async function saveSelectedSchemas(schemas) {
      VALUES (?, ?, ?)
      ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, description = excluded.description`,
     [SCHEMAS_CFG_KEY, JSON.stringify(valid), 'Schémas PostgreSQL à sauvegarder']
+  );
+  await db.run(
+    `INSERT INTO app_settings (setting_key, setting_value, description)
+     VALUES (?, ?, ?)
+     ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value`,
+    [SCHEMAS_KNOWN_KEY, JSON.stringify(jsdump.APP_SCHEMAS), 'Schémas proposés lors du dernier choix']
   );
   return valid;
 }
@@ -210,6 +226,7 @@ async function buildPostgresLog() {
   L.push(`Schémas sauvegardés : ${schemas.join(', ')}`);
   const excluded = jsdump.APP_SCHEMAS.filter(s => !schemas.includes(s));
   if (excluded.length) L.push(`Schémas EXCLUS      : ${excluded.join(', ')}`);
+  if (!hasTools) L.push(`ATTENTION     : ${AVERTISSEMENT_NDJSON}`);
   L.push('');
   L.push(`Schémas : ${bySchema.size}   Tables : ${rows.length}   Lignes (≈) : ${totalRows.toLocaleString('fr-FR')}   Taille tables sauvegardées : ${fmtBytes(totalBytes)}`);
   L.push('');
@@ -362,6 +379,7 @@ async function exportPostgres(req, res) {
         `--port=${pgConfig.port}`,
         `--username=${pgConfig.user}`,
         '--no-password',
+        '--clean', '--if-exists', // permet de restaurer sur une base existante
         // Restreint le dump aux schémas sélectionnés (exclut ODP & co. du
         // serveur mutualisé, ainsi que les schémas désélectionnés dans l'UI).
         ...schemas.map(s => `--schema=${s}`),
@@ -500,6 +518,27 @@ async function importSqlite(req, res) {
   }
 }
 
+const AVERTISSEMENT_NDJSON = 'Attention : le format .ndjson ne contient que les données. '
+  + 'Les clés, numérotations et liens ne sont pas restaurés.';
+
+/**
+ * Adapte un dump SQL avant restauration : les déclencheurs d'événement du journal
+ * bloqueraient la suppression de leurs fonctions (le serveur les recrée au démarrage),
+ * et le schéma « public » existe toujours dans la base cible.
+ */
+async function prepareSqlRestore(source, target) {
+  const out = fs.createWriteStream(target, { encoding: 'utf8' });
+  const done = new Promise((resolve, reject) => { out.on('finish', resolve); out.on('error', reject); });
+  out.write('DROP EVENT TRIGGER IF EXISTS journal_structure;\nDROP EVENT TRIGGER IF EXISTS journal_drop;\n');
+  const lines = require('readline').createInterface({ input: fs.createReadStream(source, { encoding: 'utf8' }), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (/^(DROP SCHEMA IF EXISTS|DROP SCHEMA|CREATE SCHEMA) public;$/.test(line)) continue;
+    if (!out.write(line + '\n')) await new Promise(r => out.once('drain', r));
+  }
+  out.end();
+  await done;
+}
+
 /**
  * Import PostgreSQL backup. Auto-detects the format:
  *  - NDJSON dump (.ndjson) produced by the JS fallback  -> restored in pure JS
@@ -507,6 +546,7 @@ async function importSqlite(req, res) {
  */
 async function importPostgres(req, res) {
   const dumpFile = req.file ? req.file.path : null;
+  let prepared = null;
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -525,7 +565,7 @@ async function importPostgres(req, res) {
       try { fs.unlinkSync(dumpFile); } catch (e) {}
       return res.json({
         success: true,
-        message: `Restauration JS terminée : ${stats.rows} lignes sur ${stats.tables} tables.`
+        message: `Restauration JS terminée : ${stats.rows} lignes sur ${stats.tables} tables. ${AVERTISSEMENT_NDJSON}`
       });
     }
 
@@ -541,23 +581,30 @@ async function importPostgres(req, res) {
     }
 
     const pgConfig = getPgConfig();
+    prepared = `${dumpFile}.restore.sql`;
+    await prepareSqlRestore(dumpFile, prepared);
     const args = [
       `--host=${pgConfig.host}`,
       `--port=${pgConfig.port}`,
       `--username=${pgConfig.user}`,
       '--no-password',
       `--dbname=${pgConfig.database}`,
-      `--file=${dumpFile}`
+      // Tout ou rien : la première erreur annule l'ensemble de la restauration.
+      '--set=ON_ERROR_STOP=1',
+      '--single-transaction',
+      '--quiet',
+      `--output=${os.devNull}`,
+      `--file=${prepared}`
     ];
     const env = { ...process.env, PGPASSWORD: pgConfig.password };
     await execFileAsync(pgBin('psql'), args, { env, maxBuffer: 64 * 1024 * 1024 });
 
-    try { fs.unlinkSync(dumpFile); } catch (e) {}
-    res.json({ success: true, message: 'PostgreSQL restauré via psql.' });
+    try { fs.unlinkSync(dumpFile); fs.unlinkSync(prepared); } catch (e) {}
+    res.json({ success: true, message: 'PostgreSQL restauré via psql. Redémarrez le serveur.' });
   } catch (error) {
     console.error('PostgreSQL import error:', error);
-    if (dumpFile) { try { fs.unlinkSync(dumpFile); } catch (e) {} }
-    res.status(500).json({ error: pgToolError(error, 'psql') });
+    for (const f of [dumpFile, prepared]) { if (f) { try { fs.unlinkSync(f); } catch (e) {} } }
+    res.status(500).json({ error: `Restauration annulée, rien n'a été modifié : ${pgToolError(error, 'psql')}` });
   }
 }
 
@@ -711,6 +758,7 @@ async function createGlobalBackupFile() {
       `--port=${pgConfig.port}`,
       `--username=${pgConfig.user}`,
       '--no-password',
+      '--clean', '--if-exists',
       ...schemas.map(s => `--schema=${s}`),
       `--file=${dumpFile}`,
       pgConfig.database

@@ -7,7 +7,9 @@ WORKDIR /app
 # par node-gyp lorsque le binaire pré-compilé n'est pas dispo (fallback source).
 # net-snmp-tools pour les tests SNMP des copieurs
 # tzdata : nécessaire pour que TZ=Europe/Paris soit pris en compte (Alpine est en UTC sans ça)
-RUN apk add --no-cache make gcc g++ python3 py3-setuptools net-snmp-tools tzdata
+# postgresql16-client : pg_dump / psql des sauvegardes (structure + données). Même
+# version majeure que le serveur ; sans lui la sauvegarde ne contient que les données.
+RUN apk add --no-cache make gcc g++ python3 py3-setuptools net-snmp-tools tzdata postgresql16-client
 
 # Copier les fichiers de package et installer les dépendances
 COPY package*.json ./
