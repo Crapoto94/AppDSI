@@ -1,8 +1,32 @@
 {
   "module": "del-ivry",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.3.0",
+      "date": "2026-12-06",
+      "commit": "c877f40c",
+      "groups": {
+        "nouveautes": [
+          "Menu à gauche, tableau de bord des dernières analyses, assistant (je veux… / où ?), afficher le quai, dates des analyses mail gardées, icône (i) d'explication"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-12-06",
+      "commit": "e61ad97f",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Santé et article 9 classés sensibles seulement près d'une personne identifiable, explication du classement de chaque document"
+        ]
+      }
+    },
     {
       "version": "0.2.0",
       "date": "2026-12-06",
