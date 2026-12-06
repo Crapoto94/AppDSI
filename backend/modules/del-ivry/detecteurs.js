@@ -356,8 +356,10 @@ function chainesPdf(c) {
                 t.push(ch); k++;
             }
             const chaine = t.join('');
+            // Du texte : peu d'octets de contrôle, et surtout des lettres, chiffres et espaces (pas une soupe de signes).
             const illisibles = (chaine.match(/[\x00-\x08\x0e-\x1f\x7f-\x9f]/g) || []).length;
-            if (!chaine.length || illisibles / chaine.length < 0.2) sortie.push(chaine);
+            const lisibles = (chaine.match(/[A-Za-z0-9À-ÿ\s]/g) || []).length;
+            if (!chaine.length || (illisibles / chaine.length < 0.05 && (chaine.length < 4 || lisibles / chaine.length >= 0.6))) sortie.push(chaine);
             j = k + 1;
             if (j > et) { const e2 = c.indexOf('ET', j); et = e2 < 0 ? n : e2; }
         }
@@ -377,8 +379,15 @@ function textePdf(buf) {
         if (fin < 0 || fin - debut > 8 * 1024 * 1024) continue;
         let flux = buf.subarray(debut, fin);
         try { flux = zlib.inflateSync(flux); } catch { continue; }
+        // Un flux de contenu de page est écrit en opérateurs ASCII (BT … Tf … Tj … ET). Une image, une police ou un
+        // profil de couleur compressés sont binaires : les octets « T » et « j » y apparaissent par hasard et
+        // donnaient des centaines de milliers de caractères de bruit (fausses adresses, faux numéros).
+        const tete = flux.subarray(0, 4096);
+        let ascii = 0;
+        for (const b of tete) if (b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127)) ascii++;
+        if (!tete.length || ascii / tete.length < 0.9) continue;
         const c = flux.toString('latin1');
-        if (!/T[Jj]/.test(c)) continue;
+        if (!/\bBT\b/.test(c) || !/\bT[Jj]\b/.test(c)) continue;
         morceaux.push(chainesPdf(c));
         morceaux.push('\n');
         total += c.length;
