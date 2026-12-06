@@ -235,6 +235,40 @@ function analyserTexte(texte) {
 }
 
 // ---------------------------------------------------------------- PDF (texte simple, approximatif)
+// Chaînes « ( … ) » des blocs de texte BT … ET d'un flux PDF, en une seule passe (temps linéaire). Une expression
+// régulière sur un gros flux contenant une parenthèse non fermée reparcourt tout le flux à chaque « ( » (temps
+// quadratique) : c'est ce qui bloquait le serveur sur certaines pièces jointes.
+function chainesPdf(c) {
+    const sortie = [];
+    const n = c.length;
+    let i = 0;
+    while (i < n) {
+        const bt = c.indexOf('BT', i);
+        if (bt < 0) break;
+        let et = c.indexOf('ET', bt + 2);
+        if (et < 0) et = n;
+        let j = bt + 2;
+        while (j < et) {
+            if (c[j] !== '(') { j++; continue; }
+            let prof = 1, k = j + 1;
+            const t = [];
+            while (k < n && prof > 0) {
+                const ch = c[k];
+                if (ch === '\\' && k + 1 < n) { t.push(c[k + 1] === 'n' ? ' ' : c[k + 1]); k += 2; continue; }
+                if (ch === '(') prof++;
+                else if (ch === ')' && --prof === 0) break;
+                t.push(ch); k++;
+            }
+            sortie.push(t.join(''));
+            j = k + 1;
+            if (j > et) { const e2 = c.indexOf('ET', j); et = e2 < 0 ? n : e2; }
+        }
+        sortie.push(' ');
+        i = et + 2;
+    }
+    return sortie.join('');
+}
+
 function textePdf(buf) {
     const morceaux = [];
     const s = buf.toString('latin1');
@@ -247,10 +281,7 @@ function textePdf(buf) {
         try { flux = zlib.inflateSync(flux); } catch { continue; }
         const c = flux.toString('latin1');
         if (!/T[Jj]/.test(c)) continue;
-        for (const t of c.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj|\[((?:\\.|[^\]])*)\]\s*TJ/g)) {
-            const brut = t[1] ?? (t[2].match(/\(((?:\\.|[^\\)])*)\)/g) || []).map((x) => x.slice(1, -1)).join('');
-            morceaux.push(brut.replace(/\\([()\\])/g, '$1'));
-        }
+        morceaux.push(chainesPdf(c));
         morceaux.push('\n');
         total += c.length;
         if (total > 20 * 1024 * 1024) break;
