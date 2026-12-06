@@ -221,11 +221,25 @@ function personnesDe(t, nirPositions) {
     if (nirPositions.length) vus['n° de sécurité sociale'] = nirPositions.length;
     return { positions: positions.sort((a, b) => a - b), vus };
 }
+/** Rang de la personne repérée la plus proche (à moins de PROXIMITE caractères), ou -1. personnes est trié. */
 function procheDe(pos, personnes) {
-    // personnes triées : recherche dichotomique de la plus proche
     let lo = 0, hi = personnes.length - 1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (personnes[m] < pos) lo = m + 1; else hi = m - 1; }
-    return (lo < personnes.length && personnes[lo] - pos <= PROXIMITE) || (lo > 0 && pos - personnes[lo - 1] <= PROXIMITE);
+    const apres = lo < personnes.length ? personnes[lo] - pos : Infinity;
+    const avant = lo > 0 ? pos - personnes[lo - 1] : Infinity;
+    if (Math.min(apres, avant) > PROXIMITE) return -1;
+    return apres <= avant ? lo : lo - 1;
+}
+// Un document parle de données sensibles d'une personne quand ces termes la concernent vraiment :
+// une bonne part des occurrences près d'une personne (lettre, certificat, compte rendu individuel), ou plusieurs
+// personnes différentes concernées (liste de cas). Un guide général qui cite une fois un auteur ou un ministre ne
+// suffit pas : ses dizaines d'occurrences sont, pour l'essentiel, loin de toute personne.
+const PART_MIN = 0.3, PERSONNES_MIN = 3;
+function lienPersonnes(positions, pers) {
+    const proches = positions.map((p) => procheDe(p, pers.positions)).filter((i) => i >= 0);
+    const personnes = new Set(proches).size;
+    const part = positions.length ? proches.length / positions.length : 0;
+    return { lies: proches.length, total: positions.length, personnes, lie: proches.length >= 2 && (part >= PART_MIN || personnes >= PERSONNES_MIN) };
 }
 const masquer = (v, garder = 3) => { const s = String(v).replace(/\s/g, ''); return s.slice(0, 4) + ' **** ' + s.slice(-garder); };
 
@@ -259,8 +273,9 @@ function analyserTexte(texte) {
     const occ = [...sante.values()].reduce((a, b) => a + b, 0);
     if (sante.size >= 3 && occ >= 4) {
         r.preuves.sante = [...sante].sort((a, b) => b[1] - a[1]).slice(0, 8);
-        r.preuves.santeLies = posSante.filter((p) => procheDe(p, pers.positions)).length;
-        if (r.preuves.santeLies >= 2) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
+        const l = lienPersonnes(posSante, pers);
+        r.preuves.santeLies = l.lies; r.preuves.santeLien = l;
+        if (l.lie) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
         else r.santeGeneral = occ;
     }
     for (const [cat, termes] of Object.entries(ART9)) {
@@ -269,9 +284,9 @@ function analyserTexte(texte) {
         const n = [...tr.values()].reduce((a, b) => a + b, 0);
         if (tr.size >= 2 || n >= 3) {
             r.preuves.art9[cat] = [...tr].sort((a, b) => b[1] - a[1]).slice(0, 6);
-            const lies = pos.filter((p) => procheDe(p, pers.positions)).length;
-            r.preuves.art9Lies[cat] = lies;
-            if (lies >= 2) r.art9[cat] = n; else r.art9General[cat] = n;
+            const l = lienPersonnes(pos, pers);
+            r.preuves.art9Lies[cat] = l;
+            if (l.lie) r.art9[cat] = n; else r.art9General[cat] = n;
         }
     }
     return r;
@@ -377,9 +392,8 @@ function conclure(t, listes = []) {
     if (t.mdp || t.courriels >= 30 || t.telephones >= 30) niveau = Math.max(niveau, 1);
     if (t.mdp) niveau = Math.max(niveau, 2);
     if (t.iban || t.carte || t.nir || t.sante || Object.keys(t.art9).length) niveau = 3;
-    // Thème de santé ou d'opinion sans personne identifiable : à vérifier seulement.
-    const general = [t.santeGeneral ? 'santé' : null, ...Object.keys(t.art9General || {}).map((k) => (k === 'judiciaire' ? 'judiciaire' : `art. 9 : ${k}`))].filter(Boolean);
-    if (general.length) { niveau = Math.max(niveau, 1); for (const g of general) types.push(`${g} (sujet général)`); }
+    // Un thème de santé ou d'opinion qui ne vise personne (guide, procédure, article) n'est pas une donnée personnelle :
+    // il ne suffit pas à signaler le document. S'il est signalé pour une autre raison, l'explication le mentionne.
     if (!niveau) return null;
     return { niveau, types, listes, texte: t, raisons: raisons(t, listes, niveau) };
 }
@@ -390,16 +404,18 @@ function raisons(t, listes, niveau) {
     const out = [];
     const p = t.preuves || {};
     const pers = Object.entries(p.personnes || {}).map(([k, n]) => `${k} ×${n}`).join(', ');
+    const detail = (l) => (!l || !l.total ? '' : !l.lies ? `aucune des ${l.total} occurrences n'est près d'une personne identifiable` : `${l.lies} occurrence${l.lies > 1 ? 's' : ''} sur ${l.total} près d'une personne identifiable, ${l.personnes} personne${l.personnes > 1 ? 's' : ''} différente${l.personnes > 1 ? 's' : ''}`);
     if (t.iban) out.push(`${t.iban} IBAN valide${t.iban > 1 ? 's' : ''} (clé de contrôle vérifiée) : coordonnées bancaires.`);
     if (t.carte) out.push(`${t.carte} numéro${t.carte > 1 ? 's' : ''} de carte bancaire valide${t.carte > 1 ? 's' : ''} (contrôle de Luhn).`);
     if (t.nir) out.push(`${t.nir} numéro${t.nir > 1 ? 's' : ''} de sécurité sociale valide${t.nir > 1 ? 's' : ''} (clé vérifiée).`);
     if (t.mdp) out.push(`${t.mdp} mot${t.mdp > 1 ? 's' : ''} de passe écrit${t.mdp > 1 ? 's' : ''} en clair (« mot de passe : … »).`);
-    if (t.sante) out.push(`Termes de santé (${fois(p.sante)}) dont ${p.santeLies} à moins de ${PROXIMITE} caractères d'une personne identifiable (${pers}) : donnée de santé concernant une personne, donc sensible.`);
-    else if (t.santeGeneral) out.push(`Termes de santé (${fois(p.sante)}) mais ${pers ? `seulement ${p.santeLies} près d'une personne identifiable (${pers})` : 'aucune personne identifiable dans le texte'} : probablement un sujet de santé en général. Non classé sensible ; à vérifier si le document parle de quelqu'un.`);
+    if (t.sante) out.push(`Termes de santé (${fois(p.sante)}) : ${detail(p.santeLien)} (${pers}). Ils concernent des personnes : donnée de santé, donc sensible.`);
+    else if (t.santeGeneral) out.push(`Termes de santé (${fois(p.sante)}) : ${pers ? detail(p.santeLien) : 'aucune personne identifiable dans le texte'}. Le document parle de santé en général, pas d'une personne : ce n'est pas une donnée personnelle.`);
     for (const [k, l] of Object.entries(p.art9 || {})) {
         const nom = k === 'judiciaire' ? 'Termes judiciaires' : `Termes « ${k} » (article 9 du RGPD)`;
-        if (t.art9[k]) out.push(`${nom} (${fois(l)}) à proximité d'une personne identifiable (${pers}) : donnée sensible.`);
-        else out.push(`${nom} (${fois(l)}) sans personne identifiable à proximité : sujet général, à vérifier.`);
+        const li = p.art9Lies?.[k];
+        if (t.art9[k]) out.push(`${nom} (${fois(l)}) : ${detail(li)} (${pers}). Ils concernent des personnes : donnée sensible.`);
+        else out.push(`${nom} (${fois(l)}) : ${li?.lies ? detail(li) : 'aucune personne identifiable à proximité'}. Sujet général, pas une information sur quelqu'un : ce n'est pas une donnée personnelle.`);
     }
     for (const l of listes) out.push(`Tableau${l.feuille ? ` « ${l.feuille} »` : ''} de ${l.lignes} lignes avec des colonnes de type ${l.colonnes.join(', ')} : liste de personnes${l.niveau >= 3 ? ' avec des données sensibles ou des identifiants' : ''}.`);
     if (t.courriels >= 30) out.push(`${t.courriels} adresses mail.`);
