@@ -2,7 +2,7 @@
  * Del-Ivry (/api/del-ivry) : ménage et analyse RGPD de la boîte mail de l'agent connecté, et
  * informations sur son poste (Studio IRS d'abord ; les fichiers viennent de l'agent local du poste).
  *
- * Accès : en phase de test, agents BETA de MagApp (magapp.beta_users) et administrateurs.
+ * Accès : en phase de test, agents BETA de MagApp (magapp.beta_users), administrateurs et superviseurs de la DSI.
  */
 'use strict';
 const fs = require('fs');
@@ -17,7 +17,7 @@ const router = express.Router();
 router.use(authenticateJWT);
 
 async function autorise(user) {
-    if (['admin', 'superadmin'].includes(user.role)) return true;
+    if (['admin', 'superadmin', 'supervisor'].includes(user.role)) return true; // DSI : administrateurs et superviseurs
     const b = await pgDb.get(
         `SELECT 1 FROM magapp.beta_users WHERE (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(?))
             OR (username IS NOT NULL AND username <> '' AND LOWER(username) = LOWER(?)) LIMIT 1`,
@@ -46,7 +46,8 @@ router.get('/version', (req, res) => {
 
 router.get('/access', async (req, res) => {
     const ok = !!req.user?.email && await autorise(req.user).catch(() => false);
-    res.json({ allowed: ok, email: ok ? req.user.email : undefined });
+    if (!ok) console.log(`[DEL-IVRY] accès refusé à ${req.user?.username || '?'} (rôle ${req.user?.role || '?'}${req.user?.email ? '' : ', sans e-mail'}) : ni administrateur ou superviseur DSI, ni agent BETA`);
+    res.json({ allowed: ok, email: ok ? req.user.email : undefined, raison: ok ? undefined : (!req.user?.email ? 'sans_email' : 'ni_admin_ni_beta') });
 });
 
 // Droits de l'application Microsoft 365 (la mise à la corbeille demande Mail.ReadWrite).
