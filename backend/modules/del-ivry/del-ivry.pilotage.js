@@ -40,7 +40,8 @@ async function enregistrerBilan(user, corps) {
     if (d.sensibles == null) chiffres.sensibles = null;
     chiffres.niveaux = Object.fromEntries([1, 2, 3].map((n) => [n, entier(d.niveaux?.[n], 1e7)]));
     chiffres.types = Object.fromEntries(Object.entries(d.types && typeof d.types === 'object' ? d.types : {}).slice(0, 20).map(([k, v]) => [nomType(k), entier(v, 1e7)]).filter(([k]) => k));
-    await pgDb.run(`INSERT INTO magapp.del_ivry_postes (poste, cible, username, email, fin, chiffres, recu) VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0), $6, now())
+    // pgDb.all et non pgDb.run : run ajoute « RETURNING id » aux INSERT, et cette table n'a pas de colonne id.
+    await pgDb.all(`INSERT INTO magapp.del_ivry_postes (poste, cible, username, email, fin, chiffres, recu) VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0), $6, now())
         ON CONFLICT (poste, cible) DO UPDATE SET username = EXCLUDED.username, email = EXCLUDED.email, fin = EXCLUDED.fin, chiffres = EXCLUDED.chiffres, recu = now()
         WHERE magapp.del_ivry_postes.fin < EXCLUDED.fin`, [poste, cible, user.username || null, user.email || null, fin, JSON.stringify(chiffres)]);
     return { ok: true };
@@ -95,6 +96,8 @@ const PAS_UNE_BASE = /odbc|ole ?db|driver|connector|native client|management stu
 const SEVERITES = ['critical', 'high', 'medium', 'low'];
 const CACHE_MS = 30 * 60 * 1000;
 let cache = null, enCours = null;
+// Avancée de la collecte en cours (affichée à l'écran) : étape, serveurs lus / à lire.
+const avancee = { etape: '', faits: 0, total: 0, debut: 0 };
 
 async function enParallele(liste, n, fn) {
     let i = 0;
@@ -130,6 +133,8 @@ async function toutLire(cfg, chemin, params) {
 }
 
 async function chargerServeurs(cfg) {
+    Object.assign(avancee, { etape: 'liste des serveurs', faits: 0, total: 0, debut: Date.now() });
+    console.log('[DEL-IVRY] serveurs : collecte Studio IRS lancée');
     const hotes = await lireIrs(cfg, 'hosts');
     const postes = await studioIrs.listDesktops(cfg).catch(() => []);
     const mesures = await lireIrs(cfg, 'hosts/metrics/latest').catch(() => []);
@@ -139,6 +144,7 @@ async function chargerServeurs(cfg) {
     const serveurs = hotes.filter((h) => !idsPostes.has(h.id) && !/windows 1[01]/i.test(h.os_name || ''));
     const mesureDe = new Map(mesures.map((m) => [m.host_id, m]));
     const sortie = [];
+    Object.assign(avancee, { etape: 'serveurs', total: serveurs.length });
     await enParallele(serveurs, 3, async (h) => {
         const lire = (p, q) => toutLire(cfg, p, q).catch(() => null);
         const paquets = await lire('patches', { host_id: h.id });
@@ -149,6 +155,7 @@ async function chargerServeurs(cfg) {
         const nbVulns = Object.fromEntries(SEVERITES.map((s) => [s, 0]));
         let kev = 0;
         for (const v of vulns || []) { if (v.status && v.status !== 'open') continue; if (nbVulns[v.severity] !== undefined) nbVulns[v.severity]++; if (v.is_kev) kev++; }
+        avancee.faits++;
         sortie.push({
             id: h.id, nom: h.display_name || h.hostname, os: [h.os_name, h.os_version].filter(Boolean).join(' '), famille: h.os_family || null,
             tenant: h.tenant_name || null, statut: h.status || null, vu: h.last_seen_at || null,
@@ -160,6 +167,7 @@ async function chargerServeurs(cfg) {
             alertes,
         });
     });
+    console.log(`[DEL-IVRY] serveurs : ${sortie.length} serveurs lus en ${Math.round((Date.now() - avancee.debut) / 1000)} s`);
     sortie.sort((a, b) => (b.vulns?.critical || 0) - (a.vulns?.critical || 0) || (b.disqueMax || 0) - (a.disqueMax || 0) || String(a.nom).localeCompare(String(b.nom)));
     const somme = (f) => sortie.reduce((x, s) => x + (f(s) || 0), 0);
     return {
@@ -189,10 +197,12 @@ async function serveurs(rafraichir) {
     const perime = !cache || Date.now() - cache.maj >= CACHE_MS;
     if ((perime || rafraichir) && !enCours) {
         derniereErreur = null;
-        enCours = chargerServeurs(cfg).then((r) => { cache = r; }).catch((e) => { derniereErreur = `Studio IRS : ${e.message}`; console.error('[DEL-IVRY] serveurs :', e.message); }).finally(() => { enCours = null; });
+        // Au plus 4 min : au-delà, la collecte est abandonnée (Studio IRS trop lent ou qui limite le débit).
+        const limite = new Promise((_, non) => setTimeout(() => non(new Error('collecte trop longue (plus de 4 min), réessayez plus tard')), 4 * 60 * 1000));
+        enCours = Promise.race([chargerServeurs(cfg), limite]).then((r) => { cache = r; }).catch((e) => { derniereErreur = `Studio IRS : ${e.message}`; console.error('[DEL-IVRY] serveurs :', e.message); }).finally(() => { enCours = null; });
     }
-    if (!cache) return derniereErreur && !enCours ? { source: null, raison: derniereErreur } : { source: 'Studio IRS', enCours: true };
-    return { source: 'Studio IRS', ...cache, enCours: !!enCours, avertissement: derniereErreur || undefined };
+    if (!cache) return derniereErreur && !enCours ? { source: null, raison: derniereErreur } : { source: 'Studio IRS', enCours: true, avancee };
+    return { source: 'Studio IRS', ...cache, enCours: !!enCours, avancee: enCours ? avancee : undefined, avertissement: derniereErreur || undefined };
 }
 
 module.exports = { estDpo, enregistrerBilan, postes, serveurs };

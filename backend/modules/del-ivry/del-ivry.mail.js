@@ -329,7 +329,8 @@ function chiffresRgpd(r) {
 }
 function archiver(username, analyse, fin, chiffres) {
     if (!username) return;
-    pgDb.run(`INSERT INTO magapp.del_ivry_mail (username, nature, fin, chiffres) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4)
+    // pgDb.all et non pgDb.run : run ajoute « RETURNING id » aux INSERT, et cette table n'a pas de colonne id.
+    pgDb.all(`INSERT INTO magapp.del_ivry_mail (username, nature, fin, chiffres) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4)
               ON CONFLICT (username, nature) DO UPDATE SET fin = EXCLUDED.fin, chiffres = EXCLUDED.chiffres`, [username, analyse, fin, JSON.stringify(chiffres)])
         .catch((e) => console.error('[DEL-IVRY] archive mail :', e.message));
 }

@@ -19,7 +19,7 @@ interface LigneServeur {
   logiciels: number | null; maj: number | null; bases: { nom: string; version: string; nouvelle: string | null }[]; vulns: Record<string, number> | null; kev: number; alertes: number | null;
 }
 interface DonneesServeurs {
-  source: string | null; raison?: string; enCours?: boolean; avertissement?: string; maj?: number;
+  source: string | null; raison?: string; enCours?: boolean; avertissement?: string; maj?: number; avancee?: { etape: string; faits: number; total: number; debut: number };
   resume?: { serveurs: number; enLigne: number; disquesPleins: number; octets: number; capacite: number; vulnsCritiques: number; vulnsHautes: number; kev: number; maj: number; avecBases: number; alertes: number; dlp: { decouvertes: number | null; fichiersCritiques: number | null } | null; conformite: number | null };
   serveurs?: LigneServeur[];
 }
@@ -149,8 +149,9 @@ export function PilotageServeurs() {
     api<DonneesServeurs>(`/dpo/serveurs${rafraichir ? '?rafraichir=1' : ''}`).then(setD).catch((e) => setErreur((e as Error).message));
   }, []);
   useEffect(() => { charger(); }, [charger]);
-  // Collecte Studio IRS en cours (jusqu'à une minute) : on redemande toutes les 5 s.
-  useEffect(() => { if (!d?.enCours) return; const t = setTimeout(() => charger(), 5000); return () => clearTimeout(t); }, [d, charger]);
+  // Collecte Studio IRS en cours : on redemande toutes les 4 s tant qu'elle tourne.
+  const enCours = !!d?.enCours;
+  useEffect(() => { if (!enCours) return; const t = setInterval(() => charger(), 4000); return () => clearInterval(t); }, [enCours, charger]);
 
   const lignes = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -162,7 +163,17 @@ export function PilotageServeurs() {
   if (erreur) return <Erreur texte={erreur} />;
   if (!d) return <div style={{ color: '#64748b', display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={16} className="spin" /> Chargement…</div>;
   if (!d.source) return <Erreur texte={d.raison || 'Studio IRS indisponible'} />;
-  if (!d.resume) return <div style={{ ...styles.carte, color: '#0f5f80', display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={16} className="spin" /> Collecte des remontées des serveurs dans Studio IRS (jusqu'à une minute)…</div>;
+  if (!d.resume) {
+    const a = d.avancee;
+    return (
+      <div style={{ ...styles.carte, color: '#0f5f80', display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Loader2 size={16} className="spin" />
+        Collecte des remontées des serveurs dans Studio IRS (une à deux minutes)…
+        {a?.total ? ` ${fmtNb(a.faits)} / ${fmtNb(a.total)} serveurs lus` : a?.etape ? ` ${a.etape}…` : ''}
+        {a?.debut ? <span style={{ color: '#94a3b8' }}> · {Math.round((Date.now() - a.debut) / 1000)} s</span> : null}
+      </div>
+    );
+  }
   const r = d.resume;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
