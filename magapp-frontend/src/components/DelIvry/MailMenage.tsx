@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, PackagePlus } from 'lucide-react';
 import Treemap, { type Noeud } from './Treemap';
 import Quai, { type Lot } from './Quai';
+import { Filtres, Reglage, Choix, selectMenu } from './Filtres';
 import ArrierePlan from './ArrierePlan';
 import { api, couleurDe, fmtTaille, fmtNb, fmtDuree, fmtJour, styles } from './commun';
 
@@ -141,23 +142,23 @@ export default function MailMenage() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 300px', gap: 16 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-        <div style={{ ...styles.carte, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: 10 }}>
-          <select value={axe} onChange={(e) => { setAxe(e.target.value as Axe); setSelection(null); }} style={{ padding: 6, borderRadius: 8, border: '1px solid #cbd5e1' }}>
-            {Object.entries(AXES).map(([k, a]) => <option key={k} value={k}>{a.label}</option>)}
-          </select>
-          <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden' }}>
-            {(['taille', 'nombre'] as const).map((m) => (
-              <button key={m} onClick={() => setMode(m)} style={{ padding: '6px 10px', border: 'none', background: mode === m ? '#0078a4' : '#fff', color: mode === m ? '#fff' : '#334155', cursor: 'pointer', fontSize: '0.8rem' }}>{m === 'taille' ? 'Taille' : 'Nombre'}</button>
-            ))}
-          </div>
-          <select value={age} onChange={(e) => setAge(Number(e.target.value))} style={{ padding: 6, borderRadius: 8, border: '1px solid #cbd5e1' }}>
-            <option value={0}>Tous les messages</option>
-            {[1, 2, 3, 5, 10].map((a) => <option key={a} value={a}>Plus de {a} an{a > 1 ? 's' : ''}</option>)}
-          </select>
-          <label style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={pjSeules} onChange={(e) => setPjSeules(e.target.checked)} /> Avec pièce jointe</label>
-          <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: '#64748b' }}>{fmtNb(carte.lignes?.length || 0)} messages lus en {fmtDuree(carte.duree || 0)}</span>
-          <button onClick={lancer} style={{ ...styles.bouton, padding: '5px 10px' }}><RefreshCw size={14} /> Relancer</button>
-        </div>
+        <Filtres vue="mail-menage">
+          <Reglage titre="Regrouper par">
+            <Choix valeur={axe} options={Object.entries(AXES).map(([k, a]) => [k as Axe, a.label])} onChange={(v) => { setAxe(v); setSelection(null); }} />
+          </Reglage>
+          <Reglage titre="Surface des cases">
+            <Choix valeur={mode} options={[['taille', 'Taille'], ['nombre', 'Nombre de messages']]} onChange={setMode} />
+          </Reglage>
+          <Reglage titre="Ancienneté">
+            <select value={age} onChange={(e) => setAge(Number(e.target.value))} style={selectMenu}>
+              <option value={0}>Tous les messages</option>
+              {[1, 2, 3, 5, 10].map((a) => <option key={a} value={a}>Plus de {a} an{a > 1 ? 's' : ''}</option>)}
+            </select>
+          </Reglage>
+          <label style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6, color: '#334155' }}><input type="checkbox" checked={pjSeules} onChange={(e) => setPjSeules(e.target.checked)} /> Avec pièce jointe seulement</label>
+          <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{fmtNb(carte.lignes?.length || 0)} messages lus en {fmtDuree(carte.duree || 0)}</div>
+          <button onClick={lancer} style={{ ...styles.bouton, padding: '5px 10px', fontSize: '0.78rem', justifyContent: 'center' }}><RefreshCw size={14} /> Relancer l'analyse</button>
+        </Filtres>
         <div style={styles.carte}>
           <Treemap racine={racine} selection={selection} onSelection={(n, c) => { setSelection(n as NoeudMail | null); setCheminSel(c); }} auQuai={(n) => surQuai(n.cle)} />
           <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 6 }}>Clic : choisir · double-clic : entrer · zones hachurées : déjà sur le quai.</div>

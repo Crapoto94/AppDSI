@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles, HelpCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles, HelpCircle, Maximize2, Minimize2 } from 'lucide-react';
 import MailMenage from './MailMenage';
 import { MailRgpd } from './Rgpd';
 import Poste from './Poste';
@@ -7,6 +7,7 @@ import Tableau, { date, type VueDelIvry, type ResumeMail } from './Tableau';
 import QuaiVue from './QuaiVue';
 import Assistant from './Assistant';
 import Aide from './Aide';
+import { FiltresContexte } from './Filtres';
 import ModuleVersion from '../../ep/ModuleVersion';
 import { api, agent, type EtatAgent } from './commun';
 
@@ -70,14 +71,31 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
 
+  // Plein écran : la fenêtre occupe tout l'écran (et le navigateur passe en plein écran quand il le permet).
+  const cadre = useRef<HTMLDivElement>(null);
+  const [plein, setPlein] = useState(false);
+  useEffect(() => {
+    const sync = () => { if (!document.fullscreenElement) setPlein(false); };
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const basculerPlein = () => {
+    if (!plein) { setPlein(true); cadre.current?.requestFullscreen?.().catch(() => {}); }
+    else { setPlein(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  };
+  // Zone des filtres de l'écran actif, dans le menu sous l'action en cours.
+  const [zoneFiltres, setZoneFiltres] = useState<HTMLDivElement | null>(null);
+  const zone = (v: VueDelIvry) => (vue === v ? <div ref={setZoneFiltres} style={{ margin: '2px 0 8px 18px', padding: '8px 8px 8px 12px', borderLeft: '2px solid #bae6fd' }} /> : null);
+
   const iPresent = !!local?.cibles?.i?.present;
   const ecran = (v: VueDelIvry, contenu: ReactNode) => (ouvertes.has(v) ? <div key={v} style={{ display: vue === v ? 'block' : 'none' }}>{contenu}</div> : null);
   const titreMenu = (t: string) => <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.06em', padding: '12px 12px 4px' }}>{t}</div>;
 
   return (
     // Même cadre que les autres outils du MagApp (Assistant finances, Mes factures) : fenêtre sur fond flouté, en-tête blanc.
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.6)', backdropFilter: 'blur(4px)', zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
-      <div style={{ background: '#f8fafc', borderRadius: 18, width: 'min(1500px, 100%)', height: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 60px rgba(15,23,42,.45)' }}>
+    <FiltresContexte.Provider value={{ zone: zoneFiltres, vue }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.6)', backdropFilter: 'blur(4px)', zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: plein ? 0 : 12 }}>
+      <div ref={cadre} style={{ background: '#f8fafc', borderRadius: plein ? 0 : 18, width: plein ? '100%' : 'min(1500px, 100%)', height: plein ? '100vh' : '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 60px rgba(15,23,42,.45)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px', background: '#fff', borderBottom: '1px solid #e2e8f0' }}>
           <Container size={22} color="#0078a4" />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -90,6 +108,7 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             <div style={{ fontSize: 11.5, color: '#64748b' }}>Faites le ménage et repérez les données personnelles de votre boîte mail, de votre ordinateur et de votre lecteur I:</div>
           </div>
           <button type="button" style={{ ...btn, ...(vue === 'aide' ? { background: '#e0f2fe', borderColor: '#0078a4', color: '#0f5f80' } : {}) }} onClick={() => aller('aide')} title="À quoi sert Del-Ivry, comment ça marche"><HelpCircle size={15} /> Aide</button>
+          <button type="button" style={btn} onClick={basculerPlein} title={plein ? 'Revenir à la fenêtre' : 'Passer en plein écran'}>{plein ? <Minimize2 size={15} /> : <Maximize2 size={15} />} {plein ? 'Réduire' : 'Plein écran'}</button>
           <button type="button" style={btn} onClick={onClose} aria-label="Fermer"><X size={16} /></button>
         </div>
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -98,11 +117,15 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             <Entree icone={<Sparkles size={17} />} libelle="Assistant" sous="je veux… où ?" actif={vue === 'assistant'} onClick={() => aller('assistant')} />
             {titreMenu('Boîte mail')}
             <Entree icone={<Mail size={17} />} libelle="Faire le ménage" actif={vue === 'mail-menage'} onClick={() => aller('mail-menage')} sous={quand(mail?.carte?.etat, mail?.carte?.fin)} />
+            {zone('mail-menage')}
             <Entree icone={<ShieldCheck size={17} />} libelle="Analyse RGPD" actif={vue === 'mail-rgpd'} onClick={() => aller('mail-rgpd')} sous={quand(mail?.rgpd?.etat, mail?.rgpd?.fin)} />
+            {zone('mail-rgpd')}
             {titreMenu('Mes fichiers')}
             <Entree icone={<Monitor size={17} />} libelle="Mon ordinateur" actif={vue === 'poste'} onClick={() => aller('poste')} desactive={!local} sous={local ? quand(local.cibles?.poste?.analyse, local.cibles?.poste?.derniere?.fin) : undefined} note={!local ? 'Agent Del-Ivry du poste indisponible' : undefined} />
+            {zone('poste')}
             <Entree icone={<FolderOpen size={17} />} libelle="Mon lecteur I:" actif={vue === 'i'} onClick={() => aller('i')} desactive={!local || !iPresent} sous={local && iPresent ? quand(local.cibles?.i?.analyse, local.cibles?.i?.derniere?.fin) : undefined}
               note={!local ? 'Agent Del-Ivry du poste indisponible' : !iPresent ? 'Lecteur I: non connecté sur ce poste' : undefined} />
+            {zone('i')}
             {titreMenu('Récupérer')}
             <Entree icone={<Container size={17} />} libelle="Afficher le quai" actif={vue === 'quai'} onClick={() => aller('quai')} />
             <Entree icone={<HelpCircle size={17} />} libelle="Aide" sous="à quoi sert Del-Ivry" actif={vue === 'aide'} onClick={() => aller('aide')} />
@@ -130,5 +153,6 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
         </div>
       </div>
     </div>
+    </FiltresContexte.Provider>
   );
 }

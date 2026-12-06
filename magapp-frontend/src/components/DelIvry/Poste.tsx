@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Loader2, RefreshCw, PackagePlus, Database, Copy, FileWarning, Map as MapIcon, HardDrive, FolderOpen, ExternalLink, Filter, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, RefreshCw, PackagePlus, Database, Copy, FileWarning, Map as MapIcon, HardDrive, FolderOpen, ExternalLink, X } from 'lucide-react';
 import Treemap, { type Noeud } from './Treemap';
 import Quai, { type Lot } from './Quai';
 import ArrierePlan from './ArrierePlan';
 import { Niveau, Constat, Legende } from './Rgpd';
+import { Filtres, Reglage, Choix } from './Filtres';
 import { agent, couleurDe, fmtTaille, fmtNb, fmtDuree, fmtDerniere, styles, type ResultatRgpd, type DerniereAnalyse } from './commun';
 
 interface NoeudArbre { n: string; p?: string; s: number; c: number; t?: Record<string, [number, number]>; e?: NoeudArbre[]; k?: string; fichiersDe?: string }
@@ -145,7 +146,6 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
     );
   }
 
-  const ongletBouton = (k: Onglet, icone: ReactNode, label: string) => <button onClick={() => setOnglet(k)} style={{ ...styles.onglet(onglet === k), display: 'inline-flex', alignItems: 'center', gap: 6 }}>{icone}{label}</button>;
   const ajouterBtn = (cle: string, libelle: string, chemins: string[]) => {
     const deja = chemins.every((c) => surQuai.has(c.toLowerCase()));
     return <button disabled={deja} onClick={() => ajouter(cle, libelle, chemins)} title="Mettre au quai" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem', opacity: deja ? 0.4 : 1 }}><PackagePlus size={13} /> {deja ? 'Au quai' : 'Quai'}</button>;
@@ -167,22 +167,48 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           </div>
         </div>
         <div style={{ ...styles.carte, padding: 0 }}>
-          <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
-            {ongletBouton('carte', <MapIcon size={15} />, 'Carte')}
-            {ongletBouton('gros', <HardDrive size={15} />, 'Gros fichiers')}
-            {ongletBouton('doublons', <Copy size={15} />, `Doublons (${fmtNb(d.nbDoublons)})`)}
-            {ongletBouton('rgpd', <FileWarning size={15} />, `Données personnelles (${fmtNb(d.rgpd.length)})`)}
-            {ongletBouton('bases', <Database size={15} />, `Bases de données (${fmtNb(d.bases.length)})`)}
-          </div>
+          <Filtres vue={cible}>
+            <Reglage titre="Afficher">
+              <Choix valeur={onglet} onChange={(v) => setOnglet(v)} options={[
+                ['carte', <><MapIcon size={14} /> Carte</>],
+                ['gros', <><HardDrive size={14} /> Gros fichiers</>],
+                ['doublons', <><Copy size={14} /> Doublons ({fmtNb(d.nbDoublons)})</>],
+                ['rgpd', <><FileWarning size={14} /> Données personnelles ({fmtNb(d.rgpd.length)})</>],
+                ['bases', <><Database size={14} /> Bases de données ({fmtNb(d.bases.length)})</>],
+              ]} />
+            </Reglage>
+            {(onglet === 'carte' || onglet === 'gros' || onglet === 'bases') && (
+              <Reglage titre="Fichiers">
+                <Choix valeur={expert} onChange={(m) => { setExpert(m); setSelection(null); }} options={[[false, 'Mes fichiers'], [true, 'Tout (mode expert)']]} />
+              </Reglage>
+            )}
+            {onglet === 'rgpd' && <>
+              <Reglage titre="Niveau">
+                <Choix valeur={niveauFiltre} onChange={setNiveauFiltre} options={[[0, 'Tous les niveaux'], [3, 'Sensible'], [2, 'Personnel'], [1, 'À vérifier']]} />
+              </Reglage>
+              <Reglage titre="Type de donnée">
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {typesRgpd.map(([t, n]) => {
+                    const actif = typesFiltre.has(t);
+                    return <button key={t} onClick={() => basculerType(t)} title={actif ? 'Retirer ce filtre' : 'Ne montrer que les documents contenant ce type de donnée'}
+                      style={{ border: `1px solid ${actif ? '#0078a4' : '#cbd5e1'}`, background: actif ? '#0078a4' : '#f8fafc', color: actif ? '#fff' : '#334155', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', cursor: 'pointer', fontWeight: actif ? 700 : 500 }}>
+                      {t} <span style={{ opacity: 0.75 }}>{fmtNb(n)}</span></button>;
+                  })}
+                </div>
+              </Reglage>
+              {(typesFiltre.size > 0 || niveauFiltre > 0) && <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.75rem', color: '#475569' }}>
+                <span>{fmtNb(rgpdFiltre.length)} document{rgpdFiltre.length > 1 ? 's' : ''} affiché{rgpdFiltre.length > 1 ? 's' : ''}</span>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <button onClick={() => { setTypesFiltre(new Set()); setNiveauFiltre(0); }} style={{ ...styles.bouton, padding: '2px 8px', fontSize: '0.72rem' }}><X size={12} /> Tout afficher</button>
+                  {ajouterBtn(`rgpd-filtre:${niveauFiltre}:${[...typesFiltre].sort().join('|')}`, `Données personnelles : ${[...typesFiltre].join(', ') || 'niveau filtré'} (${rgpdFiltre.length})`, rgpdFiltre.map((r) => r.p))}
+                </div>
+              </div>}
+            </>}
+          </Filtres>
           <div style={{ padding: 14 }}>
             {onglet === 'carte' && <>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8, fontSize: '0.8rem' }}>
-                <div style={{ display: 'flex', border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden' }}>
-                  {[false, true].map((m) => <button key={String(m)} onClick={() => { setExpert(m); setSelection(null); }} style={{ padding: '6px 10px', border: 'none', background: expert === m ? '#0078a4' : '#fff', color: expert === m ? '#fff' : '#334155', cursor: 'pointer', fontSize: '0.8rem' }}>{m ? 'Tout (mode expert)' : 'Mes fichiers'}</button>)}
-                </div>
-                {expert && <span style={{ color: '#64748b' }}>En gris : système, applications, caches et outils — à ne pas toucher.</span>}
-              </div>
-              <Treemap racine={racine} selection={selection} onSelection={(n, c) => { setSelection(n); setCheminSel(c); }} />
+              {expert && <div style={{ color: '#64748b', fontSize: '0.8rem', marginBottom: 8 }}>En gris : système, applications, caches et outils — à ne pas toucher.</div>}
+              <Treemap racine={racine} hauteur={Math.max(460, window.innerHeight - 380)} selection={selection} onSelection={(n, c) => { setSelection(n); setCheminSel(c); }} />
               {selection && (() => {
                 const f = fichiersDuNoeud(selection.cle);
                 return (
@@ -197,7 +223,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
               })()}
             </>}
             {onglet === 'gros' && (
-              <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+              <div style={{ maxHeight: 'max(520px, calc(100vh - 330px))', overflowY: 'auto' }}>
                 <table style={styles.table}>
                   <thead><tr><th style={styles.th}>Fichier</th><th style={styles.th}>Taille</th><th style={styles.th}>Modifié</th><th style={styles.th}></th></tr></thead>
                   <tbody>{d.gros.filter(([p]) => expert || tailles.has(p)).map(([p, s, m]) => (
@@ -207,7 +233,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
               </div>
             )}
             {onglet === 'doublons' && (
-              <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+              <div style={{ maxHeight: 'max(520px, calc(100vh - 330px))', overflowY: 'auto' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, fontSize: '0.8rem', color: '#475569' }}>
                   Pour chaque groupe, Del-Ivry garde le premier exemplaire et propose de mettre les copies au quai.
                   <button style={{ ...styles.bouton, padding: '4px 10px', marginLeft: 'auto' }} onClick={() => {
@@ -231,25 +257,9 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
             {onglet === 'rgpd' && (
               <div>
                 <div style={{ marginBottom: 8 }}><Legende /></div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 8, fontSize: '0.78rem' }}>
-                  <Filter size={14} color="#475569" /><span style={{ color: '#475569', fontWeight: 600 }}>Filtrer :</span>
-                  <select value={niveauFiltre} onChange={(e) => setNiveauFiltre(Number(e.target.value))} style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '3px 6px', fontSize: '0.78rem' }}>
-                    <option value={0}>Tous les niveaux</option><option value={3}>Sensible</option><option value={2}>Personnel</option><option value={1}>À vérifier</option>
-                  </select>
-                  {typesRgpd.map(([t, n]) => {
-                    const actif = typesFiltre.has(t);
-                    return <button key={t} onClick={() => basculerType(t)} title={actif ? 'Retirer ce filtre' : 'Ne montrer que les documents contenant ce type de donnée'}
-                      style={{ border: `1px solid ${actif ? '#0078a4' : '#cbd5e1'}`, background: actif ? '#0078a4' : '#f8fafc', color: actif ? '#fff' : '#334155', borderRadius: 999, padding: '2px 9px', fontSize: '0.74rem', cursor: 'pointer', fontWeight: actif ? 700 : 500 }}>
-                      {t} <span style={{ opacity: 0.75 }}>{fmtNb(n)}</span></button>;
-                  })}
-                  {(typesFiltre.size > 0 || niveauFiltre > 0) && <>
-                    <button onClick={() => { setTypesFiltre(new Set()); setNiveauFiltre(0); }} style={{ ...styles.bouton, padding: '2px 8px', fontSize: '0.74rem' }}><X size={12} /> Tout afficher</button>
-                    <span style={{ color: '#475569' }}>{fmtNb(rgpdFiltre.length)} document{rgpdFiltre.length > 1 ? 's' : ''}</span>
-                    {ajouterBtn(`rgpd-filtre:${niveauFiltre}:${[...typesFiltre].sort().join('|')}`, `Données personnelles : ${[...typesFiltre].join(', ') || 'niveau filtré'} (${rgpdFiltre.length})`, rgpdFiltre.map((r) => r.p))}
-                  </>}
-                </div>
+
                 {avisOuvrir && <div style={{ fontSize: '0.78rem', color: '#0f172a', background: '#e0f2fe', borderRadius: 8, padding: '6px 10px', marginBottom: 8 }}>{avisOuvrir}</div>}
-                <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+                <div style={{ maxHeight: 'max(520px, calc(100vh - 330px))', overflowY: 'auto' }}>
                   <table style={styles.table}>
                     <thead><tr><th style={styles.th}>Niveau</th><th style={styles.th}>Document</th><th style={styles.th}>Constat</th><th style={styles.th}></th></tr></thead>
                     <tbody>{rgpdFiltre.slice(0, 2000).map((r) => (
@@ -270,7 +280,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
               </div>
             )}
             {onglet === 'bases' && (
-              <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+              <div style={{ maxHeight: 'max(520px, calc(100vh - 330px))', overflowY: 'auto' }}>
                 <div style={{ fontSize: '0.8rem', color: '#475569', marginBottom: 8 }}>Fichiers de bases de données trouvés (repérés par leur signature, quel que soit leur nom). Les bases des applications (navigateur, Teams…) sont en gris : à ne pas toucher.</div>
                 <table style={styles.table}>
                   <thead><tr><th style={styles.th}>Type</th><th style={styles.th}>Fichier</th><th style={styles.th}>Taille</th><th style={styles.th}>Modifié</th></tr></thead>

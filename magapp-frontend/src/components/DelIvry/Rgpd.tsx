@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2, ShieldAlert, RefreshCw, Info } from 'lucide-react';
 import { api, NIVEAUX, fmtNb, fmtDuree, fmtTaille, styles, type ResultatRgpd } from './commun';
 import ArrierePlan from './ArrierePlan';
+import { Filtres, Reglage, Choix, selectMenu } from './Filtres';
 
 /** Pastille de niveau RGPD. */
 export function Niveau({ n }: { n: number }) {
@@ -87,14 +88,19 @@ export function MailRgpd() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ ...styles.carte, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '0.85rem' }}>Analyser les messages des</span>
-        <select value={mois} onChange={(e) => setMois(Number(e.target.value))} style={{ padding: 6, borderRadius: 8, border: '1px solid #cbd5e1' }} disabled={etat.etat === 'en cours'}>
-          {[3, 6, 12, 24, 36, 60, 120].map((m) => <option key={m} value={m}>{m < 12 ? `${m} derniers mois` : `${m / 12} dernière${m > 12 ? 's' : ''} année${m > 12 ? 's' : ''}`}</option>)}
-        </select>
-        <button onClick={lancer} disabled={etat.etat === 'en cours'} style={{ ...styles.boutonPrimaire, opacity: etat.etat === 'en cours' ? 0.5 : 1 }}><RefreshCw size={15} /> {etat.etat === 'aucune' ? 'Lancer l’analyse' : 'Relancer'}</button>
-        <span style={{ fontSize: '0.75rem', color: '#64748b', flex: 1 }}>Le texte des messages et des pièces jointes Word, Excel, PowerPoint, PDF est lu par le serveur ; aucune valeur n'est conservée.</span>
-      </div>
+      <Filtres vue="mail-rgpd">
+        <Reglage titre="Période analysée">
+          <select value={mois} onChange={(e) => setMois(Number(e.target.value))} style={selectMenu} disabled={etat.etat === 'en cours'}>
+            {[3, 6, 12, 24, 36, 60, 120].map((m) => <option key={m} value={m}>{m < 12 ? `${m} derniers mois` : `${m / 12} dernière${m > 12 ? 's' : ''} année${m > 12 ? 's' : ''}`}</option>)}
+          </select>
+        </Reglage>
+        <button onClick={lancer} disabled={etat.etat === 'en cours'} style={{ ...styles.boutonPrimaire, padding: '6px 10px', fontSize: '0.78rem', justifyContent: 'center', opacity: etat.etat === 'en cours' ? 0.5 : 1 }}><RefreshCw size={14} /> {etat.etat === 'aucune' ? 'Lancer l’analyse' : 'Relancer'}</button>
+        {etat.etat === 'terminé' && <Reglage titre="Afficher">
+          <Choix valeur={filtre} options={[[0, 'Tous les niveaux'], [2, 'Personnel et sensible'], [3, 'Sensible seulement']]} onChange={setFiltre} />
+        </Reglage>}
+        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Le texte des messages et des pièces jointes (Word, Excel, PowerPoint, PDF) est lu par le serveur ; aucune valeur n'est conservée.</div>
+      </Filtres>
+      {etat.etat === 'aucune' && <div style={{ ...styles.carte, color: '#475569', fontSize: '0.85rem' }}>Choisissez la période dans le menu de gauche, puis « Lancer l'analyse ».</div>}
       {(erreur || etat.erreur) && <div style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{erreur || etat.erreur}</div>}
       {etat.etat === 'en cours' && (
         <div style={{ ...styles.carte, textAlign: 'center' }}>
@@ -108,12 +114,9 @@ export function MailRgpd() {
         <div style={styles.carte}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 700 }}>{fmtNb(etat.resultats?.length || 0)} messages à regarder sur {fmtNb(etat.faits || 0)}</div>
-            <select value={filtre} onChange={(e) => setFiltre(Number(e.target.value))} style={{ padding: 5, borderRadius: 8, border: '1px solid #cbd5e1' }}>
-              <option value={0}>Tous</option><option value={2}>Personnel et sensible</option><option value={3}>Sensible seulement</option>
-            </select>
             <div style={{ marginLeft: 'auto' }}><Legende /></div>
           </div>
-          <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+          <div style={{ maxHeight: 'max(520px, calc(100vh - 300px))', overflowY: 'auto' }}>
             <table style={styles.table}>
               <thead><tr><th style={styles.th}>Niveau</th><th style={styles.th}>Date</th><th style={styles.th}>Message</th><th style={styles.th}>Constat</th></tr></thead>
               <tbody>
