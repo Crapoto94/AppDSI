@@ -1,0 +1,19 @@
+{
+  "module": "del-ivry",
+  "version": "0.1.0",
+  "date": "2026-12-06",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-06",
+      "commit": "1162a42d",
+      "groups": {
+        "nouveautes": [
+          "Nouvel outil Del-Ivry dans le MagApp (BETA) : ménage et analyse RGPD de la boîte mail, de l'ordinateur et du lecteur I:"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}
