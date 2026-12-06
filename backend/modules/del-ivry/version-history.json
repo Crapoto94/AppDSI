@@ -1,8 +1,21 @@
 {
   "module": "del-ivry",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.10.3",
+      "date": "2026-12-06",
+      "commit": "c22da08d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Carte, un fichier seul est affiché sous son nom (ex. archive .zip à la racine de I:), avec Ouvrir, Dossier et Mettre au quai",
+          "Groupes de fichiers de la racine de I: retrouvés"
+        ]
+      }
+    },
     {
       "version": "0.10.2",
       "date": "2026-12-06",
