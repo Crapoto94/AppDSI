@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.7.0",
+      "date": "2026-12-06",
+      "commit": "01acbb86",
+      "groups": {
+        "nouveautes": [
+          "Moins de faux positifs (syndicats intercommunaux, n° de suivi pris pour des cartes, adresses répétées, PDF à polices de glyphes) et bouton Ouvrir le message"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.6.0",
       "date": "2026-12-06",
