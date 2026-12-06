@@ -1926,6 +1926,11 @@ async function setupPgDbFull() {
           id SERIAL PRIMARY KEY, username TEXT NOT NULL, texte TEXT NOT NULL, commune BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ DEFAULT now())`);
     } catch (e) {}
 
+    // Del-Ivry : date et chiffres de la dernière analyse de la boîte mail de chaque agent (des compteurs, jamais d'expéditeur ni d'objet)
+    try {
+      await client.query(`CREATE TABLE IF NOT EXISTS magapp.del_ivry_mail (username TEXT NOT NULL, nature TEXT NOT NULL, fin TIMESTAMPTZ NOT NULL, chiffres JSONB NOT NULL DEFAULT '{}', PRIMARY KEY (username, nature))`);
+    } catch (e) { console.error('[DEL-IVRY] table del_ivry_mail :', e.message); }
+
     // Application mise en avant (bannière en tête du magasin, /admin/magapp > Paramètres)
     try {
       await client.query(`

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, ShieldAlert, RefreshCw } from 'lucide-react';
+import { Loader2, ShieldAlert, RefreshCw, Info } from 'lucide-react';
 import { api, NIVEAUX, fmtNb, fmtDuree, fmtTaille, styles, type ResultatRgpd } from './commun';
 import ArrierePlan from './ArrierePlan';
 
@@ -11,6 +11,7 @@ export function Niveau({ n }: { n: number }) {
 
 /** Ce qui a été trouvé, en clair et sans les valeurs (au plus un exemple masqué). */
 export function Constat({ r }: { r: ResultatRgpd }) {
+  const [pourquoi, setPourquoi] = useState(false);
   const t = r.texte;
   const morceaux: string[] = [];
   if (t) {
@@ -27,7 +28,20 @@ export function Constat({ r }: { r: ResultatRgpd }) {
     <div style={{ fontSize: '0.78rem', color: '#334155' }}>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 2 }}>
         {r.types.map((x) => <span key={x} style={{ background: '#f1f5f9', borderRadius: 6, padding: '1px 6px', fontSize: '0.7rem' }}>{x}</span>)}
+        <button onClick={(e) => { e.stopPropagation(); setPourquoi(!pourquoi); }} title="Pourquoi ce document est signalé"
+          style={{ border: 'none', background: pourquoi ? '#0078a4' : '#e0f2fe', color: pourquoi ? '#fff' : '#0078a4', borderRadius: 999, width: 20, height: 20, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}>
+          <Info size={13} />
+        </button>
       </div>
+      {pourquoi && (
+        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: '6px 10px', margin: '4px 0', fontSize: '0.76rem', color: '#0f172a' }}>
+          <div style={{ fontWeight: 700, marginBottom: 2 }}>Pourquoi ce document est signalé</div>
+          {r.raisons?.length
+            ? <ul style={{ margin: 0, paddingLeft: 16 }}>{r.raisons.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            : <div style={{ color: '#475569' }}>Analysé avec une version précédente de Del-Ivry, moins précise (par exemple, des termes de santé suffisaient, même sans personne citée). Relancez l'analyse pour avoir l'explication détaillée.</div>}
+          <div style={{ color: '#64748b', marginTop: 4 }}>Del-Ivry ne garde jamais les valeurs trouvées. Ouvrez le document pour juger vous-même.</div>
+        </div>
+      )}
       {!!morceaux.length && <div>{morceaux.join(' · ')}</div>}
       {r.listes?.map((l, i) => (
         <div key={i}>Liste de personnes{l.feuille ? ` (feuille « ${l.feuille} »)` : ''} : {fmtNb(l.lignes)} lignes, colonnes {l.colonnes.slice(0, 6).join(', ')}{l.colonnes.length > 6 ? '…' : ''}</div>

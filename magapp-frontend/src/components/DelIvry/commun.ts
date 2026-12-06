@@ -41,7 +41,11 @@ export interface EtatAgent {
   cibles: Record<string, { nom: string; racine: string; present: boolean; analyse: string | null; derniere?: DerniereAnalyse | null }>;
 }
 /** Dernière analyse complète d'une cible (gardée par l'agent, même après redémarrage). */
-export interface DerniereAnalyse { fin: number; vigilances: number | null; sensibles: number | null; rgpd: boolean }
+export interface DerniereAnalyse {
+  fin: number; vigilances: number | null; sensibles: number | null; rgpd: boolean;
+  utilOctets?: number; utilFichiers?: number; perduTotal?: number; nbDoublons?: number; gros?: number; grosOctets?: number; bases?: number;
+  categories?: [string, number, number][]; ages?: [string, number, number][]; niveaux?: Record<string, number>; types?: Record<string, number>;
+}
 export const fmtDerniere = (x?: DerniereAnalyse | null) => {
   if (!x?.fin) return 'Jamais analysé sur ce poste';
   const d = new Date(x.fin);
@@ -63,6 +67,8 @@ export interface ResultatRgpd {
   niveau: number; types: string[];
   listes?: { feuille: string; lignes: number; colonnes: string[]; niveau: number }[];
   texte?: TexteRgpd;
+  /** Pourquoi le document est signalé (phrases en clair, sans les valeurs trouvées). */
+  raisons?: string[];
 }
 
 const PALETTE = ['#0078a4', '#16a34a', '#d97706', '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#ca8a04', '#0d9488', '#9333ea'];

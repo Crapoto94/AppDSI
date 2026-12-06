@@ -9,7 +9,7 @@
 const axios = require('axios');
 const https = require('https');
 const { HttpsProxyAgent } = require('https-proxy-agent');
-const { getSqlite } = require('../../shared/database');
+const { getSqlite, pgDb } = require('../../shared/database');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { analyserTexte, conclure, EXTENSIONS_ANALYSEES } = require('./detecteurs');
@@ -184,6 +184,7 @@ function lancerCarte(email, username) {
             }
         });
         Object.assign(c, { etat: 'terminé', tables, lignes, ids, faits: lignes.length, fin: Date.now() });
+        archiver(username, 'menage', c.fin, chiffresCarte(c));
         if (c.fin - c.debut > ANALYSE_LONGUE_MS) {
             notifier(username, { cle: `mail-menage:${c.debut}`, vue: 'mail-menage', titre: 'Del-Ivry : la carte de votre boîte mail est prête',
                 texte: `${lignes.length.toLocaleString('fr-FR')} messages analysés. Ouvrez Del-Ivry pour faire le ménage.` });
@@ -284,6 +285,7 @@ function lancerRgpd(email, mois, username) {
         for (const e of r.resultats) e.niveau = Math.max(e.corps?.niveau || 0, ...e.pj.map((p) => p.niveau));
         r.resultats.sort((a, b) => b.niveau - a.niveau || (b.date > a.date ? 1 : -1));
         Object.assign(r, { etat: 'terminé', fin: Date.now() });
+        archiver(username, 'rgpd', r.fin, chiffresRgpd(r));
         if (r.fin - r.debut > ANALYSE_LONGUE_MS) {
             const sensibles = r.resultats.filter((e) => e.niveau >= 3).length;
             notifier(username, { cle: `mail-rgpd:${r.debut}`, vue: 'mail-rgpd', titre: 'Del-Ivry : l’analyse RGPD de votre boîte mail est prête',
@@ -303,4 +305,83 @@ function etatRgpd(email) {
     };
 }
 
-module.exports = { lancerCarte, etatCarte, viderQuai, lancerRgpd, etatRgpd, droits };
+// Dernière analyse de chaque agent gardée en base (date et compteurs seulement) : le tableau de bord la montre
+// même après un redémarrage du serveur, quand le détail (en mémoire) n'est plus disponible.
+function chiffresCarte(c) {
+    let octets = 0, nonLus = 0, avecPj = 0;
+    for (const l of c.lignes) { octets += l[4]; if (!l[7]) nonLus++; if (l[6]) avecPj++; }
+    return { messages: c.lignes.length, octets, nonLus, avecPj };
+}
+function chiffresRgpd(r) {
+    const niveaux = { 1: 0, 2: 0, 3: 0 }, types = {};
+    for (const e of r.resultats) {
+        niveaux[e.niveau] = (niveaux[e.niveau] || 0) + 1;
+        for (const t of new Set([...(e.corps?.types || []), ...e.pj.flatMap((p) => p.types || [])])) types[t] = (types[t] || 0) + 1;
+    }
+    return { mois: r.mois, messages: r.total, vigilances: r.resultats.length, sensibles: niveaux[3], niveaux, types };
+}
+function archiver(username, analyse, fin, chiffres) {
+    if (!username) return;
+    pgDb.run(`INSERT INTO magapp.del_ivry_mail (username, nature, fin, chiffres) VALUES ($1, $2, to_timestamp($3 / 1000.0), $4)
+              ON CONFLICT (username, nature) DO UPDATE SET fin = EXCLUDED.fin, chiffres = EXCLUDED.chiffres`, [username, analyse, fin, JSON.stringify(chiffres)])
+        .catch((e) => console.error('[DEL-IVRY] archive mail :', e.message));
+}
+async function archives(username) {
+    if (!username) return {};
+    try {
+        const lignes = await pgDb.all(`SELECT nature, EXTRACT(EPOCH FROM fin) * 1000 AS fin, chiffres FROM magapp.del_ivry_mail WHERE username = $1`, [username]);
+        return Object.fromEntries((lignes || []).map((l) => [l.nature, { fin: Math.round(Number(l.fin)), chiffres: typeof l.chiffres === 'string' ? JSON.parse(l.chiffres) : l.chiffres }]));
+    } catch (e) { console.error('[DEL-IVRY] lecture archive mail :', e.message); return {}; }
+}
+
+/** Chiffres du tableau de bord Del-Ivry pour la boîte de l'agent : analyse en mémoire, sinon la dernière gardée en base. */
+async function resumeMail(email, username) {
+    const out = resumeMemoire(email);
+    if (out.carte?.etat === 'terminé' && out.rgpd?.etat === 'terminé') return out;
+    const arch = await archives(username);
+    if (out.carte?.etat !== 'terminé' && out.carte?.etat !== 'en cours' && arch.menage) out.carte = { etat: 'terminé', fin: arch.menage.fin, archive: true, ...arch.menage.chiffres };
+    if (out.rgpd?.etat !== 'terminé' && out.rgpd?.etat !== 'en cours' && arch.rgpd) out.rgpd = { etat: 'terminé', fin: arch.rgpd.fin, archive: true, ...arch.rgpd.chiffres };
+    if (out.carte?.etat === 'en cours' && arch.menage) out.carte.precedente = arch.menage.fin;
+    if (out.rgpd?.etat === 'en cours' && arch.rgpd) out.rgpd.precedente = arch.rgpd.fin;
+    return out;
+}
+
+function resumeMemoire(email) {
+    const s = session(email);
+    const out = { carte: null, rgpd: null };
+    const c = s.carte;
+    if (c) {
+        out.carte = { etat: c.etat, fin: c.fin || null };
+        if (c.etat === 'terminé') {
+            let octets = 0, nonLus = 0, avecPj = 0, plusVieux = Infinity;
+            const parExp = new Map(), parDossier = new Map();
+            for (const l of c.lignes) {
+                octets += l[4]; if (!l[7]) nonLus++; if (l[6]) avecPj++; if (l[5] < plusVieux) plusVieux = l[5];
+                const e = parExp.get(l[1]) || [0, 0]; e[0] += l[4]; e[1]++; parExp.set(l[1], e);
+                const d = parDossier.get(l[0]) || [0, 0]; d[0] += l[4]; d[1]++; parDossier.set(l[0], d);
+            }
+            const top = (m, noms) => [...m].sort((x, y) => y[1][0] - x[1][0]).slice(0, 5).map(([k, [o, n]]) => [noms[k], o, n]);
+            const ans = Math.floor((Date.now() / 86400000 - plusVieux) / 365);
+            const ages = { "moins d'1 an": 0, '1 à 3 ans': 0, '3 à 5 ans': 0, 'plus de 5 ans': 0 };
+            const auj = Date.now() / 86400000;
+            for (const l of c.lignes) { const a = (auj - l[5]) / 365; ages[a < 1 ? "moins d'1 an" : a < 3 ? '1 à 3 ans' : a < 5 ? '3 à 5 ans' : 'plus de 5 ans'] += l[4]; }
+            Object.assign(out.carte, { messages: c.lignes.length, octets, nonLus, avecPj, ancienneteAns: Number.isFinite(ans) ? ans : null,
+                topExpediteurs: top(parExp, c.tables.exp), topDossiers: top(parDossier, c.tables.dossiers), ages: Object.entries(ages) });
+        }
+    }
+    const r = s.rgpd;
+    if (r) {
+        out.rgpd = { etat: r.etat, fin: r.fin || null, mois: r.mois };
+        if (r.etat === 'terminé') {
+            const niveaux = { 1: 0, 2: 0, 3: 0 }, types = {};
+            for (const e of r.resultats) {
+                niveaux[e.niveau] = (niveaux[e.niveau] || 0) + 1;
+                for (const t of new Set([...(e.corps?.types || []), ...e.pj.flatMap((p) => p.types || [])])) types[t] = (types[t] || 0) + 1;
+            }
+            Object.assign(out.rgpd, { messages: r.total, vigilances: r.resultats.length, sensibles: niveaux[3], niveaux, types });
+        }
+    }
+    return out;
+}
+
+module.exports = { lancerCarte, etatCarte, viderQuai, lancerRgpd, etatRgpd, droits, resumeMail };

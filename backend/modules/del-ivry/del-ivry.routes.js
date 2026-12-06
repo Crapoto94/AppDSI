@@ -74,6 +74,7 @@ router.post('/mail/rgpd', garde(async (req, res) => {
     res.json(mail.etatRgpd(req.user.email));
 }));
 router.get('/mail/rgpd', garde(async (req, res) => { res.json(mail.etatRgpd(req.user.email)); }));
+router.get('/mail/resume', garde(async (req, res) => { res.json(await mail.resumeMail(req.user.email, req.user.username)); }));
 
 /**
  * Poste de l'agent vu par Studio IRS (préféré quand il est disponible) : matériel, disques, logiciels de bases de données.
