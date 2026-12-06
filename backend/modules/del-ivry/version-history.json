@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.6.0",
+      "date": "2026-12-06",
+      "commit": "f1db1501",
+      "groups": {
+        "nouveautes": [
+          "Onglet Bases de données limité aux bases de l'utilisateur, serveurs de bases installés sur le poste"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.5.1",
       "date": "2026-12-06",
