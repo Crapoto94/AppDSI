@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { X, Mail, ShieldCheck, Monitor, FolderOpen, ArrowLeft, Container, AlertTriangle, Server } from 'lucide-react';
 import MailMenage from './MailMenage';
 import { MailRgpd } from './Rgpd';
@@ -9,6 +9,9 @@ import { api, agent, styles, type EtatAgent } from './commun';
 // Del-Ivry (BETA) : ménage et analyse RGPD de la boîte mail, du poste et du lecteur I: de l'agent connecté.
 // Boîte mail : serveur AppDSI (Microsoft Graph, uniquement la boîte de l'agent connecté).
 // Poste et I: : agent Del-Ivry installé sur le poste et lancé par VibeConnect dans la session de l'agent.
+
+// Boutons d'en-tête : ceux des autres outils du MagApp.
+const btn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 600, fontSize: 12.5, cursor: 'pointer' };
 
 type Vue = 'accueil' | 'mail-menage' | 'mail-rgpd' | 'poste' | 'i';
 interface InfoIrs { source: string | null; raison?: string; poste?: { nom: string; os?: string; vu?: string }; materiel?: Record<string, unknown> | null; logicielsBases?: { nom: string; version: string }[]; nbLogiciels?: number }
@@ -52,21 +55,27 @@ export default function DelIvry({ onClose }: { onClose: () => void }) {
 
   const iPresent = !!local?.cibles?.i?.present;
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: '#f1f5f9', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', background: 'linear-gradient(90deg,#0f3d56,#0078a4)', color: '#fff' }}>
-        {vue !== 'accueil' && <button onClick={() => setVue('accueil')} style={{ border: 'none', background: 'rgba(255,255,255,.15)', color: '#fff', borderRadius: 8, padding: 6, cursor: 'pointer', display: 'flex' }} title="Retour"><ArrowLeft size={18} /></button>}
-        <Container size={24} />
-        <div>
-          <div style={{ fontWeight: 800, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-            {TITRES[vue]} <span style={{ background: '#f59e0b', color: '#1e293b', fontSize: '0.6rem', fontWeight: 800, padding: '1px 6px', borderRadius: 6 }}>BETA</span>
+    // Même cadre que les autres outils du MagApp (Assistant finances, Mes factures) : fenêtre sur fond flouté, en-tête blanc.
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.6)', backdropFilter: 'blur(4px)', zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+      <div style={{ background: '#f8fafc', borderRadius: 18, width: 'min(1400px, 100%)', height: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 25px 60px rgba(15,23,42,.45)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px', background: '#fff', borderBottom: '1px solid #e2e8f0' }}>
+        {vue !== 'accueil' && <button type="button" onClick={() => setVue('accueil')} style={btn} title="Retour à l'accueil de Del-Ivry"><ArrowLeft size={15} /> Accueil</button>}
+        <Container size={22} color="#0078a4" />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 17, color: '#0f172a' }}>
+            {TITRES[vue]}
+            <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 800, color: '#7c2d12', background: '#ffedd5', borderRadius: 999, padding: '2px 8px' }}>BETA</span>
             <ModuleVersion url="/api/del-ivry/version" title="Del-Ivry" />
           </div>
-          {vue === 'accueil' && <div style={{ fontSize: '0.78rem', opacity: 0.85 }}>Faites le ménage et repérez les données personnelles, avant que d'autres ne le fassent pour vous.</div>}
+          <div style={{ fontSize: 11.5, color: '#64748b' }}>
+            {vue === 'accueil' ? 'Faites le ménage et repérez les données personnelles de votre boîte mail, de votre ordinateur et de votre lecteur I:'
+              : vue.startsWith('mail') ? 'Votre boîte mail Microsoft 365' : local ? `${local.poste} · rien ne quitte votre poste` : ''}
+          </div>
         </div>
-        <button onClick={onClose} style={{ marginLeft: 'auto', border: 'none', background: 'rgba(255,255,255,.15)', color: '#fff', borderRadius: 8, padding: 6, cursor: 'pointer', display: 'flex' }} title="Fermer"><X size={20} /></button>
+        <button type="button" style={btn} onClick={onClose} aria-label="Fermer"><X size={16} /></button>
       </div>
-      <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
-        <div style={{ maxWidth: 1400, margin: '0 auto' }}>
+      <div style={{ flex: 1, overflow: 'auto', padding: 18 }}>
+        <div>
           {vue === 'accueil' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 16 }}>
@@ -108,6 +117,7 @@ export default function DelIvry({ onClose }: { onClose: () => void }) {
           {vue === 'poste' && <Poste cible="poste" titre="Analyse de mon ordinateur (C:)" />}
           {vue === 'i' && <Poste cible="i" titre="Analyse de mon lecteur I:" />}
         </div>
+      </div>
       </div>
     </div>
   );
