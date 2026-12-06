@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.1.2",
+      "date": "2026-12-06",
+      "commit": "c21dc8db",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Del-Ivry ouvert aux superviseurs de la DSI pendant la phase de test, motif du refus d'accès consigné"
+        ]
+      }
+    },
     {
       "version": "0.1.1",
       "date": "2026-12-06",
