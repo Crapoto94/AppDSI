@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, ShieldAlert, RefreshCw, Info } from 'lucide-react';
+import { Loader2, ShieldAlert, RefreshCw, Info, ExternalLink } from 'lucide-react';
 import { api, NIVEAUX, fmtNb, fmtDuree, fmtTaille, styles, type ResultatRgpd } from './commun';
 import ArrierePlan from './ArrierePlan';
 import { Filtres, Reglage, Choix, selectMenu } from './Filtres';
@@ -64,6 +64,7 @@ export function Legende() {
 }
 
 interface ResultatMail {
+  id?: string; lien?: string | null;
   date: string; de: string; objet: string; dossier: string; corps: ResultatRgpd | null;
   pj: (ResultatRgpd & { nom: string; taille: number })[];
 }
@@ -127,6 +128,12 @@ export function MailRgpd() {
                     <td style={{ ...styles.td, maxWidth: 320 }}>
                       <div style={{ fontWeight: 600 }}>{r.objet}</div>
                       <div style={{ color: '#64748b' }}>{r.de} · {r.dossier}</div>
+                      {(r.lien || r.id) && (
+                        <a href={r.lien || `https://outlook.office.com/mail/deeplink/read/${encodeURIComponent(r.id || '')}`} target="_blank" rel="noopener noreferrer" title="Ouvrir le message dans Outlook (nouvel onglet) pour juger vous-même"
+                          style={{ ...styles.bouton, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', fontSize: '0.75rem', marginTop: 4, textDecoration: 'none' }}>
+                          <ExternalLink size={13} /> Ouvrir le message
+                        </a>
+                      )}
                     </td>
                     <td style={styles.td}>
                       {r.corps && <div><b style={{ fontSize: '0.72rem' }}>Message :</b> <Constat r={r.corps} /></div>}

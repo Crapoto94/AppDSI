@@ -192,6 +192,15 @@ const ART9 = {
     orientation: ['orientation sexuelle', 'homosexu', 'transgenre'],
     judiciaire: ['casier judiciaire', 'condamnation', 'condamne', 'garde a vue', 'infraction penale'],
 };
+// « Syndicat » désigne aussi des organismes publics ou privés sans rapport avec l'appartenance syndicale d'une personne :
+// syndicat intercommunal (SIPPEREC, SEDIF, SYCTOM…), mixte, de copropriété, d'initiative… Ces mentions sont effacées
+// (remplacées par des espaces, positions conservées) avant de compter. Et « syndicat » / « syndical » seuls ne comptent
+// que si le texte parle bien de syndicats de salariés (nom d'une organisation, délégué, section, décharge…).
+const ORGANISMES_SYNDICAT = /\bsyndicats?\s+(?:[a-z'’-]+\s+){0,3}?(?:inter-?communa|intercommunau|mixte|inter-?departementa|departementa|des\s+eaux|d\s?['’ ]?\s?energie|de\s+communes|d\s?['’ ]?\s?agglomeration|de\s+copropri|des\s+copropri|des\s+transports|d\s?['’ ]?\s?initiative|de\s+gestion|d\s?['’ ]?\s?etudes|pour\s+la\s+gestion|d\s?['’ ]?\s?assainissement|d\s?['’ ]?\s?electricite|du\s+gaz|funeraire|scolaire|des\s+ordures|de\s+traitement)\w*/g;
+const SIGLES_SYNDICAT = /\b(?:sipperec|sigeif|sedif|siaap|syctom|sifurep|sitom|sivom|sivu|smitom|sydeme|syelom|smdo)\b/g;
+const MARQUEURS_SALARIES = /\b(?:cgt|cfdt|cftc|cfe-?cgc|force\s+ouvriere|unsa|fsu|sud\s+solidaires|solidaires|delegue\s+syndical|representant\s+syndical|representants?\s+du\s+personnel|section\s+syndicale|organisations?\s+syndicales?|decharge\s+syndicale|heures\s+syndicales|activite\s+syndicale|mandat\s+syndical|adherent|permanence\s+syndicale|liberte\s+syndicale)\b/;
+const effacer = (t, re) => t.replace(re, (m) => ' '.repeat(m.length));
+
 function compterTermes(txtNorm, termes, positions) {
     const trouves = new Map();
     for (const t of termes) {
@@ -254,17 +263,20 @@ function analyserTexte(texte) {
     for (const m of t.matchAll(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b/g)) {
         if (ibanValide(m[0])) { r.iban++; ibans.add(m[0].replace(/[\s-]/g, '')); r.exemples.iban ??= masquer(m[0]); }
     }
-    for (const m of t.matchAll(/(?<![\dA-Z])(?:\d[ -]?){12,18}\d(?!\d)/g)) {
+    const sansLiens = t.replace(/\b(?:https?:\/\/|www\.|mailto:)[^\s<>"')\]]+/gi, (m) => ' '.repeat(m.length));
+    const cartesVues = new Set();
+    for (const m of sansLiens.matchAll(/(?<![\dA-Za-z\/=_.-])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?:\1\d{3})?|\d{4}([ -])\d{6}\2\d{5}|\d{13,19})(?![\dA-Za-z\/=_-])/g)) {
         const d = m[0].replace(/[\s-]/g, '');
-        if ([...ibans].some((i) => i.includes(d))) continue;
-        if (carteValide(d)) { r.carte++; r.exemples.carte ??= masquer(d, 4); }
+        if ([...ibans].some((i) => i.includes(d)) || cartesVues.has(d)) continue;
+        if (/^\d+$/.test(m[0]) && !/\b(carte|cb|visa|mastercard|master\s?card|amex|american\s+express|expir|cvv|cvc|cryptogramme|paiement)/i.test(sansLiens.slice(Math.max(0, m.index - 120), m.index + m[0].length + 120))) continue;
+        if (carteValide(d)) { cartesVues.add(d); r.carte++; r.exemples.carte ??= masquer(d, 4); }
     }
     for (const m of t.matchAll(/(?<![\dA-Z])[12][ .]?\d{2}[ .]?(?:0[1-9]|1[0-2]|[2-9]\d)[ .]?(?:\d{2}|2[ABab])[ .]?\d{3}[ .]?\d{3}[ .]?\d{2}(?!\d)/g)) {
         if (nirValide(m[0])) { r.nir++; nirPos.push(m.index); r.exemples.nir ??= m[0].replace(/\s/g, '').slice(0, 1) + ' ** ** ** *** *** **'; }
     }
     r.mdp = (t.match(/\b(mot de passe|mdp|password|passwd|pwd)\s*[:=]\s*\S{4,}/gi) || []).length;
-    r.courriels = (t.match(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g) || []).length;
-    r.telephones = (t.match(/(?<!\d)(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}(?!\d)/g) || []).length;
+    r.courriels = new Set((t.match(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g) || []).map((x) => x.toLowerCase())).size;
+    r.telephones = new Set((t.match(/(?<![\d\/=_-])(?:\+33\s?|0)[1-9](?:([\s.-]?)\d{2}(?:\1\d{2}){3})(?![\d\/_-])/g) || []).map((x) => x.replace(/\D/g, '').replace(/^33/, '0'))).size;
     const tn = replier(t);
     const pers = personnesDe(t, nirPos);
     r.preuves.personnes = pers.vus;
@@ -278,9 +290,12 @@ function analyserTexte(texte) {
         if (l.lie) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
         else r.santeGeneral = occ;
     }
+    const tnSyndical = effacer(effacer(tn, ORGANISMES_SYNDICAT), SIGLES_SYNDICAT);
+    const salaries = MARQUEURS_SALARIES.test(tnSyndical);
     for (const [cat, termes] of Object.entries(ART9)) {
         const pos = [];
-        const tr = compterTermes(tn, termes, pos);
+        if (cat === 'syndical' && !salaries) continue;
+        const tr = compterTermes(cat === 'syndical' ? tnSyndical : tn, termes, pos);
         const n = [...tr.values()].reduce((a, b) => a + b, 0);
         if (tr.size >= 2 || n >= 3) {
             r.preuves.art9[cat] = [...tr].sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -312,12 +327,22 @@ function chainesPdf(c) {
             const t = [];
             while (k < n && prof > 0) {
                 const ch = c[k];
-                if (ch === '\\' && k + 1 < n) { t.push(c[k + 1] === 'n' ? ' ' : c[k + 1]); k += 2; continue; }
+                if (ch === '\\' && k + 1 < n) {
+                    const e = c[k + 1];
+                    if (e >= '0' && e <= '7') {
+                        let o = '', q = k + 1;
+                        while (q < n && o.length < 3 && c[q] >= '0' && c[q] <= '7') o += c[q++];
+                        t.push(String.fromCharCode(parseInt(o, 8) & 0xff)); k = q; continue;
+                    }
+                    t.push(e === 'n' || e === 'r' || e === 't' ? ' ' : e === 'b' || e === 'f' ? '' : e); k += 2; continue;
+                }
                 if (ch === '(') prof++;
                 else if (ch === ')' && --prof === 0) break;
                 t.push(ch); k++;
             }
-            sortie.push(t.join(''));
+            const chaine = t.join('');
+            const illisibles = (chaine.match(/[\x00-\x08\x0e-\x1f\x7f-\x9f]/g) || []).length;
+            if (!chaine.length || illisibles / chaine.length < 0.2) sortie.push(chaine);
             j = k + 1;
             if (j > et) { const e2 = c.indexOf('ET', j); et = e2 < 0 ? n : e2; }
         }
@@ -418,8 +443,8 @@ function raisons(t, listes, niveau) {
         else out.push(`${nom} (${fois(l)}) : ${li?.lies ? detail(li) : 'aucune personne identifiable à proximité'}. Sujet général, pas une information sur quelqu'un : ce n'est pas une donnée personnelle.`);
     }
     for (const l of listes) out.push(`Tableau${l.feuille ? ` « ${l.feuille} »` : ''} de ${l.lignes} lignes avec des colonnes de type ${l.colonnes.join(', ')} : liste de personnes${l.niveau >= 3 ? ' avec des données sensibles ou des identifiants' : ''}.`);
-    if (t.courriels >= 30) out.push(`${t.courriels} adresses mail.`);
-    if (t.telephones >= 30) out.push(`${t.telephones} numéros de téléphone.`);
+    if (t.courriels >= 30) out.push(`${t.courriels} adresses mail différentes.`);
+    if (t.telephones >= 30) out.push(`${t.telephones} numéros de téléphone différents.`);
     out.push(`Niveau retenu : ${['', 'à vérifier', 'personnel', 'sensible'][niveau]}.`);
     return out;
 }

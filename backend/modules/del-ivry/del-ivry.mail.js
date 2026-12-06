@@ -254,13 +254,13 @@ function lancerRgpd(email, mois, username) {
         const nomDossier = new Map(dossiers.map((d) => [d.id, d.chemin]));
         const pieces = [];
         await enParallele(tranches(dossiers, depuis), async ({ d, filtre }) => {
-            const p0 = { $select: 'id,subject,receivedDateTime,from,hasAttachments,parentFolderId,body', $top: '50', $filter: filtre };
+            const p0 = { $select: 'id,subject,receivedDateTime,from,hasAttachments,parentFolderId,body,webLink', $top: '50', $filter: filtre };
             for (let u = `${boite(email)}/mailFolders/${encodeURIComponent(d.id)}/messages?${q(p0)}`; u;) {
                 const p = await graph(u, { prefer: ['outlook.body-content-type="text"'] });
                 for (const m of p.value) {
                     r.faits++;
                     const res = conclure(analyserTexte(`${m.subject || ''}\n${m.body?.content || ''}`));
-                    const entree = { id: m.id, date: m.receivedDateTime, de: m.from?.emailAddress?.address || '', objet: m.subject || '(sans objet)', dossier: nomDossier.get(m.parentFolderId) || d.chemin, corps: res, pj: [] };
+                    const entree = { id: m.id, lien: m.webLink || null, date: m.receivedDateTime, de: m.from?.emailAddress?.address || '', objet: m.subject || '(sans objet)', dossier: nomDossier.get(m.parentFolderId) || d.chemin, corps: res, pj: [] };
                     if (res) r.resultats.push(entree);
                     if (m.hasAttachments) pieces.push(entree);
                 }
