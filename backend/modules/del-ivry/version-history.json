@@ -1,8 +1,32 @@
 {
   "module": "del-ivry",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.5.0",
+      "date": "2026-12-06",
+      "commit": "e7f3a48b",
+      "groups": {
+        "nouveautes": [
+          "Plein écran, filtres et onglets de l'écran en cours dans le menu de gauche (plus de place pour la carte et les listes)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.4.1",
+      "date": "2026-12-06",
+      "commit": "dd834965",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Droit Mail.ReadWrite pris en compte sans attendre l'expiration du jeton Microsoft 365"
+        ]
+      }
+    },
     {
       "version": "0.4.0",
       "date": "2026-12-06",
