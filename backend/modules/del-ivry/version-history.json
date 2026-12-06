@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.1.3",
+      "date": "2026-12-06",
+      "commit": "f14d2759",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Del-Ivry reprend le cadre des outils du MagApp (fenêtre sur fond flouté, en-tête blanc, boutons Accueil et Fermer)"
+        ]
+      }
+    },
     {
       "version": "0.1.2",
       "date": "2026-12-06",
