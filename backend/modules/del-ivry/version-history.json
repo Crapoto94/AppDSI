@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.10.0",
+      "date": "2026-12-06",
+      "commit": "c0501ec4",
+      "groups": {
+        "nouveautes": [
+          "Affichage du débit limité pendant l'analyse (disque local, réseau, connexion lente en télétravail)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.9.0",
       "date": "2026-12-06",
