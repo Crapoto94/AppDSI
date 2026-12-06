@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.10.2",
+      "date": "2026-12-06",
+      "commit": "70541631",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Cartes de test (Stripe…) ignorées, liste de personnes = noms ou contacts réellement présents, en-têtes sensibles entiers, santé comparée au hasard dans les longs fichiers (CMPP retiré), étiquette adresses mail"
+        ]
+      }
+    },
     {
       "version": "0.10.1",
       "date": "2026-12-06",
