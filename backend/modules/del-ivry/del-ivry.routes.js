@@ -92,8 +92,13 @@ router.get('/poste', garde(async (req, res) => {
     const [materiel, paquets] = await Promise.all([lire('hardware'), lire('packages')]);
     const liste = Array.isArray(paquets) ? paquets : paquets?.items || paquets?.packages || [];
     const bases = liste.filter((x) => /sql server|mysql|mariadb|postgres|oracle|sqlite|access database|access runtime|firebird|mongodb|filemaker|libreoffice base/i.test(String(x.name || x.display_name || '')))
-        .map((x) => ({ nom: x.name || x.display_name, version: x.version || x.display_version || '' }));
-    res.json({ source: 'Studio IRS', poste: { nom: p.name, os: p.os, vu: p.lastSeenAt }, materiel, logicielsBases: bases, nbLogiciels: liste.length });
+        // Nom lisible : sans l'identifiant winget (« ARP\Machine\X64\… ») ni la langue (« - fr-fr »).
+        .map((x) => ({
+            nom: String(x.name || x.display_name).replace(/\s+ARP\\.*$/i, '').replace(/\s+-\s+[a-z]{2}-[a-z]{2}$/i, '').trim(),
+            version: x.version || x.display_version || '',
+            nouvelle: x.update_available && x.new_version ? x.new_version : null,
+        }));
+    res.json({ source: 'Studio IRS', poste: { nom: p.name, os: p.os, vu: p.lastSeenAt, agent: p.agentVersion }, materiel, logicielsBases: bases, nbLogiciels: liste.length });
 }));
 
 /**

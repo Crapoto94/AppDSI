@@ -19,7 +19,7 @@ import { api, agent, type EtatAgent } from './commun';
 // Boutons d'en-tête : ceux des autres outils du MagApp.
 const btn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 600, fontSize: 12.5, cursor: 'pointer' };
 
-interface InfoIrs { source: string | null; raison?: string; poste?: { nom: string; os?: string; vu?: string }; materiel?: Record<string, unknown> | null; logicielsBases?: { nom: string; version: string }[]; nbLogiciels?: number }
+interface InfoIrs { source: string | null; raison?: string; poste?: { nom: string; os?: string; vu?: string; agent?: string | null }; materiel?: Record<string, unknown> | null; logicielsBases?: { nom: string; version: string; nouvelle?: string | null }[]; nbLogiciels?: number }
 
 const TITRES: Record<VueDelIvry, string> = {
   tableau: 'Mon tableau de bord', assistant: 'Assistant', aide: 'Aide', 'mail-menage': 'Ménage de ma boîte mail', 'mail-rgpd': 'RGPD : ma boîte mail',
@@ -134,8 +134,18 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
               {local && <>
                 <b style={{ color: '#334155' }}>{local.poste}</b> · {local.utilisateur}<br />agent Del-Ivry {local.version}
                 {irs && <div style={{ marginTop: 4, color: '#94a3b8' }}>
-                  {irs.source ? `Studio IRS${irs.poste?.os ? ` : ${irs.poste.os}` : ''}${irs.nbLogiciels ? ` · ${irs.nbLogiciels} logiciels` : ''}` : `Studio IRS : ${irs.raison}`}
-                  {!!irs.logicielsBases?.length && <div>Bases : {irs.logicielsBases.map((b) => b.nom).join(', ')}</div>}
+                  {irs.source ? <>
+                    agent Studio IRS {irs.poste?.agent || '?'}
+                    {irs.poste?.os && <div>{irs.poste.os}{irs.nbLogiciels ? ` · ${irs.nbLogiciels} logiciels` : ''}</div>}
+                  </> : `Studio IRS : ${irs.raison}`}
+                  {!!irs.logicielsBases?.length && <div style={{ marginTop: 4 }}>Bases de données :
+                    {irs.logicielsBases.map((b, i) => (
+                      <div key={i} style={{ paddingLeft: 8 }}>
+                        {b.nom} <b style={{ color: '#64748b' }}>{b.version}</b>
+                        {b.nouvelle && <span style={{ color: '#b45309' }} title="Mise à jour disponible"> → {b.nouvelle}</span>}
+                      </div>
+                    ))}
+                  </div>}
                 </div>}
               </>}
             </div>

@@ -126,6 +126,7 @@ async function listDesktops(row) {
         name: h.display_name || h.hostname,
         fqdn: h.fqdn || h.hostname,
         os: [h.os_name, h.os_version].filter(Boolean).join(' '),
+        agentVersion: h.agent_version || null,
         status: h.status,
         lastSeenAt: h.last_seen_at || null,
         // Page « Prise en main » de Studio IRS, poste présélectionné (paramètre ?host=).
