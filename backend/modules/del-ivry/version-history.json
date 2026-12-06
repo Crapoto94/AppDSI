@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.8.0",
+      "date": "2026-12-06",
+      "commit": "cf5b92b3",
+      "groups": {
+        "nouveautes": [
+          "Syndicat de salariés seulement (plus les comités syndicaux des syndicats intercommunaux), n° de sécurité sociale écrit ou annoncé, vrais mots de passe seulement, matricule = donnée personnelle, extrait masqué de l'endroit trouvé"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.7.0",
       "date": "2026-12-06",
