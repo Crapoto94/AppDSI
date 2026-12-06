@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2026-12-06",
+      "commit": "1d420fbd",
+      "groups": {
+        "nouveautes": [
+          "Aide (à quoi sert l'outil : ménage et repérage des données sensibles, quai, niveaux, confidentialité, questions fréquentes)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.3.0",
       "date": "2026-12-06",
