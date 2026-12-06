@@ -24,9 +24,11 @@ export function FeatureUsersProvider({ token, children }: { token: string | null
  * À placer dans la tuile d'une fonctionnalité du MagApp : quand la case est décochée (non publiée pour tous), permet de
  * nommer quelques agents qui auront cette seule fonctionnalité (badge BETA chez eux). Case cochée : rien à afficher.
  */
-export function FeatureAgents({ feature, published }: { feature: string; published: boolean }) {
+export function FeatureAgents({ feature, published, titre = 'Agents ayant accès en BETA', vide = 'Aucun agent nommé : seuls les agents BETA y ont accès.', ouvert = false }: {
+  feature: string; published: boolean; titre?: string; vide?: string; ouvert?: boolean;
+}) {
   const { users, reload, token } = useContext(FeatureUsersContext);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(ouvert);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ADUser[]>([]);
   const [searching, setSearching] = useState(false);
@@ -73,7 +75,7 @@ export function FeatureAgents({ feature, published }: { feature: string; publish
     <div style={{ marginTop: 8, borderTop: '1px dashed #e2e8f0', paddingTop: 8 }}>
       <div onClick={() => setOpen(!open)} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: '0.82rem', color: '#b45309', fontWeight: 600 }}>
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <Users size={14} /> Agents ayant accès en BETA ({list.length})
+        <Users size={14} /> {titre} ({list.length})
       </div>
       {open && (
         <div style={{ marginTop: 8 }}>
@@ -103,7 +105,7 @@ export function FeatureAgents({ feature, published }: { feature: string; publish
           </div>
           {message && <div style={{ fontSize: '0.8rem', color: '#16a34a', marginBottom: 6 }}>{message}</div>}
           {list.length === 0 ? (
-            <div style={{ color: '#94a3b8', fontSize: '0.82rem' }}>Aucun agent nommé : seuls les agents BETA y ont accès.</div>
+            <div style={{ color: '#94a3b8', fontSize: '0.82rem' }}>{vide}</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {list.map((u) => (

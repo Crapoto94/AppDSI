@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import Header from '../components/Header';
 import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
-import { Plus, Edit2, Trash2, Save, X, Globe, LayoutGrid, BarChart2, Bell, Tag, Code, CheckCircle, Settings, Users, Lightbulb, GraduationCap, Star, FileText, Wrench, Calendar, Paperclip, Download, Search, ChevronRight, Layers, Banknote, ShieldAlert, ExternalLink, Send } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Globe, LayoutGrid, BarChart2, Bell, Tag, Code, CheckCircle, Settings, Users, Lightbulb, GraduationCap, Star, FileText, Wrench, Calendar, Paperclip, Download, Search, ChevronRight, Layers, Banknote, ShieldAlert, ShieldCheck, ExternalLink, Send } from 'lucide-react';
 import BetaUsersAdmin from '../components/BetaUsersAdmin';
 import PromotionAdmin from '../components/PromotionAdmin';
 import GuideSurvieAdmin from './GuideSurvieAdmin';
@@ -2561,6 +2561,17 @@ const MagappAdmin: React.FC = () => {
                   <div className="mgs-grid">
                     {toolToggles.map(renderToggle)}
                   </div>
+                </section>
+
+                <section className="mgs-section">
+                  <div className="mgs-head">
+                    <div className="header-icon-v2" style={{ background: '#fee2e2', color: '#b91c1c' }}><ShieldCheck size={20} /></div>
+                    <div>
+                      <h2>Del-Ivry : DPO et RSSI</h2>
+                      <p>En plus des superadmins, ces agents ont le menu « Pilotage DPO / RSSI » de Del-Ivry : KPI globaux des postes, liste des postes avec la date de la dernière analyse et les résultats sommaires (nombres seulement, jamais de nom de fichier), et remontées des serveurs par Studio IRS. Ils ont aussi accès à Del-Ivry. Enregistré dès l'ajout.</p>
+                    </div>
+                  </div>
+                  <FeatureAgents feature="del_ivry_dpo" published={false} titre="DPO et RSSI" vide="Aucun agent nommé : seuls les superadmins ont le pilotage." ouvert />
                 </section>
 
                 <div className="mgs-save">

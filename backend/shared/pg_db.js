@@ -1930,6 +1930,13 @@ async function setupPgDbFull() {
     try {
       await client.query(`CREATE TABLE IF NOT EXISTS magapp.del_ivry_mail (username TEXT NOT NULL, nature TEXT NOT NULL, fin TIMESTAMPTZ NOT NULL, chiffres JSONB NOT NULL DEFAULT '{}', PRIMARY KEY (username, nature))`);
     } catch (e) { console.error('[DEL-IVRY] table del_ivry_mail :', e.message); }
+    // Del-Ivry : bilan chiffré de la dernière analyse de chaque poste (C: = « poste », lecteur I: = « i »), pour l'accès DPO / RSSI.
+    // Seulement des nombres (place, doublons, documents à surveiller par niveau et par type) : jamais de nom de fichier.
+    try {
+      await client.query(`CREATE TABLE IF NOT EXISTS magapp.del_ivry_postes (
+          poste TEXT NOT NULL, cible TEXT NOT NULL, username TEXT, email TEXT, fin TIMESTAMPTZ NOT NULL,
+          chiffres JSONB NOT NULL DEFAULT '{}', recu TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (poste, cible))`);
+    } catch (e) { console.error('[DEL-IVRY] table del_ivry_postes :', e.message); }
 
     // Application mise en avant (bannière en tête du magasin, /admin/magapp > Paramètres)
     try {

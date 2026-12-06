@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles, HelpCircle, Maximize2, Minimize2 } from 'lucide-react';
+import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles, HelpCircle, Maximize2, Minimize2, Users, Server } from 'lucide-react';
 import MailMenage from './MailMenage';
 import { MailRgpd } from './Rgpd';
 import Poste from './Poste';
@@ -7,6 +7,7 @@ import Tableau, { date, type VueDelIvry, type ResumeMail } from './Tableau';
 import QuaiVue from './QuaiVue';
 import Assistant from './Assistant';
 import Aide from './Aide';
+import { PilotagePostes, PilotageServeurs } from './Pilotage';
 import { FiltresContexte } from './Filtres';
 import ModuleVersion from '../../ep/ModuleVersion';
 import { api, agent, type EtatAgent } from './commun';
@@ -24,6 +25,7 @@ interface InfoIrs { source: string | null; raison?: string; poste?: { nom: strin
 const TITRES: Record<VueDelIvry, string> = {
   tableau: 'Mon tableau de bord', assistant: 'Assistant', aide: 'Aide', 'mail-menage': 'Ménage de ma boîte mail', 'mail-rgpd': 'RGPD : ma boîte mail',
   poste: 'Mon ordinateur : ménage et RGPD', i: 'Mon lecteur I: : ménage et RGPD', quai: 'Le quai de déchargement',
+  'dpo-postes': 'Pilotage DPO / RSSI : postes', 'dpo-serveurs': 'Pilotage DPO / RSSI : serveurs',
 };
 
 function Entree({ icone, libelle, actif, onClick, desactive, note, sous }: { icone: ReactNode; libelle: string; actif: boolean; onClick: () => void; desactive?: boolean; note?: string; sous?: string }) {
@@ -45,6 +47,9 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
   const [local, setLocal] = useState<EtatAgent | null>(null);
   const [localErreur, setLocalErreur] = useState('');
   const [irs, setIrs] = useState<InfoIrs | null>(null);
+  // DPO / RSSI (superadmins et liste de /admin/magapp) : menu de pilotage des postes et des serveurs.
+  const [dpo, setDpo] = useState(false);
+  useEffect(() => { api<{ dpo?: boolean }>('/access').then((r) => setDpo(!!r.dpo)).catch(() => {}); }, []);
   // État des analyses (poste, I:, boîte mail) : pour le tableau de bord et les dates du menu.
   const [mail, setMail] = useState<ResumeMail | null>(null);
   const charger = useCallback(() => {
@@ -126,6 +131,11 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             <Entree icone={<FolderOpen size={17} />} libelle="Mon lecteur I:" actif={vue === 'i'} onClick={() => aller('i')} desactive={!local || !iPresent} sous={local && iPresent ? quand(local.cibles?.i?.analyse, local.cibles?.i?.derniere?.fin) : undefined}
               note={!local ? 'Agent Del-Ivry du poste indisponible' : !iPresent ? 'Lecteur I: non connecté sur ce poste' : undefined} />
             {zone('i')}
+            {dpo && <>
+              {titreMenu('Pilotage DPO / RSSI')}
+              <Entree icone={<Users size={17} />} libelle="Postes" sous="KPI et dernières analyses" actif={vue === 'dpo-postes'} onClick={() => aller('dpo-postes')} />
+              <Entree icone={<Server size={17} />} libelle="Serveurs" sous="remontées Studio IRS" actif={vue === 'dpo-serveurs'} onClick={() => aller('dpo-serveurs')} />
+            </>}
             {titreMenu('Récupérer')}
             <Entree icone={<Container size={17} />} libelle="Afficher le quai" actif={vue === 'quai'} onClick={() => aller('quai')} />
             <Entree icone={<HelpCircle size={17} />} libelle="Aide" sous="à quoi sert Del-Ivry" actif={vue === 'aide'} onClick={() => aller('aide')} />
@@ -159,6 +169,8 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             {ecran('i', <Poste cible="i" titre="Analyse de mon lecteur I:" />)}
             {ecran('quai', <QuaiVue local={local} />)}
             {ecran('aide', <Aide aller={aller} />)}
+            {dpo && ecran('dpo-postes', <PilotagePostes />)}
+            {dpo && ecran('dpo-serveurs', <PilotageServeurs />)}
           </main>
         </div>
       </div>

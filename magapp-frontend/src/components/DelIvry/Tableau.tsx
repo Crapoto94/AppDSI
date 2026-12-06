@@ -6,7 +6,7 @@ import { fmtTaille, fmtNb, styles, NIVEAUX, type EtatAgent, type DerniereAnalyse
 // Les chiffres du poste et de I: viennent de l'agent local (ils ne quittent pas le poste) ;
 // ceux de la boîte mail, du serveur AppDSI (analyses gardées en mémoire le temps de la session du serveur).
 
-export type VueDelIvry = 'tableau' | 'assistant' | 'aide' | 'mail-menage' | 'mail-rgpd' | 'poste' | 'i' | 'quai';
+export type VueDelIvry = 'tableau' | 'assistant' | 'aide' | 'mail-menage' | 'mail-rgpd' | 'poste' | 'i' | 'quai' | 'dpo-postes' | 'dpo-serveurs';
 
 export interface ResumeMail {
   carte: null | { etat: string; fin: number | null; archive?: boolean; precedente?: number; messages?: number; octets?: number; nonLus?: number; avecPj?: number; ancienneteAns?: number | null;
@@ -16,7 +16,7 @@ export interface ResumeMail {
 
 export const date = (t?: number | null) => (t ? `${new Date(t).toLocaleDateString('fr-FR')} à ${new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : '');
 
-function Tuile({ icone, couleur, valeur, label, sous }: { icone: ReactNode; couleur: string; valeur: string; label: string; sous?: string }) {
+export function Tuile({ icone, couleur, valeur, label, sous }: { icone: ReactNode; couleur: string; valeur: string; label: string; sous?: string }) {
   return (
     <div style={{ ...styles.carte, padding: 14, borderLeft: `4px solid ${couleur}`, display: 'flex', gap: 12, alignItems: 'center' }}>
       <div style={{ color: couleur }}>{icone}</div>
@@ -30,7 +30,7 @@ function Tuile({ icone, couleur, valeur, label, sous }: { icone: ReactNode; coul
 }
 
 /** Barres horizontales libellées (une seule teinte : la longueur porte la valeur). */
-function Barres({ lignes, format, couleur = '#0078a4' }: { lignes: [string, number, string?][]; format: (n: number) => string; couleur?: string }) {
+export function Barres({ lignes, format, couleur = '#0078a4' }: { lignes: [string, number, string?][]; format: (n: number) => string; couleur?: string }) {
   const max = Math.max(1, ...lignes.map((l) => l[1]));
   if (!lignes.length) return <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Rien à afficher.</div>;
   return (

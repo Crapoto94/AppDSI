@@ -3,6 +3,7 @@
  * informations sur son poste (Studio IRS d'abord ; les fichiers viennent de l'agent local du poste).
  *
  * Accès : coché dans /admin/magapp = tous les agents ; sinon BETA (magapp.beta_users ou attribution nommée), administrateurs et superviseurs DSI.
+ * Pilotage (/dpo/…) : DPO et RSSI = superadmins et agents de la liste « DPO / RSSI » de /admin/magapp (feature_users del_ivry_dpo).
  */
 'use strict';
 const fs = require('fs');
@@ -13,6 +14,7 @@ const { pgDb } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
 const mail = require('./del-ivry.mail');
 const { notifier } = require('./del-ivry.notifier');
+const pilotage = require('./del-ivry.pilotage');
 
 const router = express.Router();
 router.use(authenticateJWT);
@@ -27,7 +29,7 @@ async function autorise(user) {
     const qui = `(email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(?)) OR (username IS NOT NULL AND username <> '' AND LOWER(username) = LOWER(?))`;
     const b = await pgDb.get(`SELECT 1 FROM magapp.beta_users WHERE ${qui} LIMIT 1`, ident).catch(() => null);
     if (b) return true;
-    const f = await pgDb.get(`SELECT 1 FROM magapp.feature_users WHERE feature = 'del_ivry' AND (${qui}) LIMIT 1`, ident).catch(() => null);
+    const f = await pgDb.get(`SELECT 1 FROM magapp.feature_users WHERE feature IN ('del_ivry', 'del_ivry_dpo') AND (${qui}) LIMIT 1`, ident).catch(() => null);
     return !!f;
 }
 const garde = (fn) => async (req, res) => {
@@ -53,7 +55,8 @@ router.get('/version', (req, res) => {
 router.get('/access', async (req, res) => {
     const ok = !!req.user?.email && await autorise(req.user).catch(() => false);
     if (!ok) console.log(`[DEL-IVRY] accès refusé à ${req.user?.username || '?'} (rôle ${req.user?.role || '?'}${req.user?.email ? '' : ', sans e-mail'}) : ni administrateur ou superviseur DSI, ni agent BETA`);
-    res.json({ allowed: ok, email: ok ? req.user.email : undefined, raison: ok ? undefined : (!req.user?.email ? 'sans_email' : 'ni_admin_ni_beta') });
+    const dpo = ok && await pilotage.estDpo(req.user).catch(() => false);
+    res.json({ allowed: ok, dpo, email: ok ? req.user.email : undefined, raison: ok ? undefined : (!req.user?.email ? 'sans_email' : 'ni_admin_ni_beta') });
 });
 
 // Droits de l'application Microsoft 365 (la mise à la corbeille demande Mail.ReadWrite).
@@ -119,5 +122,16 @@ router.post('/notifier', garde(async (req, res) => {
     });
     res.json({ ok: true, notifie: fait });
 }));
+
+/** Bilan chiffré de la dernière analyse du poste ou du lecteur I: (remis par la veille du MagApp) : pour le pilotage DPO / RSSI. */
+router.post('/bilan', garde(async (req, res) => { res.json(await pilotage.enregistrerBilan(req.user, req.body)); }));
+
+// ------------------------------------------------------------------ Pilotage DPO / RSSI
+const gardeDpo = (fn) => garde(async (req, res) => {
+    if (!(await pilotage.estDpo(req.user))) return res.status(403).json({ message: 'Réservé au DPO et au RSSI (liste dans /admin/magapp > Paramètres).' });
+    await fn(req, res);
+});
+router.get('/dpo/postes', gardeDpo(async (req, res) => { res.json(await pilotage.postes()); }));
+router.get('/dpo/serveurs', gardeDpo(async (req, res) => { res.json(await pilotage.serveurs(req.query.rafraichir === '1')); }));
 
 module.exports = router;

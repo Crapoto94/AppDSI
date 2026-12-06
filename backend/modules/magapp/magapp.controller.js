@@ -986,9 +986,11 @@ const MagAppController = {
                         );
                         result.beta_features = [];
                         for (const r of rows) {
-                            if (!FEATURE_KEYS.includes(r.feature)) continue;
-                            result[`show_${r.feature}`] = true;
-                            result.beta_features.push(r.feature);
+                            // DPO / RSSI de Del-Ivry : la tuile Del-Ivry leur est visible (accès au pilotage).
+                            const feature = r.feature === 'del_ivry_dpo' ? 'del_ivry' : r.feature;
+                            if (!FEATURE_KEYS.includes(feature)) continue;
+                            result[`show_${feature}`] = true;
+                            if (!result.beta_features.includes(feature)) result.beta_features.push(feature);
                         }
                     }
                 } catch (e) { console.error('[MAGAPP SETTINGS] feature users check:', e.message); }
@@ -1328,7 +1330,8 @@ const MagAppController = {
     addFeatureUser: async (req, res) => {
         try {
             const { feature, username, email, displayName } = req.body || {};
-            if (!FEATURE_KEYS.includes(feature)) return res.status(400).json({ message: 'Fonctionnalité inconnue' });
+            // del_ivry_dpo : liste des DPO / RSSI de Del-Ivry (un rôle, pas une fonctionnalité affichée dans le MagApp).
+            if (!FEATURE_KEYS.includes(feature) && feature !== 'del_ivry_dpo') return res.status(400).json({ message: 'Fonctionnalité inconnue' });
             if (!username && !email) return res.status(400).json({ message: 'username ou email requis' });
             await pgDb.run(
                 `INSERT INTO magapp.feature_users (feature, username, email, display_name, added_by)
