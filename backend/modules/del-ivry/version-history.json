@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.9.0",
+      "date": "2026-12-06",
+      "commit": "9b9cb88a",
+      "groups": {
+        "nouveautes": [
+          "Carte du poste avec les numéros de version (agent Studio IRS, logiciels de bases et mise à jour disponible), noms winget nettoyés"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.8.0",
       "date": "2026-12-06",
