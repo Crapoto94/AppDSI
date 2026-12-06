@@ -1,0 +1,258 @@
+/**
+ * Del-Ivry : boîte mail de l'agent connecté, par Microsoft Graph (application o365_settings).
+ *
+ * Sécurité : la boîte lue est TOUJOURS celle de l'utilisateur du jeton (req.user.email), jamais un
+ * paramètre de la requête. Les résultats restent en mémoire du serveur, par agent, et ne sont ni
+ * journalisés ni écrits en base. L'analyse RGPD ne garde aucune valeur trouvée (au plus un exemple masqué).
+ */
+'use strict';
+const axios = require('axios');
+const https = require('https');
+const { HttpsProxyAgent } = require('https-proxy-agent');
+const { getSqlite } = require('../../shared/database');
+const { analyserTexte, analyserDocument, conclure, EXTENSIONS_ANALYSEES } = require('./detecteurs');
+
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+const SELECT = 'id,subject,receivedDateTime,hasAttachments,parentFolderId,from,isRead';
+const EXPAND_TAILLE = "singleValueExtendedProperties($filter=id eq 'Long 0x0E08')";
+const PARALLELES = 4; // Exchange limite à 4 requêtes simultanées par boîte
+const sessions = new Map(); // email -> { carte, rgpd }
+
+function optionsHttp() {
+    const proxy = process.env.HTTPS_PROXY || process.env.HTTP_PROXY || process.env.https_proxy || process.env.http_proxy || null;
+    return proxy ? { httpsAgent: new HttpsProxyAgent(proxy), proxy: false } : { httpsAgent: new https.Agent({ keepAlive: true }) };
+}
+
+async function reglages() {
+    const db = getSqlite();
+    const s = db ? await db.get('SELECT * FROM o365_settings WHERE id = 1') : null;
+    if (!s || !s.is_enabled || !s.client_id || !s.client_secret || !s.tenant_id) throw Object.assign(new Error('Microsoft 365 n’est pas configuré dans AppDSI'), { status: 503 });
+    return s;
+}
+
+const jetons = { valeur: null, fin: 0, roles: [] };
+async function jeton() {
+    if (jetons.valeur && Date.now() < jetons.fin - 60000) return jetons.valeur;
+    const s = await reglages();
+    const r = await axios.post(`https://login.microsoftonline.com/${s.tenant_id}/oauth2/v2.0/token`,
+        new URLSearchParams({ client_id: s.client_id, client_secret: s.client_secret, grant_type: 'client_credentials', scope: 'https://graph.microsoft.com/.default' }).toString(),
+        { ...optionsHttp(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    jetons.valeur = r.data.access_token;
+    jetons.fin = Date.now() + r.data.expires_in * 1000;
+    try { jetons.roles = JSON.parse(Buffer.from(jetons.valeur.split('.')[1], 'base64url').toString()).roles || []; } catch { jetons.roles = []; }
+    return jetons.valeur;
+}
+async function droits() { await jeton(); return jetons.roles; }
+
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+async function graph(chemin, { methode = 'GET', corps, prefer = [], binaire = false } = {}) {
+    const url = chemin.startsWith('https://') ? chemin : GRAPH + chemin;
+    for (let essai = 0; ; essai++) {
+        const headers = { Authorization: `Bearer ${await jeton()}`, Prefer: ['IdType="ImmutableId"', ...prefer].join(', ') };
+        try {
+            const r = await axios({ method: methode, url, data: corps, headers, timeout: 120000, responseType: binaire ? 'arraybuffer' : 'json', maxContentLength: 64 * 1024 * 1024, ...optionsHttp() });
+            return r.data;
+        } catch (e) {
+            const st = e.response?.status;
+            if (st === 401 && essai < 1) { jetons.valeur = null; continue; }
+            if ([429, 503, 504].includes(st) && essai < 8) { await dormir((Number(e.response.headers['retry-after']) || 5) * 1000); continue; }
+            if (!st && essai < 3) { await dormir(2000); continue; }
+            const msg = e.response?.data?.error?.message || e.message;
+            throw Object.assign(new Error(msg), { status: st || 502, graph: true });
+        }
+    }
+}
+const q = (o) => new URLSearchParams(o).toString().replace(/\+/g, '%20');
+const boite = (email) => `/users/${encodeURIComponent(email)}`;
+
+function domaine(adr) {
+    const hote = adr.slice(adr.lastIndexOf('@') + 1);
+    const p = hote.split('.');
+    if (p.length <= 2) return hote;
+    const deux = p.slice(-2).join('.');
+    return ['gouv.fr', 'asso.fr', 'com.fr', 'co.uk'].includes(deux) ? p.slice(-3).join('.') : deux;
+}
+function objetNorm(s) {
+    let o = (s || '').trim();
+    for (let i = 0; i < 5; i++) o = o.replace(/^\s*(re|tr|fw|fwd|réf|ref|aw|wg)\s*(\[\d+\])?\s*:\s*/i, '');
+    return o.replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 120) || '(sans objet)';
+}
+
+async function dossiersDe(email) {
+    const exclus = new Set();
+    for (const nom of ['deleteditems', 'junkemail', 'outbox', 'conversationhistory', 'syncissues', 'recoverableitemsdeletions']) {
+        try { exclus.add((await graph(`${boite(email)}/mailFolders/${nom}?$select=id`)).id); } catch { /* absent */ }
+    }
+    const dossiers = [];
+    async function lister(chemin, parent) {
+        for (let u = `${chemin}?${q({ $top: '250', $select: 'id,displayName,totalItemCount,childFolderCount' })}`; u;) {
+            const p = await graph(u);
+            for (const d of p.value) {
+                if (exclus.has(d.id)) continue;
+                d.chemin = parent ? `${parent}/${d.displayName}` : d.displayName;
+                dossiers.push(d);
+                if (d.childFolderCount > 0) await lister(`${boite(email)}/mailFolders/${encodeURIComponent(d.id)}/childFolders`, d.chemin);
+            }
+            u = p['@odata.nextLink'];
+        }
+    }
+    await lister(`${boite(email)}/mailFolders`, '');
+    return dossiers;
+}
+
+// Tranches de lecture : un dossier entier, ou une tranche de dates pour les gros dossiers.
+function tranches(dossiers, depuis) {
+    const annee = new Date().getFullYear();
+    const taches = [];
+    for (const d of dossiers) {
+        if (!d.totalItemCount) continue;
+        if (depuis) { taches.push({ d, filtre: `receivedDateTime ge ${depuis.toISOString()}` }); continue; }
+        if (d.totalItemCount < 5000) { taches.push({ d, filtre: null }); continue; }
+        taches.push({ d, filtre: `receivedDateTime lt ${annee - 9}-01-01T00:00:00Z` });
+        for (let a = annee - 9; a <= annee; a++) taches.push({ d, filtre: `receivedDateTime ge ${a}-01-01T00:00:00Z and receivedDateTime lt ${a + 1}-01-01T00:00:00Z` });
+        taches.push({ d, filtre: `receivedDateTime ge ${annee + 1}-01-01T00:00:00Z` });
+    }
+    return taches;
+}
+async function enParallele(taches, f) {
+    let i = 0;
+    await Promise.all(Array.from({ length: PARALLELES }, async () => { while (i < taches.length) await f(taches[i++]); }));
+}
+function session(email) {
+    const k = email.toLowerCase();
+    if (!sessions.has(k)) sessions.set(k, {});
+    return sessions.get(k);
+}
+
+// ------------------------------------------------------------------ Ménage : carte de la boîte
+
+function lancerCarte(email) {
+    const s = session(email);
+    if (s.carte?.etat === 'en cours') return s.carte;
+    const c = s.carte = { etat: 'en cours', faits: 0, total: 0, debut: Date.now() };
+    (async () => {
+        const dossiers = await dossiersDe(email);
+        c.total = dossiers.reduce((x, d) => x + d.totalItemCount, 0);
+        const tables = { dossiers: dossiers.map((d) => d.chemin), exp: [], dom: [], obj: [] };
+        const index = { exp: new Map(), dom: new Map(), obj: new Map() };
+        const ref = (k, v) => { let i = index[k].get(v); if (i === undefined) { i = tables[k].length; tables[k].push(v); index[k].set(v, i); } return i; };
+        const idxDossier = new Map(dossiers.map((d, i) => [d.id, i]));
+        const lignes = [], ids = [];
+        await enParallele(tranches(dossiers), async ({ d, filtre }) => {
+            const p0 = { $select: SELECT, $expand: EXPAND_TAILLE, $top: '1000' };
+            if (filtre) p0.$filter = filtre;
+            for (let u = `${boite(email)}/mailFolders/${encodeURIComponent(d.id)}/messages?${q(p0)}`; u;) {
+                const p = await graph(u);
+                for (const m of p.value) {
+                    let exp = (m.from?.emailAddress?.address || '').toLowerCase() || '(inconnu)';
+                    let dom = exp === '(inconnu)' ? exp : domaine(exp);
+                    if (exp.startsWith('/o=')) { exp = `${exp.split('/cn=').pop().replace(/^[0-9a-f]{32}-/, '')} (adresse Exchange interne)`; dom = domaine(email); }
+                    lignes.push([idxDossier.get(m.parentFolderId) ?? idxDossier.get(d.id), ref('exp', exp), ref('dom', dom), ref('obj', objetNorm(m.subject)),
+                        Number(m.singleValueExtendedProperties?.[0]?.value || 0), Math.floor(Date.parse(m.receivedDateTime) / 86400000), m.hasAttachments ? 1 : 0, m.isRead ? 1 : 0]);
+                    ids.push(m.id);
+                }
+                c.faits = lignes.length;
+                u = p['@odata.nextLink'];
+            }
+        });
+        Object.assign(c, { etat: 'terminé', tables, lignes, ids, faits: lignes.length, fin: Date.now() });
+    })().catch((e) => Object.assign(c, { etat: 'erreur', erreur: e.message }));
+    return c;
+}
+
+function etatCarte(email, avecDonnees) {
+    const c = session(email).carte;
+    if (!c) return { etat: 'aucune' };
+    const base = { etat: c.etat, faits: c.faits, total: c.total, erreur: c.erreur, duree: Math.round(((c.fin || Date.now()) - c.debut) / 1000) };
+    if (avecDonnees && c.etat === 'terminé') return { ...base, boite: email, tables: c.tables, lignes: c.lignes };
+    return base;
+}
+
+/**
+ * Quai de déchargement → « Éléments supprimés » (récupérables). indices = rangs des messages dans la carte.
+ * attendu = nombre affiché à l'agent : refus si la liste reçue ne correspond pas.
+ */
+async function viderQuai(email, indices, attendu) {
+    const c = session(email).carte;
+    if (!c || c.etat !== 'terminé') throw Object.assign(new Error('Relancez l’analyse de la boîte avant de vider le quai'), { status: 409 });
+    const uniques = [...new Set((indices || []).filter((i) => Number.isInteger(i) && i >= 0 && i < c.ids.length))];
+    if (!uniques.length || uniques.length !== attendu) throw Object.assign(new Error('Le contenu du quai a changé : vérifiez la sélection'), { status: 409 });
+    const roles = await droits();
+    if (!roles.includes('Mail.ReadWrite')) {
+        throw Object.assign(new Error('Lecture seule : l’application Microsoft 365 d’AppDSI a le droit Mail.Read, pas Mail.ReadWrite. ' +
+            'Le déplacement vers « Éléments supprimés » sera possible quand la DSI aura accordé Mail.ReadWrite (en limitant l’application aux boîtes concernées).'), { status: 403 });
+    }
+    let faits = 0;
+    const echecs = [];
+    for (let i = 0; i < uniques.length; i += 20) { // lots de 20, l'un après l'autre (limite de 4 requêtes simultanées par boîte)
+        const lot = uniques.slice(i, i + 20);
+        const rep = await graph('/$batch', { methode: 'POST', corps: { requests: lot.map((k, n) => ({ id: String(n), method: 'POST', url: `${boite(email)}/messages/${encodeURIComponent(c.ids[k])}/move`, headers: { 'Content-Type': 'application/json', Prefer: 'IdType="ImmutableId"' }, body: { destinationId: 'deleteditems' } })) } });
+        for (const r of rep.responses || []) (r.status < 300 ? faits++ : echecs.push(r.body?.error?.message || `HTTP ${r.status}`));
+    }
+    return { deplaces: faits, echecs: echecs.length, erreur: echecs[0] };
+}
+
+// ------------------------------------------------------------------ Analyse RGPD du contenu
+
+function lancerRgpd(email, mois) {
+    const s = session(email);
+    if (s.rgpd?.etat === 'en cours') return s.rgpd;
+    const depuis = new Date(); depuis.setMonth(depuis.getMonth() - mois);
+    const r = s.rgpd = { etat: 'en cours', mois, faits: 0, total: 0, pjFaites: 0, pjTotal: 0, resultats: [], debut: Date.now() };
+    (async () => {
+        const dossiers = await dossiersDe(email);
+        const nomDossier = new Map(dossiers.map((d) => [d.id, d.chemin]));
+        const pieces = [];
+        await enParallele(tranches(dossiers, depuis), async ({ d, filtre }) => {
+            const p0 = { $select: 'id,subject,receivedDateTime,from,hasAttachments,parentFolderId,body', $top: '50', $filter: filtre };
+            for (let u = `${boite(email)}/mailFolders/${encodeURIComponent(d.id)}/messages?${q(p0)}`; u;) {
+                const p = await graph(u, { prefer: ['outlook.body-content-type="text"'] });
+                for (const m of p.value) {
+                    r.faits++;
+                    const res = conclure(analyserTexte(`${m.subject || ''}\n${m.body?.content || ''}`));
+                    const entree = { id: m.id, date: m.receivedDateTime, de: m.from?.emailAddress?.address || '', objet: m.subject || '(sans objet)', dossier: nomDossier.get(m.parentFolderId) || d.chemin, corps: res, pj: [] };
+                    if (res) r.resultats.push(entree);
+                    if (m.hasAttachments) pieces.push(entree);
+                }
+                u = p['@odata.nextLink'];
+            }
+        });
+        r.total = r.faits;
+        // Pièces jointes bureautiques (au plus 3 000 fichiers de moins de 15 Mo).
+        const aLire = [];
+        await enParallele(pieces, async (e) => {
+            try {
+                const l = await graph(`${boite(email)}/messages/${encodeURIComponent(e.id)}/attachments?$select=id,name,size,isInline`);
+                for (const a of l.value || []) {
+                    const ext = String(a.name || '').toLowerCase().split('.').pop();
+                    if (!a.isInline && a['@odata.type'] === '#microsoft.graph.fileAttachment' && EXTENSIONS_ANALYSEES.includes(ext) && a.size < 15 * 1024 * 1024 && aLire.length < 3000) aLire.push({ e, a });
+                }
+            } catch { /* message disparu */ }
+        });
+        r.pjTotal = aLire.length;
+        await enParallele(aLire, async ({ e, a }) => {
+            try {
+                const buf = Buffer.from(await graph(`${boite(email)}/messages/${encodeURIComponent(e.id)}/attachments/${encodeURIComponent(a.id)}/$value`, { binaire: true }));
+                const res = analyserDocument(a.name, buf);
+                if (res) { e.pj.push({ nom: a.name, taille: a.size, ...res }); if (!e.corps && !r.resultats.includes(e)) r.resultats.push(e); }
+            } catch { /* illisible */ }
+            r.pjFaites++;
+        });
+        for (const e of r.resultats) e.niveau = Math.max(e.corps?.niveau || 0, ...e.pj.map((p) => p.niveau));
+        r.resultats.sort((a, b) => b.niveau - a.niveau || (b.date > a.date ? 1 : -1));
+        Object.assign(r, { etat: 'terminé', fin: Date.now() });
+    })().catch((e) => Object.assign(r, { etat: 'erreur', erreur: e.message }));
+    return r;
+}
+
+function etatRgpd(email) {
+    const r = session(email).rgpd;
+    if (!r) return { etat: 'aucune' };
+    return {
+        etat: r.etat, mois: r.mois, faits: r.faits, total: r.total, pjFaites: r.pjFaites, pjTotal: r.pjTotal, erreur: r.erreur,
+        duree: Math.round(((r.fin || Date.now()) - r.debut) / 1000),
+        resultats: r.etat === 'terminé' ? r.resultats.map(({ id, ...x }) => x) : undefined,
+    };
+}
+
+module.exports = { lancerCarte, etatCarte, viderQuai, lancerRgpd, etatRgpd, droits };

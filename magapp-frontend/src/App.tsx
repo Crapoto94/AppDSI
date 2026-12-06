@@ -16,8 +16,9 @@ import AgentSearch from './components/AgentSearch';
 import VirementCredits from './components/VirementCredits';
 import MesFactures from './components/MesFactures';
 import AssistantFinances from './components/AssistantFinances';
+import DelIvry from './components/DelIvry/DelIvry';
 import { HelpButton } from './components/HelpButton';
-import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container } from 'lucide-react';
 import EpVille from './ep/EpVille';
 import { clearActAs, getActAs } from './ep/actAs';
 import CrisisForum, { FORUM_PIN_WIDTH, FORUM_OVERLAY_WIDTH } from './components/CrisisForum';
@@ -207,6 +208,9 @@ function App() {
   // BETA « Mes factures » : agents ayant des droits SEDIT (ou un accès partagé)
   const [showMesFactures, setShowMesFactures] = useState(false);
   const [mesFacturesAllowed, setMesFacturesAllowed] = useState(false);
+  // BETA « Del-Ivry » : ménage et RGPD de la boîte mail, du poste et du lecteur I: (agents BETA et admins)
+  const [showDelIvry, setShowDelIvry] = useState(false);
+  const [delIvryAllowed, setDelIvryAllowed] = useState(false);
   // Assistant finances (IA locale) : mêmes droits que « Mes factures »
   const [showAssistantFinances, setShowAssistantFinances] = useState(false);
   const [assistantFinancesAllowed, setAssistantFinancesAllowed] = useState(false);
@@ -285,6 +289,14 @@ function App() {
     axios.get('/api/magapp/mes-factures/access', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => setMesFacturesAllowed(!!r.data?.allowed))
       .catch(() => setMesFacturesAllowed(false));
+  }, [windowLogin]);
+
+  useEffect(() => {
+    if (!windowLogin) { setDelIvryAllowed(false); return; }
+    const token = localStorage.getItem('token') || '';
+    axios.get('/api/del-ivry/access', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => setDelIvryAllowed(!!r.data?.allowed))
+      .catch(() => setDelIvryAllowed(false));
   }, [windowLogin]);
 
   useEffect(() => {
@@ -1878,6 +1890,17 @@ function App() {
                 />
               )}
 
+              {windowLogin && delIvryAllowed && (
+                <ToolCard
+                  icon={<Container size={22} color="#0f3d56" />}
+                  bg="#e0f2fe"
+                  title="Del-Ivry"
+                  description="Ménage et RGPD : ma boîte mail, mon ordinateur, mon lecteur I:"
+                  beta
+                  onClick={() => { setShowTools(false); setShowDelIvry(true); }}
+                />
+              )}
+
               {windowLogin && virementAllowed && (settings.show_virement_credits || settings.is_beta_user || virementFinances) && (
                 <ToolCard
                   icon={<ArrowLeftRight size={22} color="#2563eb" />}
@@ -1953,6 +1976,7 @@ function App() {
 
       {showPdfTools && <PdfToolsHub onClose={() => setShowPdfTools(false)} author={displayName !== 'bel.le inconnu.e' ? displayName : undefined} />}
       {showMesFactures && <MesFactures beta={settings.show_mes_factures && !settings.show_mes_factures_original} onClose={() => setShowMesFactures(false)} />}
+      {showDelIvry && <DelIvry onClose={() => setShowDelIvry(false)} />}
       {showAssistantFinances && <AssistantFinances beta={settings.show_assistant_finances && !settings.show_assistant_finances_original} onClose={() => setShowAssistantFinances(false)} />}
       {showEp && <EpVille initialTab={epPending} dedicated={epDedicated} onClose={() => {
         setShowEp(false); setEpPending(null);

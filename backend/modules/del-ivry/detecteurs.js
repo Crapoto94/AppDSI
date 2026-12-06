@@ -1,0 +1,310 @@
+/**
+ * Del-Ivry : détecteurs de données personnelles et sensibles (RGPD).
+ *
+ * Fichier partagé : le même code tourne dans le backend (analyse de la boîte mail) et dans l'agent
+ * local du poste (C:\dev\VibeConnect\DelIvry\detecteurs.cjs, copie à garder identique).
+ * Aucune dépendance : lecteur ZIP minimal (docx, xlsx, pptx, odt, ods), extraction de texte, détecteurs.
+ *
+ * Principe : on décrit ce qu'un document contient (types, nombres, colonnes), on ne recopie jamais
+ * les valeurs. Au plus un exemple masqué par type.
+ */
+'use strict';
+const zlib = require('zlib');
+
+// ---------------------------------------------------------------- ZIP minimal
+function lireZip(buf) {
+    const fichiers = new Map();
+    let fin = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { fin = i; break; }
+    }
+    if (fin < 0) return fichiers;
+    const nb = buf.readUInt16LE(fin + 10);
+    let p = buf.readUInt32LE(fin + 16);
+    for (let k = 0; k < nb && p + 46 <= buf.length; k++) {
+        if (buf.readUInt32LE(p) !== 0x02014b50) break;
+        const methode = buf.readUInt16LE(p + 10), taille = buf.readUInt32LE(p + 20), brut = buf.readUInt32LE(p + 24);
+        const ln = buf.readUInt16LE(p + 28), lx = buf.readUInt16LE(p + 30), lc = buf.readUInt16LE(p + 32), local = buf.readUInt32LE(p + 42);
+        const nom = buf.toString('utf8', p + 46, p + 46 + ln);
+        p += 46 + ln + lx + lc;
+        fichiers.set(nom, () => {
+            if (local + 30 > buf.length || brut > 64 * 1024 * 1024) return Buffer.alloc(0);
+            const d = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+            const donnees = buf.subarray(d, d + taille);
+            return methode === 0 ? donnees : methode === 8 ? zlib.inflateRawSync(donnees, { maxOutputLength: 64 * 1024 * 1024 }) : Buffer.alloc(0);
+        });
+    }
+    return fichiers;
+}
+
+const entites = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
+const sansBalises = (xml) => entites(xml.replace(/<\/(w:p|a:p|text:p|text:h)>/g, '\n').replace(/<(w:tab|text:tab)\/>/g, '\t').replace(/<[^>]+>/g, ''));
+
+// ---------------------------------------------------------------- Tableaux
+function feuillesXlsx(zip) {
+    const partage = [];
+    const ss = zip.get('xl/sharedStrings.xml');
+    if (ss) for (const m of ss().toString('utf8').matchAll(/<si>([\s\S]*?)<\/si>/g)) partage.push(entites((m[1].match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map((t) => t.replace(/<[^>]+>/g, '')).join('')));
+    const feuilles = [];
+    for (const [nom, lire] of zip) {
+        if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(nom)) continue;
+        const xml = lire().toString('utf8');
+        const lignes = [];
+        let nbLignes = 0;
+        for (const r of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+            nbLignes++;
+            if (lignes.length >= 2000) continue;
+            const ligne = [];
+            for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+                const attrs = c[1], corps = c[2] || '';
+                const col = (attrs.match(/r="([A-Z]+)/) || [])[1];
+                const idx = col ? [...col].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1 : ligne.length;
+                const v = (corps.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+                let val = '';
+                if (/t="s"/.test(attrs) && v !== undefined) val = partage[+v] ?? '';
+                else if (/t="inlineStr"/.test(attrs)) val = entites((corps.match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1] || '');
+                else if (v !== undefined) val = entites(v);
+                if (idx < 200) ligne[idx] = val;
+            }
+            lignes.push(Array.from(ligne, (x) => x ?? ''));
+        }
+        feuilles.push({ nom: nom.replace(/^.*\//, ''), lignes, nbLignes });
+    }
+    return feuilles;
+}
+function feuillesOds(xml) {
+    const feuilles = [];
+    for (const t of xml.matchAll(/<table:table\b[^>]*table:name="([^"]*)"[^>]*>([\s\S]*?)<\/table:table>/g)) {
+        const lignes = [];
+        let nbLignes = 0;
+        for (const r of t[2].matchAll(/<table:table-row\b([^>]*)>([\s\S]*?)<\/table:table-row>/g)) {
+            const rep = +((r[1].match(/number-rows-repeated="(\d+)"/) || [])[1] || 1);
+            const cellules = [...r[2].matchAll(/<table:table-cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:table-cell>)/g)].flatMap((c) => {
+                const n = Math.min(+((c[1].match(/number-columns-repeated="(\d+)"/) || [])[1] || 1), 50);
+                return Array(n).fill(sansBalises(c[2] || '').trim());
+            });
+            if (!cellules.some(Boolean)) continue;
+            nbLignes += Math.min(rep, 1);
+            if (lignes.length < 2000) lignes.push(cellules);
+        }
+        feuilles.push({ nom: entites(t[1]), lignes, nbLignes });
+    }
+    return feuilles;
+}
+function feuilleCsv(texte) {
+    const lignesBrutes = texte.split(/\r?\n/).filter((l) => l.trim());
+    const tete = lignesBrutes[0] || '';
+    const sep = [';', '\t', ',', '|'].sort((a, b) => tete.split(b).length - tete.split(a).length)[0];
+    return [{ nom: 'csv', lignes: lignesBrutes.slice(0, 2000).map((l) => l.split(sep).map((x) => x.replace(/^"|"$/g, '').trim())), nbLignes: lignesBrutes.length }];
+}
+
+// ---------------------------------------------------------------- Listes nominatives
+const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const FAMILLES = [
+    ['identité', /^(nom|noms|prenom|prenoms|nom prenom|prenom nom|nom de naissance|nom d usage|nom usage|patronyme|civilite|sexe|genre|agent|beneficiaire|usager|eleve|enfant|participant|identite)$/],
+    ['naissance', /(date de naissance|^ddn$|^ne le$|^nee le$|^ne e le$|naissance|^age$)/],
+    ['coordonnées', /(adresse|^cp$|code postal|^ville$|commune|telephone|^tel$|^tel |portable|mobile|courriel|e mail|^mail$|email|^fixe$)/],
+    ['identifiants', /(^nir$|securite sociale|n secu|^secu$|matricule|allocataire|n caf|numero caf|n dossier|ine$|passeport|carte d identite|cni)/],
+    ['banque', /(iban|^rib$|^bic$|coordonnees bancaires|banque)/],
+    ['situation', /(situation familiale|enfants|quotient|revenu|ressources|salaire|imposition|^qf$|nationalite|situation)/],
+    ['sensible', /(sante|handicap|mdph|rqth|pathologie|maladie|allergie|regime alimentaire|traitement|medical|religion|syndicat|syndical|orientation sexuelle|casier|condamnation|origine)/],
+];
+const RE_MAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+const RE_TEL = /^(\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}$/;
+const RE_DATE = /^(0?[1-9]|[12]\d|3[01])[\/.-](0?[1-9]|1[0-2])[\/.-](19|20)\d{2}$/;
+
+function analyserFeuille(f) {
+    if (!f.lignes.length) return null;
+    // Ligne d'en-tête : la première des 5 premières qui contient le plus de familles.
+    let meilleure = { i: -1, familles: new Map() };
+    for (let i = 0; i < Math.min(5, f.lignes.length); i++) {
+        const fam = new Map();
+        f.lignes[i].forEach((cel, col) => {
+            const n = norm(cel);
+            if (!n || n.length > 40) return;
+            for (const [nom, re] of FAMILLES) if (re.test(n)) { if (!fam.has(nom)) fam.set(nom, []); fam.get(nom).push(col); break; }
+        });
+        if (fam.size > meilleure.familles.size) meilleure = { i, familles: fam };
+    }
+    const familles = new Set(meilleure.familles.keys());
+    // Colonnes reconnues à leur contenu (échantillon de 200 lignes).
+    const corps = f.lignes.slice(meilleure.i + 1, meilleure.i + 201);
+    const nbCols = Math.max(0, ...corps.map((l) => l.length));
+    for (let c = 0; c < nbCols; c++) {
+        const vals = corps.map((l) => String(l[c] ?? '').trim()).filter(Boolean);
+        if (vals.length < 5) continue;
+        const part = (re) => vals.filter((v) => re.test(v)).length / vals.length;
+        if (part(RE_MAIL) > 0.6 || part(RE_TEL) > 0.6) familles.add('coordonnées');
+        if (part(RE_DATE) > 0.6 && meilleure.familles.size) familles.add('naissance');
+        if (vals.filter((v) => nirValide(v)).length / vals.length > 0.5) familles.add('identifiants');
+        if (vals.filter((v) => ibanValide(v)).length / vals.length > 0.5) familles.add('banque');
+    }
+    const lignes = Math.max(0, f.nbLignes - (meilleure.i + 1));
+    const personnes = familles.has('identité') || (familles.has('coordonnées') && familles.size >= 2);
+    if (!personnes || lignes < 20) return null;
+    let niveau = 1;
+    if (familles.has('naissance') || familles.has('situation')) niveau = 2;
+    if (familles.has('identifiants') || familles.has('banque') || familles.has('sensible')) niveau = 3;
+    return { feuille: f.nom, lignes, colonnes: [...familles], niveau };
+}
+
+// ---------------------------------------------------------------- Détecteurs de texte
+function mod97(chaine) {
+    let r = 0;
+    for (const ch of chaine) r = (r * (ch.length === 2 ? 100 : 10) + Number(ch)) % 97;
+    return r;
+}
+function ibanValide(s) {
+    const v = String(s).replace(/[\s-]/g, '').toUpperCase();
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(v)) return false;
+    if (v.startsWith('FR') && v.length !== 27) return false;
+    const r = v.slice(4) + v.slice(0, 4);
+    return mod97([...r].map((ch) => (/[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch)).join('').split('')) === 1;
+}
+function luhn(chiffres) {
+    let s = 0;
+    for (let i = 0; i < chiffres.length; i++) {
+        let d = +chiffres[chiffres.length - 1 - i];
+        if (i % 2) { d *= 2; if (d > 9) d -= 9; }
+        s += d;
+    }
+    return s % 10 === 0;
+}
+function carteValide(s) {
+    const d = String(s).replace(/[\s-]/g, '');
+    if (!/^\d{13,19}$/.test(d) || /^(\d)\1+$/.test(d)) return false;
+    const ok = (/^4/.test(d) && [13, 16, 19].includes(d.length)) || (/^(5[1-5]|2[2-7])/.test(d) && d.length === 16) || (/^3[47]/.test(d) && d.length === 15);
+    return ok && luhn(d);
+}
+function nirValide(s) {
+    const m = String(s).replace(/[\s.]/g, '').toUpperCase().match(/^([12])(\d{2})(0[1-9]|1[0-2]|[2-9]\d)(\d{2}|2A|2B)(\d{3})(\d{3})(\d{2})$/);
+    if (!m) return false;
+    const corps = (m[1] + m[2] + m[3] + m[4] + m[5] + m[6]).replace('2A', '19').replace('2B', '18');
+    return 97 - Number(BigInt(corps) % 97n) === +m[7];
+}
+
+const TERMES_SANTE = ['diagnostic', 'pathologie', 'traitement medical', 'ordonnance', 'arret maladie', 'arret de travail', 'affection longue duree', 'ald', 'hospitalisation', 'hospitalise', 'mdph', 'rqth', 'handicap', 'inaptitude', 'medecin du travail', 'medecine preventive', 'psychiatr', 'psycholog', 'depression', 'cancer', 'chimiotherapie', 'diabete', 'grossesse', 'certificat medical', 'compte rendu operatoire', 'antecedents', 'allergie', 'accident du travail', 'maladie professionnelle', 'cmpp', 'orthophon', 'traitement', 'symptome', 'medicament'];
+const ART9 = {
+    syndical: ['syndicat', 'syndical', 'delegue syndical', 'cgt', 'cfdt', 'force ouvriere', 'unsa', 'sud solidaires'],
+    religion: ['religion', 'religieu', 'confession', 'culte', 'musulman', 'catholique', 'juif', 'protestant'],
+    origine: ['origine ethnique', 'origine raciale', 'ethnie'],
+    orientation: ['orientation sexuelle', 'homosexu', 'transgenre'],
+    judiciaire: ['casier judiciaire', 'condamnation', 'condamne', 'garde a vue', 'infraction penale'],
+};
+function compterTermes(txtNorm, termes) {
+    const trouves = new Map();
+    for (const t of termes) {
+        const re = new RegExp('\\b' + t.replace(/ /g, '\\s+') + (t.length <= 4 ? '\\b' : ''), 'g');
+        const n = (txtNorm.match(re) || []).length;
+        if (n) trouves.set(t, n);
+    }
+    return trouves;
+}
+const masquer = (v, garder = 3) => { const s = String(v).replace(/\s/g, ''); return s.slice(0, 4) + ' **** ' + s.slice(-garder); };
+
+/** Analyse un texte. Retourne { iban, carte, nir, mdp, courriels, telephones, sante, art9, exemples }. */
+function analyserTexte(texte) {
+    const t = String(texte || '').slice(0, 2 * 1024 * 1024);
+    const r = { iban: 0, carte: 0, nir: 0, mdp: 0, courriels: 0, telephones: 0, sante: 0, art9: {}, exemples: {} };
+    const ibans = new Set();
+    for (const m of t.matchAll(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b/g)) {
+        if (ibanValide(m[0])) { r.iban++; ibans.add(m[0].replace(/[\s-]/g, '')); r.exemples.iban ??= masquer(m[0]); }
+    }
+    for (const m of t.matchAll(/(?<![\dA-Z])(?:\d[ -]?){12,18}\d(?!\d)/g)) {
+        const d = m[0].replace(/[\s-]/g, '');
+        if ([...ibans].some((i) => i.includes(d))) continue;
+        if (carteValide(d)) { r.carte++; r.exemples.carte ??= masquer(d, 4); }
+    }
+    for (const m of t.matchAll(/(?<![\dA-Z])[12][ .]?\d{2}[ .]?(?:0[1-9]|1[0-2]|[2-9]\d)[ .]?(?:\d{2}|2[ABab])[ .]?\d{3}[ .]?\d{3}[ .]?\d{2}(?!\d)/g)) {
+        if (nirValide(m[0])) { r.nir++; r.exemples.nir ??= m[0].replace(/\s/g, '').slice(0, 1) + ' ** ** ** *** *** **'; }
+    }
+    r.mdp = (t.match(/\b(mot de passe|mdp|password|passwd|pwd)\s*[:=]\s*\S{4,}/gi) || []).length;
+    r.courriels = (t.match(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g) || []).length;
+    r.telephones = (t.match(/(?<!\d)(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}(?!\d)/g) || []).length;
+    const tn = norm(t);
+    const sante = compterTermes(tn, TERMES_SANTE);
+    const occ = [...sante.values()].reduce((a, b) => a + b, 0);
+    if (sante.size >= 3 && occ >= 4) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
+    for (const [cat, termes] of Object.entries(ART9)) {
+        const tr = compterTermes(tn, termes);
+        const n = [...tr.values()].reduce((a, b) => a + b, 0);
+        if (tr.size >= 2 || n >= 3) r.art9[cat] = n;
+    }
+    return r;
+}
+
+// ---------------------------------------------------------------- PDF (texte simple, approximatif)
+function textePdf(buf) {
+    const morceaux = [];
+    const s = buf.toString('latin1');
+    let total = 0;
+    for (const m of s.matchAll(/stream\r?\n/g)) {
+        const debut = m.index + m[0].length;
+        const fin = s.indexOf('endstream', debut);
+        if (fin < 0 || fin - debut > 8 * 1024 * 1024) continue;
+        let flux = buf.subarray(debut, fin);
+        try { flux = zlib.inflateSync(flux); } catch { continue; }
+        const c = flux.toString('latin1');
+        if (!/T[Jj]/.test(c)) continue;
+        for (const t of c.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj|\[((?:\\.|[^\]])*)\]\s*TJ/g)) {
+            const brut = t[1] ?? (t[2].match(/\(((?:\\.|[^\\)])*)\)/g) || []).map((x) => x.slice(1, -1)).join('');
+            morceaux.push(brut.replace(/\\([()\\])/g, '$1'));
+        }
+        morceaux.push('\n');
+        total += c.length;
+        if (total > 20 * 1024 * 1024) break;
+    }
+    return morceaux.join(' ');
+}
+
+// ---------------------------------------------------------------- Point d'entrée
+const EXTENSIONS_ANALYSEES = ['docx', 'docm', 'xlsx', 'xlsm', 'pptx', 'odt', 'ods', 'odp', 'csv', 'txt', 'md', 'rtf', 'eml', 'htm', 'html', 'xml', 'json', 'pdf'];
+
+/**
+ * Analyse le contenu d'un document. nom sert à choisir le format. Retourne null si rien n'est trouvé,
+ * sinon { niveau (1 à 3), types: [...], listes: [...], texte: {...} }.
+ */
+function analyserDocument(nom, buf) {
+    const ext = String(nom).toLowerCase().split('.').pop();
+    let texte = '';
+    let feuilles = [];
+    try {
+        if (['docx', 'docm', 'pptx', 'xlsx', 'xlsm', 'odt', 'ods', 'odp'].includes(ext)) {
+            const zip = lireZip(buf);
+            if (ext.startsWith('xls')) { feuilles = feuillesXlsx(zip); texte = feuilles.map((f) => f.lignes.map((l) => l.join(' \t ')).join('\n')).join('\n'); }
+            else if (ext === 'ods') { const c = zip.get('content.xml'); if (c) { const xml = c().toString('utf8'); feuilles = feuillesOds(xml); texte = sansBalises(xml); } }
+            else if (ext === 'docx' || ext === 'docm') { const d = zip.get('word/document.xml'); if (d) texte = sansBalises(d().toString('utf8')); }
+            else if (ext === 'pptx') texte = [...zip].filter(([n]) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map(([, l]) => sansBalises(l().toString('utf8'))).join('\n');
+            else { const c = zip.get('content.xml'); if (c) texte = sansBalises(c().toString('utf8')); }
+        } else if (ext === 'pdf') texte = textePdf(buf);
+        else {
+            texte = buf.toString('utf8');
+            if (texte.includes('\uFFFD')) texte = buf.toString('latin1');
+            if (ext === 'csv') feuilles = feuilleCsv(texte);
+            if (['htm', 'html', 'xml', 'rtf'].includes(ext)) texte = texte.replace(/<[^>]+>|\\[a-z]+\d* ?/g, ' ');
+        }
+    } catch { return null; }
+    return conclure(analyserTexte(texte), feuilles.map(analyserFeuille).filter(Boolean));
+}
+
+/** Conclusion commune : niveau et types à partir des détections. */
+function conclure(t, listes = []) {
+    const types = [];
+    if (t.iban) types.push('IBAN');
+    if (t.carte) types.push('carte bancaire');
+    if (t.nir) types.push('NIR');
+    if (t.sante) types.push('santé');
+    for (const k of Object.keys(t.art9)) types.push(k === 'judiciaire' ? 'judiciaire' : `art. 9 : ${k}`);
+    if (t.mdp) types.push('mot de passe');
+    if (listes.length) types.push('liste nominative');
+    let niveau = 0;
+    if (listes.length) niveau = Math.max(...listes.map((l) => l.niveau));
+    if (t.mdp || t.courriels >= 30 || t.telephones >= 30) niveau = Math.max(niveau, 1);
+    if (t.mdp) niveau = Math.max(niveau, 2);
+    if (t.iban || t.carte || t.nir || t.sante || Object.keys(t.art9).length) niveau = 3;
+    if (!niveau) return null;
+    return { niveau, types, listes, texte: t };
+}
+
+module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, EXTENSIONS_ANALYSEES };

@@ -1,0 +1,91 @@
+/**
+ * Del-Ivry (/api/del-ivry) : ménage et analyse RGPD de la boîte mail de l'agent connecté, et
+ * informations sur son poste (Studio IRS d'abord ; les fichiers viennent de l'agent local du poste).
+ *
+ * Accès : en phase de test, agents BETA de MagApp (magapp.beta_users) et administrateurs.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const { authenticateJWT } = require('../../shared/middleware');
+const { pgDb } = require('../../shared/database');
+const studioIrs = require('../../shared/studio_irs');
+const mail = require('./del-ivry.mail');
+
+const router = express.Router();
+router.use(authenticateJWT);
+
+async function autorise(user) {
+    if (['admin', 'superadmin'].includes(user.role)) return true;
+    const b = await pgDb.get(
+        `SELECT 1 FROM magapp.beta_users WHERE (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(?))
+            OR (username IS NOT NULL AND username <> '' AND LOWER(username) = LOWER(?)) LIMIT 1`,
+        [user.email || '', user.username || '']).catch(() => null);
+    return !!b;
+}
+const garde = (fn) => async (req, res) => {
+    try {
+        if (!req.user?.email) return res.status(400).json({ message: 'Votre compte n’a pas d’adresse e-mail : Del-Ivry ne sait pas quelle boîte analyser.' });
+        if (!(await autorise(req.user))) return res.status(403).json({ message: 'Del-Ivry est en test : réservé aux agents BETA.' });
+        await fn(req, res);
+    } catch (e) {
+        if (res.headersSent) return;
+        console.error('[DEL-IVRY]', e.message);
+        res.status(e.status && e.status < 600 ? e.status : 502).json({ message: e.message });
+    }
+};
+
+// Numéro de version (historique généré par scripts/gen-module-changelog.js) ; détail réservé aux administrateurs
+router.get('/version', (req, res) => {
+    let h = { version: '0.1.0', date: '', releases: [] };
+    try { h = JSON.parse(fs.readFileSync(path.join(__dirname, 'version-history.json'), 'utf8')); } catch { /* pas encore généré */ }
+    const admin = ['admin', 'superadmin'].includes(req.user.role);
+    res.json({ version: h.version, date: h.date, admin, releases: admin ? h.releases : [] });
+});
+
+router.get('/access', async (req, res) => {
+    const ok = !!req.user?.email && await autorise(req.user).catch(() => false);
+    res.json({ allowed: ok, email: ok ? req.user.email : undefined });
+});
+
+// Droits de l'application Microsoft 365 (la mise à la corbeille demande Mail.ReadWrite).
+router.get('/mail/droits', garde(async (req, res) => {
+    const roles = await mail.droits();
+    res.json({ lecture: roles.includes('Mail.Read') || roles.includes('Mail.ReadWrite'), ecriture: roles.includes('Mail.ReadWrite') });
+}));
+
+router.post('/mail/carte', garde(async (req, res) => { mail.lancerCarte(req.user.email); res.json(mail.etatCarte(req.user.email, false)); }));
+router.get('/mail/carte', garde(async (req, res) => { res.json(mail.etatCarte(req.user.email, req.query.donnees === '1')); }));
+router.post('/mail/quai/vider', garde(async (req, res) => {
+    res.json(await mail.viderQuai(req.user.email, req.body?.indices, Number(req.body?.attendu)));
+}));
+
+router.post('/mail/rgpd', garde(async (req, res) => {
+    const mois = Math.min(Math.max(parseInt(req.body?.mois, 10) || 12, 1), 120);
+    mail.lancerRgpd(req.user.email, mois);
+    res.json(mail.etatRgpd(req.user.email));
+}));
+router.get('/mail/rgpd', garde(async (req, res) => { res.json(mail.etatRgpd(req.user.email)); }));
+
+/**
+ * Poste de l'agent vu par Studio IRS (préféré quand il est disponible) : matériel, disques, logiciels de bases de données.
+ * hote = nom du poste, donné par l'agent local. Studio IRS ne fournit pas la liste des fichiers : elle vient de l'agent local.
+ */
+router.get('/poste', garde(async (req, res) => {
+    const hote = String(req.query.hote || '').trim().toLowerCase();
+    const cfg = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']).catch(() => null);
+    if (!cfg || cfg.enabled === false || !hote) return res.json({ source: null, raison: !hote ? 'nom du poste inconnu' : 'Studio IRS non activé' });
+    let postes;
+    try { postes = await studioIrs.listDesktops(cfg); } catch (e) { return res.json({ source: null, raison: `Studio IRS : ${e.message}` }); }
+    const p = postes.find((x) => [x.name, x.fqdn].some((n) => String(n || '').toLowerCase().split('.')[0] === hote));
+    if (!p) return res.json({ source: null, raison: 'poste inconnu de Studio IRS' });
+    const lire = async (r) => { try { return await studioIrs.read(cfg, studioIrs.browsePath(r, p.id)); } catch { return null; } };
+    const [materiel, paquets] = await Promise.all([lire('hardware'), lire('packages')]);
+    const liste = Array.isArray(paquets) ? paquets : paquets?.items || paquets?.packages || [];
+    const bases = liste.filter((x) => /sql server|mysql|mariadb|postgres|oracle|sqlite|access database|access runtime|firebird|mongodb|filemaker|libreoffice base/i.test(String(x.name || x.display_name || '')))
+        .map((x) => ({ nom: x.name || x.display_name, version: x.version || x.display_version || '' }));
+    res.json({ source: 'Studio IRS', poste: { nom: p.name, os: p.os, vu: p.lastSeenAt }, materiel, logicielsBases: bases, nbLogiciels: liste.length });
+}));
+
+module.exports = router;
