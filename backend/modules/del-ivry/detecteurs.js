@@ -104,12 +104,13 @@ const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u
 const FAMILLES = [
     ['identité', /^(nom|noms|prenom|prenoms|nom prenom|prenom nom|nom de naissance|nom d usage|nom usage|patronyme|civilite|sexe|genre|agent|beneficiaire|usager|eleve|enfant|participant|identite)$/],
     ['naissance', /(date de naissance|^ddn$|^ne le$|^nee le$|^ne e le$|naissance|^age$)/],
-    ['coordonnées', /(adresse|^cp$|code postal|^ville$|commune|telephone|^tel$|^tel |portable|mobile|courriel|e mail|^mail$|email|^fixe$)/],
+    ['coordonnées', /^(adresse|adresse postale|adresse mail|adresse e mail|cp|code postal|ville|commune de residence|telephone|tel|tel portable|tel fixe|portable|mobile|courriel|e mail|mail|email|fixe)$/],
     ['n° de sécurité sociale / pièce d\'identité', /(^nir$|securite sociale|n secu|^secu$|passeport|carte d identite|^cni$|titre de sejour)/],
     ['identifiants', /(matricule|allocataire|n caf|numero caf|n dossier|^ine$|identifiant)/],
     ['banque', /(iban|^rib$|^bic$|coordonnees bancaires|banque)/],
     ['situation', /(situation familiale|enfants|quotient|revenu|ressources|salaire|imposition|^qf$|nationalite|situation)/],
-    ['sensible', /(sante|handicap|mdph|rqth|pathologie|maladie|allergie|regime alimentaire|traitement|medical|religion|syndicat|syndical|orientation sexuelle|casier|condamnation|origine)/],
+    // En-têtes de colonnes entiers (pas un mot pris au milieu : « Lien d'origine », « Cohésion sociale & santé »).
+    ['sensible', /^(etat de sante|sante|handicap|taux d incapacite|mdph|rqth|pathologie|maladie|allergie|allergies|regime alimentaire|traitement medical|suivi medical|religion|confession|syndicat|appartenance syndicale|orientation sexuelle|casier judiciaire|condamnation|origine ethnique|ethnie)$/],
 ];
 const RE_MAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const RE_TEL = /^(\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}$/;
@@ -129,6 +130,7 @@ function analyserFeuille(f) {
         if (fam.size > meilleure.familles.size) meilleure = { i, familles: fam };
     }
     const familles = new Set(meilleure.familles.keys());
+    let coordonneesVues = false; // des adresses mail ou des téléphones réellement présents dans une colonne
     // Colonnes reconnues à leur contenu (échantillon de 200 lignes).
     const corps = f.lignes.slice(meilleure.i + 1, meilleure.i + 201);
     const nbCols = Math.max(0, ...corps.map((l) => l.length));
@@ -136,13 +138,15 @@ function analyserFeuille(f) {
         const vals = corps.map((l) => String(l[c] ?? '').trim()).filter(Boolean);
         if (vals.length < 5) continue;
         const part = (re) => vals.filter((v) => re.test(v)).length / vals.length;
-        if (part(RE_MAIL) > 0.6 || part(RE_TEL) > 0.6) familles.add('coordonnées');
+        if (part(RE_MAIL) > 0.6 || part(RE_TEL) > 0.6) { familles.add('coordonnées'); coordonneesVues = true; }
         if (part(RE_DATE) > 0.6 && meilleure.familles.size) familles.add('naissance');
         if (vals.filter((v) => nirValide(v)).length / vals.length > 0.5) familles.add('n° de sécurité sociale / pièce d\'identité');
         if (vals.filter((v) => ibanValide(v)).length / vals.length > 0.5) familles.add('banque');
     }
     const lignes = Math.max(0, f.nbLignes - (meilleure.i + 1));
-    const personnes = familles.has('identité') || (familles.has('coordonnées') && familles.size >= 2);
+    // Une liste de PERSONNES : une colonne nom / prénom, ou des adresses mail / téléphones réellement présents.
+    // Un tableau d'indicateurs, de sites ou de matériel qui a une colonne « Commune » ou « Santé » n'en est pas une.
+    const personnes = familles.has('identité') || coordonneesVues;
     if (!personnes || lignes < 20) return null;
     let niveau = 1;
     if (familles.has('naissance') || familles.has('situation') || familles.has('identifiants')) niveau = 2;
@@ -172,6 +176,7 @@ function luhn(chiffres) {
     }
     return s % 10 === 0;
 }
+const CARTES_TEST = new Set(['4242424242424242', '4000056655665556', '4000002500003155', '4000002760003184', '4000000000003220', '4000000000009995', '4000000000000002', '4000000000000077', '4000000000000341', '4000000000000069', '4000000000000127', '4000000000000119', '4000000000000101', '4000000000003063', '4000008260003178', '4111111111111111', '4012888888881881', '4222222222222', '4000000000000010', '5555555555554444', '2223003122003222', '5200828282828210', '5105105105105100', '5454545454545454', '2223000048400011', '378282246310005', '371449635398431', '378734493671000', '6011111111111117', '6011000990139424', '3056930009020004', '36227206271667', '30569309025904', '38520000023237', '3566002020360505', '3530111333300000', '6200000000000005', '4970100000000000', '4970101122334455', '5017670000006700']);
 function carteValide(s) {
     const d = String(s).replace(/[\s-]/g, '');
     if (!/^\d{13,19}$/.test(d) || /^(\d)\1+$/.test(d)) return false;
@@ -185,7 +190,9 @@ function nirValide(s) {
     return 97 - Number(BigInt(corps) % 97n) === +m[7];
 }
 
-const TERMES_SANTE = ['diagnostic medical', 'pathologie', 'traitement medical', 'ordonnance', 'arret maladie', 'arret de travail', 'affection longue duree', 'ald', 'hospitalisation', 'hospitalise', 'mdph', 'rqth', 'handicap', 'inaptitude', 'medecin du travail', 'medecine preventive', 'psychiatr', 'psycholog', 'depression', 'cancer', 'chimiotherapie', 'diabete', 'grossesse', 'certificat medical', 'compte rendu operatoire', 'antecedents', 'allergie', 'accident du travail', 'maladie professionnelle', 'cmpp', 'orthophon', 'medicament'];
+const TERMES_SANTE = ['diagnostic medical', 'pathologie', 'traitement medical', 'ordonnance', 'arret maladie', 'arret de travail', 'affection longue duree', 'ald', 'hospitalisation', 'hospitalise', 'mdph', 'rqth', 'handicap', 'inaptitude', 'medecin du travail', 'medecine preventive', 'psychiatr', 'psycholog', 'depression', 'cancer', 'chimiotherapie', 'diabete', 'grossesse', 'certificat medical', 'compte rendu operatoire', 'antecedents', 'allergie', 'accident du travail', 'maladie professionnelle', 'orthophon', 'medicament'];
+// « CMPP » (centre médico-psycho-pédagogique) n'est pas dans la liste : pour la Ville, c'est d'abord un service, un site
+// (tickets, inventaire, annuaire), pas une information sur la santé de quelqu'un.
 const ART9 = {
     syndical: ['delegue syndical', 'deleguee syndicale', 'representant syndical', 'representante syndicale', 'section syndicale', 'decharge syndicale', 'decharge d activite syndicale', 'mandat syndical', 'adhesion syndicale', 'adherent au syndicat', 'adherente au syndicat', 'heures syndicales', 'cotisation syndicale', 'cgt', 'cfdt', 'cftc', 'cfe cgc', 'force ouvriere', 'unsa', 'fsu', 'sud solidaires', 'sud collectivites'],
     religion: ['religion', 'religieu', 'confession', 'culte', 'musulman', 'catholique', 'juif', 'protestant'],
@@ -229,7 +236,7 @@ function personnesDe(t, nirPositions) {
     const positions = [...nirPositions], vus = {};
     for (const [nom, re] of MARQUEURS_PERSONNE) for (const m of t.matchAll(re)) { positions.push(m.index); vus[nom] = (vus[nom] || 0) + 1; }
     if (nirPositions.length) vus['n° de sécurité sociale'] = nirPositions.length;
-    return { positions: positions.sort((a, b) => a - b), vus };
+    return { positions: positions.sort((a, b) => a - b), vus, longueur: t.length };
 }
 /** Rang de la personne repérée la plus proche (à moins de PROXIMITE caractères), ou -1. personnes est trié. */
 function procheDe(pos, personnes) {
@@ -244,12 +251,24 @@ function procheDe(pos, personnes) {
 // une bonne part des occurrences près d'une personne (lettre, certificat, compte rendu individuel), ou plusieurs
 // personnes différentes concernées (liste de cas). Un guide général qui cite une fois un auteur ou un ministre ne
 // suffit pas : ses dizaines d'occurrences sont, pour l'essentiel, loin de toute personne.
+// Et dans un long fichier qui cite des centaines de personnes (export de tickets, annuaire, journal), presque tout le
+// texte est « près d'une personne » : être proche ne prouve rien. On compare donc à la part du texte couverte par
+// les personnes (« hasard ») : les termes doivent y être nettement plus nombreux (×1,5) que le hasard ne le donnerait.
 const PART_MIN = 0.3, PERSONNES_MIN = 3;
+function couverture(pers) {
+    if (!pers.longueur || !pers.positions.length) return 0;
+    let total = 0, fin = -1;
+    for (const p of pers.positions) { const a = Math.max(p - PROXIMITE, fin), b = p + PROXIMITE; if (b > a) total += b - a; fin = Math.max(fin, b); }
+    return Math.min(1, total / pers.longueur);
+}
 function lienPersonnes(positions, pers) {
     const proches = positions.map((p) => procheDe(p, pers.positions)).filter((i) => i >= 0);
     const personnes = new Set(proches).size;
     const part = positions.length ? proches.length / positions.length : 0;
-    return { lies: proches.length, total: positions.length, personnes, lie: proches.length >= 2 && (part >= PART_MIN || personnes >= PERSONNES_MIN) };
+    const hasard = pers.couverture ?? (pers.couverture = couverture(pers));
+    const auDessus = part >= Math.min(0.9, hasard * 1.5);
+    return { lies: proches.length, total: positions.length, personnes, hasard: Math.round(hasard * 100),
+        lie: proches.length >= 2 && auDessus && (part >= PART_MIN || personnes >= PERSONNES_MIN) };
 }
 /** Extrait autour d'une valeur trouvée : la valeur remplacée par [type masqué], chiffres et adresses mail masqués. */
 function extrait(t, debut, longueur, nom) {
@@ -277,6 +296,9 @@ function analyserTexte(texte) {
     for (const m of sansLiens.matchAll(/(?<![\dA-Za-z\/=_.-])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?:\1\d{3})?|\d{4}([ -])\d{6}\2\d{5}|\d{13,19})(?![\dA-Za-z\/=_-])/g)) {
         const d = m[0].replace(/[\s-]/g, '');
         if ([...ibans].some((i) => i.includes(d)) || cartesVues.has(d)) continue;
+        // Cartes de test publiées par les prestataires de paiement (Stripe, Adyen, PayPal…), ou annoncées comme
+        // factices (« test », « fake », « exemple », « sandbox »…) : documentation, pas une vraie carte.
+        if (CARTES_TEST.has(d) || /\b(test|tests|fake|factice|fictive?|exemple|example|sample|sandbox|demo|dummy)\b/i.test(sansLiens.slice(Math.max(0, m.index - 150), m.index + m[0].length + 80))) continue;
         if (/^\d+$/.test(m[0]) && !/\b(carte|cb|visa|mastercard|master\s?card|amex|american\s+express|expir|cvv|cvc|cryptogramme|paiement)/i.test(sansLiens.slice(Math.max(0, m.index - 120), m.index + m[0].length + 120))) continue;
         if (carteValide(d)) { cartesVues.add(d); r.carte++; r.exemples.carte ??= masquer(d, 4); garderExtrait(r, 'carte', extrait(t, m.index, m[0].length, 'n° de carte')); }
     }
@@ -436,6 +458,8 @@ function conclure(t, listes = []) {
     for (const k of Object.keys(t.art9)) types.push(k === 'judiciaire' ? 'judiciaire' : `art. 9 : ${k}`);
     if (t.mdp) types.push('mot de passe');
     if (listes.length) types.push('liste nominative');
+    if (t.courriels >= 30) types.push('adresses mail');
+    if (t.telephones >= 30) types.push('téléphones');
     let niveau = 0;
     if (listes.length) niveau = Math.max(...listes.map((l) => l.niveau));
     if (t.mdp || t.courriels >= 30 || t.telephones >= 30) niveau = Math.max(niveau, 1);
