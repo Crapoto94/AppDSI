@@ -19,7 +19,8 @@ interface Donnees {
   index: [string, number, number, string][];
   rgpd: (ResultatRgpd & { p: string; s: number; m: number })[];
 }
-interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; rgpdAbandons?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees; derniere?: DerniereAnalyse | null; erreurRelance?: string }
+interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; rgpdAbandons?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees; derniere?: DerniereAnalyse | null; erreurRelance?: string;
+  debit?: { type: 'local' | 'réseau'; mode: 'local' | 'bureau' | 'lent'; latence?: number | null; limite: number; capacite?: number | null } }
 type Onglet = 'carte' | 'gros' | 'doublons' | 'rgpd' | 'bases';
 const PHASES: Record<string, string> = { inventaire: 'Inventaire des fichiers', 'fichiers OneDrive': 'Repérage des fichiers OneDrive restés dans le nuage (jamais téléchargés)', 'bases de données': 'Recherche des bases de données', doublons: 'Recherche des doublons', 'analyse RGPD': 'Lecture des documents (RGPD)' };
 
@@ -143,6 +144,16 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           {fmtNb(a.fichiers || 0)} fichiers · {fmtNb(a.dossiers || 0)} dossiers · {fmtTaille(a.octets || 0)}
           {a.phase === 'analyse RGPD' && ` · documents lus ${fmtNb(a.rgpdFaits || 0)} / ${fmtNb(a.rgpdTotal || 0)}`} · {fmtDuree(a.duree || 0)}
         </div>
+        {a.debit && (
+          <div style={{ color: '#64748b', fontSize: '0.78rem', marginTop: 6 }}
+            title="Del-Ivry tourne en priorité basse et limite ses lectures pour ne pas ralentir votre poste ni votre connexion.">
+            {a.debit.type === 'local'
+              ? `Lecture du disque limitée à ${fmtTaille(a.debit.limite)}/s, en priorité basse : votre poste reste utilisable.`
+              : a.debit.mode === 'lent'
+                ? `Connexion lente détectée (télétravail ?${a.debit.latence != null ? `, ${a.debit.latence} ms` : ''}) : lecture de I: limitée à ${fmtTaille(a.debit.limite)}/s pour ne pas saturer votre connexion.`
+                : `Lecture de I: limitée à ${fmtTaille(a.debit.limite)}/s pour ne pas encombrer le réseau.`}
+          </div>
+        )}
         <ArrierePlan duree={cible === 'poste' ? 'souvent 10 à 20 minutes' : 'parfois plus longue sur un lecteur réseau'} />
         {a.derniere && <div style={{ color: '#64748b', fontSize: '0.8rem', marginTop: 10 }}>{fmtDerniere(a.derniere)} : elle sera remplacée quand la nouvelle sera finie (et gardée si celle-ci échoue).</div>}
       </div>
