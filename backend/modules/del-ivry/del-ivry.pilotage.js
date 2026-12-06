@@ -8,7 +8,8 @@
  *   de fichiers et dossiers du DFS \\ivry\ivry$ ; le DLP n'est donné par l'API qu'en totaux. Rien sur la sécurité ici.
  */
 'use strict';
-const { pgDb } = require('../../shared/database');
+const dns = require('dns').promises;
+const { pgDb, getSqlite } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
 
 const CIBLES = ['poste', 'i'];
@@ -92,7 +93,26 @@ async function postes() {
 // ------------------------------------------------------------------ Serveurs (Studio IRS)
 // Moteurs de bases de données installés (serveurs), sans les pilotes, outils d'administration, installeurs ni correctifs.
 const BASES = /\b(sql server|mysql[ -]server|mariadb|postgresql|oracle database|mongodb|redis[ -]server|firebird|db2|sybase|informix|elasticsearch|influxdb|cassandra)\b/i;
-const PAS_UNE_BASE = /odbc|ole ?db|driver|connector|native client|management studio|workbench|installer|installation|setup|vss|enregistreur|navigateur|browser|langage|language|command line|utilit|clr types|compact|localdb|redistribut|correctif|hotfix|\bgdr\b|\(kb\d|client|tools|outils|jdbc|^lib|plugin|common|shared|-libs$|backup|management objects|objets de gestion|transact-sql|t-sql|scriptdom|postgis/i;
+const PAS_UNE_BASE = /odbc|ole ?db|driver|connector|native client|management studio|workbench|installer|installation|setup|vss|enregistreur|navigateur|browser|langage|language|command line|utilit|clr types|compact|localdb|redistribut|correctif|hotfix|\bgdr\b|\(kb\d|client|tools|outils|jdbc|^lib|plugin|common|shared|-libs$|backup|management objects|objets de gestion|transact-sql|t-sql|scriptdom|postgis|authentication library|explorer|data-tier|veeam|framework|server-core|-server-\d|^postgresql-\d/i;
+
+// Bases Oracle : Studio IRS ne les voit pas (Oracle Database s'installe hors du gestionnaire de paquets, et l'API ne
+// renvoie que les 500 premiers paquets d'un serveur Linux). Deux autres sources, chacune indiquée à l'écran :
+// les connexions Oracle de AppDSI (oracle_settings : hôte, port, service ; jamais les identifiants) et le nom du serveur.
+async function basesOracleAppdsi() {
+    const db = getSqlite && getSqlite();
+    if (!db) return new Map();
+    const lignes = await db.all("SELECT type, host, port, service_name FROM oracle_settings WHERE is_enabled = 1 AND host IS NOT NULL AND host <> ''").catch(() => []);
+    const parServeur = new Map();
+    for (const l of lignes || []) {
+        let nom = String(l.host).trim();
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(nom)) nom = (await dns.reverse(nom).catch(() => []))[0] || nom;
+        const cle = nom.toLowerCase().split('.')[0];
+        const liste = parServeur.get(cle) || [];
+        liste.push({ nom: 'Oracle Database', version: `${l.service_name || '?'} (${String(l.type).toLowerCase()}, port ${l.port || '?'})`, source: 'connexion AppDSI' });
+        parServeur.set(cle, liste);
+    }
+    return parServeur;
+}
 // Espace de noms DFS \\ivry\ivry$ : dossier → serveur et partage cible, et volume du serveur quand il est identifié
 // (capacité du partage = capacité d'un disque remonté par Studio IRS). Relevé le 06/12/2026 depuis un poste
 // (NetDfsGetClientInfo) : à mettre à jour si les cibles DFS changent. Les NAS (nas-syno…) ne sont pas suivis par Studio IRS.
@@ -150,6 +170,7 @@ async function chargerServeurs(cfg) {
     const postes = await studioIrs.listDesktops(cfg).catch(() => []);
     const mesures = await lireIrs(cfg, 'hosts/metrics/latest').catch(() => []);
     const resumeIrs = await studioIrs.read(cfg, 'dashboard/summary').catch(() => null);
+    const oracleAppdsi = await basesOracleAppdsi().catch(() => new Map());
     const idsPostes = new Set(postes.map((p) => p.id));
     // Serveur : hôte qui n'est pas un poste de travail Windows (Windows Server, Linux…).
     const serveurs = hotes.filter((h) => !idsPostes.has(h.id) && !/windows 1[01]/i.test(h.os_name || ''));
@@ -170,7 +191,11 @@ async function chargerServeurs(cfg) {
             dfs: DFS.filter((d) => d.serveur.toLowerCase() === cle).map((d) => d.dossier),
             disques: (m?.disks || []).map((d) => ({ montage: d.mount_point, total: d.total, utilise: d.used, pct: d.used_pct })),
             disqueMax: m?.disk_max_pct ?? null,
-            bases: (paquets || []).filter((p) => BASES.test(String(p.name || '')) && !PAS_UNE_BASE.test(String(p.name || ''))).map((p) => ({ nom: String(p.name).replace(/\s+ARP\\.*$/i, '').trim(), version: p.version || '' })),
+            bases: [
+                ...(paquets || []).filter((p) => BASES.test(String(p.name || '')) && !PAS_UNE_BASE.test(String(p.name || ''))).map((p) => ({ nom: String(p.name).replace(/\s+ARP\\.*$/i, '').trim(), version: /^unknown$/i.test(p.version || '') ? '' : p.version || '', source: 'Studio IRS' })),
+                ...(oracleAppdsi.get(cle) || []),
+                ...(/^oracle\d/.test(cle) && !oracleAppdsi.has(cle) ? [{ nom: 'Oracle Database', version: '', source: 'nom du serveur' }] : []),
+            ],
         });
     });
     console.log(`[DEL-IVRY] serveurs : ${sortie.length} serveurs lus en ${Math.round((Date.now() - avancee.debut) / 1000)} s`);
@@ -186,6 +211,8 @@ async function chargerServeurs(cfg) {
         maj: Date.now(),
         // DLP de Studio IRS (recherche de données sensibles dans les fichiers) : l'API externe n'en donne que les totaux.
         dlp: resumeIrs?.dlp ? { decouvertes: resumeIrs.dlp.findings ?? null, fichiersCritiques: resumeIrs.dlp.critical_files ?? null } : null,
+        // Adresse de Studio IRS (sans la clé) : le détail du DLP ne s'y consulte que dans son interface.
+        lienStudioIrs: String(studioIrs.withEnv(cfg).base_url || '').replace(/\/+$/, '') || null,
         dfs,
         serveurs: sortie,
     };

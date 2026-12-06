@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Monitor, ShieldAlert, Clock, HardDrive, Mail, Server, Database, FileWarning, FileSearch, RefreshCw, Loader2, Search, ServerOff, FolderTree } from 'lucide-react';
+import { Monitor, ShieldAlert, Clock, HardDrive, Mail, Server, Database, FileWarning, FileSearch, RefreshCw, Loader2, Search, ServerOff, FolderTree, ExternalLink, X } from 'lucide-react';
 import { api, fmtNb, fmtTaille, styles, NIVEAUX } from './commun';
 import { Tuile, Barres } from './Tableau';
 
@@ -16,12 +16,12 @@ interface DonneesPostes {
 interface Disque { montage: string; total: number; utilise: number; pct: number }
 interface LigneServeur {
   id: string; nom: string; os: string; famille: string | null; tenant: string | null; statut: string | null; vu: string | null;
-  fichiers: boolean; dfs: string[]; disques: Disque[]; disqueMax: number | null; bases: { nom: string; version: string }[];
+  fichiers: boolean; dfs: string[]; disques: Disque[]; disqueMax: number | null; bases: { nom: string; version: string; source?: string }[];
 }
 interface DossierDfs { dossier: string; serveur: string; partage: string; volume: string | null; suivi: boolean; statut: string | null; disque: Disque | null }
 interface DonneesServeurs {
   source: string | null; raison?: string; enCours?: boolean; avertissement?: string; maj?: number; avancee?: { etape: string; faits: number; total: number; debut: number };
-  dlp?: { decouvertes: number | null; fichiersCritiques: number | null } | null; dfs?: DossierDfs[]; serveurs?: LigneServeur[];
+  dlp?: { decouvertes: number | null; fichiersCritiques: number | null } | null; lienStudioIrs?: string | null; dfs?: DossierDfs[]; serveurs?: LigneServeur[];
 }
 const DFS_IVRY = '\\\\ivry\\ivry$';
 
@@ -151,6 +151,7 @@ export function PilotageServeurs() {
   // Par défaut, seulement les serveurs de fichiers (cibles du DFS, serveurs de l'espace de noms, NAS…).
   const [tous, setTous] = useState(false);
   const [filtre, setFiltre] = useState<FiltreServeurs>('tous');
+  const [dlpOuvert, setDlpOuvert] = useState(false);
   const charger = useCallback((rafraichir = false) => {
     setErreur('');
     api<DonneesServeurs>(`/dpo/serveurs${rafraichir ? '?rafraichir=1' : ''}`).then(setD).catch((e) => setErreur((e as Error).message));
@@ -211,9 +212,31 @@ export function PilotageServeurs() {
         <Tuile icone={<ServerOff size={22} />} couleur={kpi.total - kpi.enLigne ? '#b91c1c' : '#16a34a'} valeur={fmtNb(kpi.total - kpi.enLigne)} label="Hors ligne" onClick={() => basculer('horsligne')} actif={filtre === 'horsligne'} titre="Serveurs hors ligne" />
         <Tuile icone={<HardDrive size={22} />} couleur={kpi.disques ? '#d97706' : '#16a34a'} valeur={fmtNb(kpi.disques)} label="Disques remplis à 85 % ou plus" sous={`${fmtTaille(kpi.octets)} utilisés sur ${fmtTaille(kpi.capacite)}`} onClick={() => basculer('disques')} actif={filtre === 'disques'} titre="Serveurs dont un disque est presque plein" />
         <Tuile icone={<Database size={22} />} couleur="#7c3aed" valeur={fmtNb(kpi.bases)} label="Avec base de données" onClick={() => basculer('bases')} actif={filtre === 'bases'} titre="Serveurs avec un moteur de base de données" />
-        <Tuile icone={<FileSearch size={22} />} couleur="#d97706" valeur={d.dlp?.decouvertes != null ? fmtNb(d.dlp.decouvertes) : '—'} label="DLP : données sensibles découvertes" sous="tout le parc (Studio IRS)" />
-        <Tuile icone={<FileWarning size={22} />} couleur="#b91c1c" valeur={d.dlp?.fichiersCritiques != null ? fmtNb(d.dlp.fichiersCritiques) : '—'} label="DLP : fichiers critiques" sous="tout le parc (Studio IRS)" />
+        <Tuile icone={<FileSearch size={22} />} couleur="#d97706" valeur={d.dlp?.decouvertes != null ? fmtNb(d.dlp.decouvertes) : '—'} label="DLP : données sensibles découvertes" sous="tout le parc (Studio IRS)" onClick={() => setDlpOuvert((x) => !x)} actif={dlpOuvert} titre="Détail des découvertes DLP" />
+        <Tuile icone={<FileWarning size={22} />} couleur="#b91c1c" valeur={d.dlp?.fichiersCritiques != null ? fmtNb(d.dlp.fichiersCritiques) : '—'} label="DLP : fichiers critiques" sous="tout le parc (Studio IRS)" onClick={() => setDlpOuvert((x) => !x)} actif={dlpOuvert} titre="Détail des découvertes DLP" />
       </div>
+      {dlpOuvert && (
+        <div style={{ ...styles.carte, borderLeft: '4px solid #d97706' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <FileSearch size={18} color="#d97706" />
+            <div style={{ fontWeight: 800, flex: 1 }}>Découvertes DLP de Studio IRS</div>
+            <button onClick={() => setDlpOuvert(false)} title="Fermer" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8' }}><X size={16} /></button>
+          </div>
+          <table style={{ ...styles.table, maxWidth: 560, marginBottom: 10 }}>
+            <tbody>
+              <tr><td style={styles.td}>Données sensibles découvertes dans des fichiers</td><td style={{ ...styles.td, fontWeight: 700, textAlign: 'right' }}>{d.dlp?.decouvertes != null ? fmtNb(d.dlp.decouvertes) : '—'}</td></tr>
+              <tr><td style={styles.td}>Fichiers critiques</td><td style={{ ...styles.td, fontWeight: 700, textAlign: 'right', color: '#b91c1c' }}>{d.dlp?.fichiersCritiques != null ? fmtNb(d.dlp.fichiersCritiques) : '—'}</td></tr>
+              {d.dlp?.decouvertes && d.dlp?.fichiersCritiques != null ? <tr><td style={styles.td}>Part des découvertes jugées critiques</td><td style={{ ...styles.td, fontWeight: 700, textAlign: 'right' }}>{Math.round((d.dlp.fichiersCritiques / d.dlp.decouvertes) * 100)} %</td></tr> : null}
+            </tbody>
+          </table>
+          <div style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.5 }}>
+            C'est tout ce que Studio IRS transmet à AppDSI : son API externe (clé en lecture de AppDSI) ne donne que ces deux totaux, pour tout le parc.
+            Le détail (serveurs ou postes concernés, types de données, fichiers) ne se consulte que dans l'interface de Studio IRS.
+            Pour l'afficher ici, l'éditeur doit ouvrir le DLP dans l'API externe (découvertes par hôte et par type).
+          </div>
+          {d.lienStudioIrs && <a href={d.lienStudioIrs} target="_blank" rel="noreferrer" style={{ ...styles.bouton, marginTop: 10, textDecoration: 'none', display: 'inline-flex' }}><ExternalLink size={14} /> Ouvrir Studio IRS</a>}
+        </div>
+      )}
       {!tous && !!d.dfs?.length && (
         <div style={styles.carte}>
           <div style={{ fontWeight: 800, marginBottom: 4, display: 'flex', gap: 8, alignItems: 'center' }}><FolderTree size={18} color="#0078a4" /> Dossiers du DFS {DFS_IVRY}</div>
@@ -264,7 +287,11 @@ export function PilotageServeurs() {
                     {s.vu && <div style={{ color: '#94a3b8' }}>vu le {new Date(s.vu).toLocaleDateString('fr-FR')}</div>}
                   </td>
                   <td style={{ ...styles.td, minWidth: 200 }}>{s.disques.length ? s.disques.map((x) => <Jauge key={x.montage} d={x} />) : <span style={{ color: '#cbd5e1' }}>non remontés</span>}</td>
-                  <td style={styles.td}>{s.bases.length ? s.bases.map((b, i) => <div key={i}>{b.nom} <span style={{ color: '#64748b' }}>{b.version}</span></div>) : <span style={{ color: '#cbd5e1' }}>—</span>}</td>
+                  <td style={styles.td}>{s.bases.length ? s.bases.map((b, i) => (
+                    <div key={i}>{b.nom} <span style={{ color: '#64748b' }}>{b.version}</span>
+                      {b.source && b.source !== 'Studio IRS' && <span title={b.source === 'nom du serveur' ? 'Studio IRS ne voit pas ce moteur : déduit du nom du serveur' : 'Connexion Oracle configurée dans AppDSI'} style={{ marginLeft: 6, fontSize: 10.5, color: '#7c3aed', background: '#f3e8ff', borderRadius: 999, padding: '1px 7px' }}>{b.source}</span>}
+                    </div>
+                  )) : <span style={{ color: '#cbd5e1' }}>—</span>}</td>
                 </tr>
               ))}
               {!lignes.length && <tr><td colSpan={4} style={{ ...styles.td, color: '#94a3b8', fontStyle: 'italic' }}>Aucun serveur.</td></tr>}
