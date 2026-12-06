@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.1.1",
+      "date": "2026-12-06",
+      "commit": "d55fe144",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Nombre de documents trop longs à lire affiché après l'analyse du poste"
+        ]
+      }
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-06",
