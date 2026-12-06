@@ -1,8 +1,21 @@
 {
   "module": "del-ivry",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.12.0",
+      "date": "2026-12-06",
+      "commit": "dc3b73ed",
+      "groups": {
+        "nouveautes": [
+          "Pilotage, tuiles cliquables (filtrent la liste), serveurs de fichiers par défaut (cibles du DFS \\ivry\\ivry$ et espace de noms) avec les dossiers du DFS, leur serveur, leur partage et l'occupation du volume, KPI DLP",
+          "Plus d'éléments de sécurité (vulnérabilités, alertes, mises à jour)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.11.1",
       "date": "2026-12-06",
