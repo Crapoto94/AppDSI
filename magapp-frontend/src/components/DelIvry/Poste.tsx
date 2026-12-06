@@ -14,6 +14,8 @@ interface Donnees {
   categories: [string, { s: number; c: number }][]; ages: [string, { s: number; c: number }][];
   gros: [string, number, number][]; doublons: { nom: string; s: number; chemins: string[]; perdu: number }[]; perduTotal: number; nbDoublons: number;
   bases: { p: string; s: number; m: number; cl: string | null; type: string }[];
+  basesIgnorees?: number;
+  serveurs?: { moteur: string; donnees: string | null; s: number | null; service: string | null; etat: string | null }[];
   index: [string, number, number, string][];
   rgpd: (ResultatRgpd & { p: string; s: number; m: number })[];
 }
@@ -56,6 +58,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
   };
 
   const d = a.donnees;
+  const basesUtil = useMemo(() => (d?.bases || []).filter((b) => !b.cl || !d?.expert.includes(b.cl)), [d]);
   const estExpert = useCallback((cat: string) => !!d?.expert.includes(cat), [d]);
   const tailles = useMemo(() => new Map((d?.index || []).map((f) => [f[0], f[1]])), [d]);
 
@@ -158,7 +161,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Mes fichiers</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtTaille(d.utilOctets)}</div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>{fmtNb(d.utilFichiers)} fichiers</div></div>
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Doublons</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtTaille(d.perduTotal)}</div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>{fmtNb(d.nbDoublons)} groupes</div></div>
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Données personnelles</div><div style={{ fontWeight: 800, fontSize: '1.1rem', color: d.rgpd.some((r) => r.niveau === 3) ? '#b91c1c' : '#1e293b' }}>{fmtNb(d.rgpd.length)}</div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>dont {fmtNb(d.rgpd.filter((r) => r.niveau === 3).length)} sensibles</div></div>
-          <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Bases de données</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtNb(d.bases.length)}</div></div>
+          <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Bases de données</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtNb(basesUtil.length)}</div>{!!d.serveurs?.length && <div style={{ fontSize: '0.72rem', color: '#64748b' }}>+ {d.serveurs.length} serveur{d.serveurs.length > 1 ? 's' : ''}</div>}</div>
           <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: '0.72rem', color: '#64748b' }}>
             {d.racine} · dernière analyse complète le {new Date(d.date).toLocaleString('fr-FR')}<br />
             {a.erreurRelance && <span style={{ color: '#b91c1c' }}>La nouvelle analyse a échoué ({a.erreurRelance}) : résultat précédent affiché.<br /></span>}
@@ -174,10 +177,10 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
                 ['gros', <><HardDrive size={14} /> Gros fichiers</>],
                 ['doublons', <><Copy size={14} /> Doublons ({fmtNb(d.nbDoublons)})</>],
                 ['rgpd', <><FileWarning size={14} /> Données personnelles ({fmtNb(d.rgpd.length)})</>],
-                ['bases', <><Database size={14} /> Bases de données ({fmtNb(d.bases.length)})</>],
+                ['bases', <><Database size={14} /> Bases de données ({fmtNb(basesUtil.length + (d.serveurs?.length || 0))})</>],
               ]} />
             </Reglage>
-            {(onglet === 'carte' || onglet === 'gros' || onglet === 'bases') && (
+            {(onglet === 'carte' || onglet === 'gros') && (
               <Reglage titre="Fichiers">
                 <Choix valeur={expert} onChange={(m) => { setExpert(m); setSelection(null); }} options={[[false, 'Mes fichiers'], [true, 'Tout (mode expert)']]} />
               </Reglage>
@@ -281,19 +284,41 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
             )}
             {onglet === 'bases' && (
               <div style={{ maxHeight: 'max(520px, calc(100vh - 330px))', overflowY: 'auto' }}>
-                <div style={{ fontSize: '0.8rem', color: '#475569', marginBottom: 8 }}>Fichiers de bases de données trouvés (repérés par leur signature, quel que soit leur nom). Les bases des applications (navigateur, Teams…) sont en gris : à ne pas toucher.</div>
+                <div style={{ fontSize: '0.8rem', color: '#475569', marginBottom: 8 }}>
+                  Vos bases de données : fichiers Access, SQLite, dBase, archives Outlook… repérés par leur signature, quel que soit leur nom, et serveurs de bases installés sur ce poste.
+                  Les bases internes des logiciels (navigateur, Teams, Windows…) ne sont pas listées{d.basesIgnorees ? ` (${fmtNb(d.basesIgnorees)} écartées)` : ''}.
+                </div>
+                {!!d.serveurs?.length && (
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: 6, color: '#1e293b' }}>Serveurs de bases de données sur ce poste</div>
+                    <table style={styles.table}>
+                      <thead><tr><th style={styles.th}>Moteur</th><th style={styles.th}>Service</th><th style={styles.th}>État</th><th style={styles.th}>Données</th><th style={styles.th}>Taille</th></tr></thead>
+                      <tbody>{d.serveurs.map((x, i) => (
+                        <tr key={i}>
+                          <td style={{ ...styles.td, fontWeight: 600, whiteSpace: 'nowrap' }}>{x.moteur}</td>
+                          <td style={styles.td}>{x.service || '—'}</td>
+                          <td style={styles.td}>{x.etat || '—'}</td>
+                          <td style={{ ...styles.td, wordBreak: 'break-all' }}>{x.donnees || 'dossier non accessible'}</td>
+                          <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>{x.s != null ? fmtTaille(x.s) : '—'}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
                 <table style={styles.table}>
-                  <thead><tr><th style={styles.th}>Type</th><th style={styles.th}>Fichier</th><th style={styles.th}>Taille</th><th style={styles.th}>Modifié</th></tr></thead>
-                  <tbody>{d.bases.filter((b) => expert || !b.cl || !estExpert(b.cl)).map((b) => (
-                    <tr key={b.p} style={{ color: b.cl && estExpert(b.cl) ? '#94a3b8' : undefined }}>
+                  <thead><tr><th style={styles.th}>Type</th><th style={styles.th}>Fichier</th><th style={styles.th}>Taille</th><th style={styles.th}>Modifié</th><th style={styles.th}></th></tr></thead>
+                  <tbody>{basesUtil.map((b) => (
+                    <tr key={b.p}>
                       <td style={{ ...styles.td, whiteSpace: 'nowrap', fontWeight: 600 }}>{b.type}</td>
-                      <td style={{ ...styles.td, wordBreak: 'break-all' }}>{b.p}</td>
+                      <td style={{ ...styles.td, wordBreak: 'break-all' }}><b>{nomDe(b.p)}</b><div style={{ color: '#64748b' }}>{dossierDe(b.p)}</div></td>
                       <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>{fmtTaille(b.s)}</td>
                       <td style={styles.td}>{new Date(b.m).toLocaleDateString('fr-FR')}</td>
+                      <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>{!b.type.includes('non téléchargé') && <button onClick={() => ouvrir(b.p, 'dossier')} title="Ouvrir le dossier qui la contient" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem' }}><FolderOpen size={13} /> Dossier</button>}</td>
                     </tr>
                   ))}</tbody>
                 </table>
-                {!expert && d.bases.some((b) => b.cl && estExpert(b.cl)) && <div style={{ fontSize: '0.75rem', color: '#64748b', padding: 8 }}>Passez en « Tout (mode expert) » dans l'onglet Carte pour voir aussi les {fmtNb(d.bases.filter((b) => b.cl && estExpert(b.cl)).length)} bases des applications.</div>}
+                {!basesUtil.length && !d.serveurs?.length && <div style={{ padding: 20, color: '#16a34a', textAlign: 'center' }}>Aucune base de données personnelle trouvée.</div>}
+                {avisOuvrir && <div style={{ fontSize: '0.78rem', color: '#0f172a', background: '#e0f2fe', borderRadius: 8, padding: '6px 10px', marginTop: 8 }}>{avisOuvrir}</div>}
               </div>
             )}
           </div>
