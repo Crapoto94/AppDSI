@@ -1,8 +1,21 @@
 {
   "module": "del-ivry",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.11.1",
+      "date": "2026-12-06",
+      "commit": "e1702106",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Bilans des postes et analyses de boîte mail enfin enregistrés (pgDb.run ajoutait RETURNING id sur des tables sans id)",
+          "Collecte des serveurs avec avancée affichée, durée bornée et suivi régulier"
+        ]
+      }
+    },
     {
       "version": "0.11.0",
       "date": "2026-12-06",
