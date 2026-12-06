@@ -67,10 +67,17 @@ async function jeton() {
         { ...optionsHttp(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
     jetons.valeur = r.data.access_token;
     jetons.fin = Date.now() + r.data.expires_in * 1000;
+    jetons.obtenu = Date.now();
     try { jetons.roles = JSON.parse(Buffer.from(jetons.valeur.split('.')[1], 'base64url').toString()).roles || []; } catch { jetons.roles = []; }
     return jetons.valeur;
 }
-async function droits() { await jeton(); return jetons.roles; }
+// Les droits accordés dans Entra ID n'apparaissent que dans un nouveau jeton : s'il manque Mail.ReadWrite, on en
+// redemande un (au plus une fois par minute) au lieu d'attendre l'expiration du jeton en cache (jusqu'à une heure).
+async function droits() {
+    await jeton();
+    if (!jetons.roles.includes('Mail.ReadWrite') && Date.now() - jetons.obtenu > 60000) { jetons.valeur = null; await jeton(); }
+    return jetons.roles;
+}
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 async function graph(chemin, { methode = 'GET', corps, prefer = [], binaire = false } = {}) {
