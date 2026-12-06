@@ -26,6 +26,8 @@ const PHASES: Record<string, string> = { inventaire: 'Inventaire des fichiers', 
 
 const dossierDe = (p: string) => p.slice(0, p.lastIndexOf('\\'));
 const nomDe = (p: string) => p.slice(p.lastIndexOf('\\') + 1);
+// Clé « dossier|type » d'un groupe de fichiers de la carte (« I:\ » et « I: » désignent la même racine).
+const cleGroupe = (dossier: string, type: string) => `${dossier.toLowerCase().replace(/\\+$/, '')}|${type}`;
 
 export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: string }) {
   const [a, setA] = useState<Analyse>({ etat: 'aucune' });
@@ -62,6 +64,12 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
   const basesUtil = useMemo(() => (d?.bases || []).filter((b) => !b.cl || !d?.expert.includes(b.cl)), [d]);
   const estExpert = useCallback((cat: string) => !!d?.expert.includes(cat), [d]);
   const tailles = useMemo(() => new Map((d?.index || []).map((f) => [f[0], f[1]])), [d]);
+  // Fichiers de chaque groupe « dossier + type » de la carte (un groupe d'un seul fichier est affiché sous son nom).
+  const parGroupe = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const f of d?.index || []) { const k = cleGroupe(dossierDe(f[0]), f[3]); const l = m.get(k); if (l) l.push(f[0]); else m.set(k, [f[0]]); }
+    return m;
+  }, [d]);
 
   const racine = useMemo<Noeud | null>(() => {
     if (!d) return null;
@@ -71,24 +79,27 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
       const [us, uc] = n.k ? (estExpert(n.k) ? [0, 0] : [n.s, n.c]) : utile(n.t);
       const octets = expert ? n.s : us, nombre = expert ? n.c : uc;
       const cat = n.k || dominante(n.t);
+      // Un seul fichier de ce type dans le dossier : la case porte le nom du fichier, pas « 1 fichier · type ».
+      const seul = n.fichiersDe && n.k && n.c === 1 ? parGroupe.get(cleGroupe(n.fichiersDe, n.k)) : undefined;
+      const fichier = seul?.length === 1 ? seul[0] : undefined;
       return {
-        nom: n.n, cle, octets, nombre, valeur: octets,
+        nom: fichier ? nomDe(fichier) : n.n, cle, octets, nombre, valeur: octets,
         couleur: n.k === 'petits' ? '#94a3b8' : estExpert(cat) ? '#64748b' : couleurDe(cat),
-        info: n.k && n.k !== 'petits' ? `Type : ${n.k}` : n.p,
+        info: fichier ? `Fichier · ${n.k}` : n.k && n.k !== 'petits' ? `Type : ${n.k}` : n.p,
         enfants: n.e?.length ? n.e.map((x, i) => conv(x, `${cle}/${i}:${x.n}`)) : undefined,
       };
     };
     return conv(d.arbre, 'r');
-  }, [d, expert, estExpert]);
+  }, [d, expert, estExpert, parGroupe]);
 
   // Retrouver le nœud d'arbre d'origine pour en tirer la liste des fichiers.
-  const fichiersDuNoeud = (cle: string): { chemins: string[]; libelle: string } => {
+  const fichiersDuNoeud = (cle: string): { chemins: string[]; libelle: string; fichier?: string } => {
     if (!d) return { chemins: [], libelle: '' };
     let n: NoeudArbre = d.arbre;
     for (const part of cle.split('/').slice(1)) { const i = Number(part.split(':')[0]); n = n.e![i]; }
     if (n.fichiersDe && n.k) {
-      const ch = d.index.filter((f) => f[3] === n.k && dossierDe(f[0]).toLowerCase() === n.fichiersDe!.toLowerCase()).map((f) => f[0]);
-      return { chemins: ch, libelle: `${n.fichiersDe} · ${n.k}` };
+      const ch = parGroupe.get(cleGroupe(n.fichiersDe, n.k)) || [];
+      return { chemins: ch, libelle: ch.length === 1 ? ch[0] : `${n.fichiersDe} · ${n.k}`, fichier: ch.length === 1 && n.c === 1 ? ch[0] : undefined };
     }
     if (!n.p) return { chemins: [], libelle: '' };
     const pre = n.p.toLowerCase().replace(/\\?$/, '\\');
@@ -229,8 +240,13 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, background: '#f8fafc', borderRadius: 10, padding: 10 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 700 }}>{[...cheminSel.slice(1).map((x) => x.nom), selection.nom].join(' › ')}</div>
-                      <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{fmtTaille(selection.octets)} · {fmtNb(selection.nombre)} fichiers{f.chemins.length ? ` · ${fmtNb(f.chemins.length)} déplaçables` : ''}</div>
+                      <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{f.fichier ? `${fmtTaille(selection.octets)} · fichier ${f.fichier}` : `${fmtTaille(selection.octets)} · ${fmtNb(selection.nombre)} fichiers${f.chemins.length ? ` · ${fmtNb(f.chemins.length)} déplaçables` : ''}`}</div>
+                      {avisOuvrir && f.fichier && <div style={{ fontSize: '0.75rem', color: '#0f5f80', marginTop: 2 }}>{avisOuvrir}</div>}
                     </div>
+                    {f.fichier && <>
+                      <button onClick={() => ouvrir(f.fichier!, 'fichier')} title="Ouvrir le fichier" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem' }}><ExternalLink size={13} /> Ouvrir</button>
+                      <button onClick={() => ouvrir(f.fichier!, 'dossier')} title="Ouvrir le dossier qui le contient (Explorateur)" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem' }}><FolderOpen size={13} /> Dossier</button>
+                    </>}
                     {f.chemins.length ? ajouterBtn(selection.cle, f.libelle, f.chemins) : <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Rien de déplaçable ici (système ou application)</span>}
                   </div>
                 );
