@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-06",
+      "commit": "bc050af2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Un thème de santé ou d'opinion ne signale un document que s'il concerne vraiment des personnes (part des occurrences ou plusieurs personnes)"
+        ]
+      }
+    },
     {
       "version": "0.5.0",
       "date": "2026-12-06",
