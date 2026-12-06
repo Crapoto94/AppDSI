@@ -16,9 +16,12 @@ export interface ResumeMail {
 
 export const date = (t?: number | null) => (t ? `${new Date(t).toLocaleDateString('fr-FR')} à ${new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : '');
 
-export function Tuile({ icone, couleur, valeur, label, sous }: { icone: ReactNode; couleur: string; valeur: string; label: string; sous?: string }) {
+/** Tuile chiffrée ; avec onClick, elle filtre la liste en dessous (actif = filtre en cours). */
+export function Tuile({ icone, couleur, valeur, label, sous, onClick, actif, titre }: { icone: ReactNode; couleur: string; valeur: string; label: string; sous?: string; onClick?: () => void; actif?: boolean; titre?: string }) {
   return (
-    <div style={{ ...styles.carte, padding: 14, borderLeft: `4px solid ${couleur}`, display: 'flex', gap: 12, alignItems: 'center' }}>
+    <div onClick={onClick} title={titre} role={onClick ? 'button' : undefined}
+      style={{ ...styles.carte, padding: 14, borderLeft: `4px solid ${couleur}`, display: 'flex', gap: 12, alignItems: 'center',
+        ...(onClick ? { cursor: 'pointer' } : {}), ...(actif ? { background: '#f0f9ff', boxShadow: `0 0 0 2px ${couleur}` } : {}) }}>
       <div style={{ color: couleur }}>{icone}</div>
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>{valeur}</div>

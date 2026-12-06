@@ -4,8 +4,8 @@
  * - Postes : la veille Del-Ivry du MagApp remet le bilan chiffré de la dernière analyse du poste (C:) et du lecteur I:
  *   (table magapp.del_ivry_postes) ; la boîte mail vient de magapp.del_ivry_mail. Seulement des nombres : aucun nom de
  *   fichier, aucun objet de message, aucune valeur trouvée.
- * - Serveurs : remontées de Studio IRS (API externe en lecture) : disques, logiciels de bases de données, mises à jour,
- *   vulnérabilités et alertes de chaque serveur ; le DLP n'est donné par l'API qu'en totaux.
+ * - Serveurs : remontées de Studio IRS (API externe en lecture) : disques et bases de données de chaque serveur, serveurs
+ *   de fichiers et dossiers du DFS \\ivry\ivry$ ; le DLP n'est donné par l'API qu'en totaux. Rien sur la sécurité ici.
  */
 'use strict';
 const { pgDb } = require('../../shared/database');
@@ -93,7 +93,18 @@ async function postes() {
 // Moteurs de bases de données installés (serveurs), sans les pilotes, outils d'administration, installeurs ni correctifs.
 const BASES = /\b(sql server|mysql[ -]server|mariadb|postgresql|oracle database|mongodb|redis[ -]server|firebird|db2|sybase|informix|elasticsearch|influxdb|cassandra)\b/i;
 const PAS_UNE_BASE = /odbc|ole ?db|driver|connector|native client|management studio|workbench|installer|installation|setup|vss|enregistreur|navigateur|browser|langage|language|command line|utilit|clr types|compact|localdb|redistribut|correctif|hotfix|\bgdr\b|\(kb\d|client|tools|outils|jdbc|^lib|plugin|common|shared|-libs$|backup|management objects|objets de gestion|transact-sql|t-sql|scriptdom|postgis/i;
-const SEVERITES = ['critical', 'high', 'medium', 'low'];
+// Espace de noms DFS \\ivry\ivry$ : dossier → serveur et partage cible, et volume du serveur quand il est identifié
+// (capacité du partage = capacité d'un disque remonté par Studio IRS). Relevé le 06/12/2026 depuis un poste
+// (NetDfsGetClientInfo) : à mettre à jour si les cibles DFS changent. Les NAS (nas-syno…) ne sont pas suivis par Studio IRS.
+const DFS = [
+    ['Adjoints', 'SRVIVRY2', 'shares2'], ['Applications', 'SRVIVRY2', 'shares2'], ['DACJ', 'SRVIVRY2', 'shares3'], ['DAJCP', 'nas-syno05', 'DAJCP'],
+    ['Directions', 'SRVIVRY2', 'shares'], ['Directions2', 'SRVIVRY2', 'shares3', 'G:'], ['Directions4', 'SRVIVRY1', 'Shares2'], ['Formation', 'SRVIVRY2', 'shares2'],
+    ['Images', 'Arpege-PROD', 'images', 'D:'], ['Licences', 'SRVIVRY2', 'shares2'], ['Pointages', 'SRVIVRY2', 'shares2'], ['S.ETB', 'SRVIVRY1', 's.etb'],
+    ['SIG2', 'SRVIVRY2', 'sig2', 'H:'], ['Syndicats', 'SRVIVRY2', 'shares2'], ['Transversal', 'SRVIVRY2', 'shares2'], ['Utilisateurs2', 'SRVIVRY1', 'Shares\\utilisateurs'],
+].map(([dossier, serveur, partage, volume]) => ({ dossier, serveur, partage, volume: volume || null }));
+// Serveurs de fichiers : cibles du DFS, serveurs de l'espace de noms (CDD_0x) et noms évocateurs.
+const SERVEURS_FICHIERS = new Set([...DFS.map((d) => d.serveur.toLowerCase()), 'cdd_01', 'cdd_02', 'cdd_03', 'cdd_04']);
+const NOM_FICHIERS = /(^|[-_])(nas|fs|filer|fichiers?|files?)([-_\d]|$)/i;
 const CACHE_MS = 30 * 60 * 1000;
 let cache = null, enCours = null;
 // Avancée de la collecte en cours (affichée à l'écran) : étape, serveurs lus / à lire.
@@ -146,49 +157,43 @@ async function chargerServeurs(cfg) {
     const sortie = [];
     Object.assign(avancee, { etape: 'serveurs', total: serveurs.length });
     await enParallele(serveurs, 3, async (h) => {
-        const lire = (p, q) => toutLire(cfg, p, q).catch(() => null);
-        const paquets = await lire('patches', { host_id: h.id });
-        const vulns = await lire('vuln', { host_id: h.id });
-        // Alertes en cours du serveur (la liste globale de l'API s'arrête à 500).
-        const alertes = await lireIrs(cfg, 'alerts', { host_id: h.id, state: 'firing' }).then((l) => l.filter((a) => !a.state || a.state === 'firing').length).catch(() => null);
+        // Logiciels installés : seulement pour repérer les bases de données (rien sur la sécurité ici).
+        const paquets = await toutLire(cfg, 'patches', { host_id: h.id }).catch(() => null);
         const m = mesureDe.get(h.id);
-        const nbVulns = Object.fromEntries(SEVERITES.map((s) => [s, 0]));
-        let kev = 0;
-        for (const v of vulns || []) { if (v.status && v.status !== 'open') continue; if (nbVulns[v.severity] !== undefined) nbVulns[v.severity]++; if (v.is_kev) kev++; }
+        const nom = h.display_name || h.hostname;
+        const cle = String(nom || '').toLowerCase().split('.')[0];
         avancee.faits++;
         sortie.push({
-            id: h.id, nom: h.display_name || h.hostname, os: [h.os_name, h.os_version].filter(Boolean).join(' '), famille: h.os_family || null,
+            id: h.id, nom, os: [h.os_name, h.os_version].filter(Boolean).join(' '), famille: h.os_family || null,
             tenant: h.tenant_name || null, statut: h.status || null, vu: h.last_seen_at || null,
+            fichiers: SERVEURS_FICHIERS.has(cle) || NOM_FICHIERS.test(cle),
+            dfs: DFS.filter((d) => d.serveur.toLowerCase() === cle).map((d) => d.dossier),
             disques: (m?.disks || []).map((d) => ({ montage: d.mount_point, total: d.total, utilise: d.used, pct: d.used_pct })),
-            disqueMax: m?.disk_max_pct ?? null, ram: m?.ram_used_pct ?? null, cpu: m?.cpu_pct ?? null,
-            logiciels: paquets ? paquets.length : null, maj: paquets ? paquets.filter((p) => p.update_available).length : null,
-            bases: (paquets || []).filter((p) => BASES.test(String(p.name || '')) && !PAS_UNE_BASE.test(String(p.name || ''))).map((p) => ({ nom: String(p.name).replace(/\s+ARP\\.*$/i, '').trim(), version: p.version || '', nouvelle: p.update_available && p.new_version ? p.new_version : null })),
-            vulns: vulns ? nbVulns : null, kev,
-            alertes,
+            disqueMax: m?.disk_max_pct ?? null,
+            bases: (paquets || []).filter((p) => BASES.test(String(p.name || '')) && !PAS_UNE_BASE.test(String(p.name || ''))).map((p) => ({ nom: String(p.name).replace(/\s+ARP\\.*$/i, '').trim(), version: p.version || '' })),
         });
     });
     console.log(`[DEL-IVRY] serveurs : ${sortie.length} serveurs lus en ${Math.round((Date.now() - avancee.debut) / 1000)} s`);
-    sortie.sort((a, b) => (b.vulns?.critical || 0) - (a.vulns?.critical || 0) || (b.disqueMax || 0) - (a.disqueMax || 0) || String(a.nom).localeCompare(String(b.nom)));
-    const somme = (f) => sortie.reduce((x, s) => x + (f(s) || 0), 0);
+    sortie.sort((a, b) => Number(b.fichiers) - Number(a.fichiers) || (b.disqueMax || 0) - (a.disqueMax || 0) || String(a.nom).localeCompare(String(b.nom)));
+    // Dossiers du DFS avec le volume du serveur cible quand il est identifié.
+    const parNom = new Map(sortie.map((x) => [String(x.nom).toLowerCase().split('.')[0], x]));
+    const dfs = DFS.map((d) => {
+        const srv = parNom.get(d.serveur.toLowerCase());
+        const vol = d.volume && srv ? srv.disques.find((x) => String(x.montage).toUpperCase() === d.volume) : null;
+        return { ...d, suivi: !!srv, statut: srv?.statut || null, disque: vol || null };
+    });
     return {
         maj: Date.now(),
-        resume: {
-            serveurs: sortie.length, enLigne: sortie.filter((s) => s.statut === 'online').length,
-            disquesPleins: sortie.filter((s) => (s.disqueMax || 0) >= 85).length,
-            octets: somme((s) => s.disques.reduce((x, d) => x + (d.utilise || 0), 0)), capacite: somme((s) => s.disques.reduce((x, d) => x + (d.total || 0), 0)),
-            vulnsCritiques: somme((s) => s.vulns?.critical), vulnsHautes: somme((s) => s.vulns?.high), kev: somme((s) => s.kev),
-            maj: somme((s) => s.maj), avecBases: sortie.filter((s) => s.bases.length).length, alertes: somme((s) => s.alertes),
-            // DLP de Studio IRS (recherche de données sensibles dans les fichiers) : l'API externe n'en donne que les totaux.
-            dlp: resumeIrs?.dlp ? { decouvertes: resumeIrs.dlp.findings ?? null, fichiersCritiques: resumeIrs.dlp.critical_files ?? null } : null,
-            conformite: resumeIrs?.compliance?.avg_score != null ? Math.round(resumeIrs.compliance.avg_score) : null,
-        },
+        // DLP de Studio IRS (recherche de données sensibles dans les fichiers) : l'API externe n'en donne que les totaux.
+        dlp: resumeIrs?.dlp ? { decouvertes: resumeIrs.dlp.findings ?? null, fichiersCritiques: resumeIrs.dlp.critical_files ?? null } : null,
+        dfs,
         serveurs: sortie,
     };
 }
 
 let derniereErreur = null;
 /**
- * Serveurs vus par Studio IRS, gardés 30 min en mémoire. La collecte (3 lectures par serveur) prend jusqu'à une minute :
+ * Serveurs vus par Studio IRS, gardés 30 min en mémoire. La collecte (une lecture par serveur) prend une vingtaine de secondes :
  * elle tourne en arrière-plan et l'écran redemande toutes les quelques secondes (« enCours »). « rafraichir » la relance.
  */
 async function serveurs(rafraichir) {
