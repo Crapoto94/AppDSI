@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles } from 'lucide-react';
+import { X, Mail, ShieldCheck, Monitor, FolderOpen, Container, AlertTriangle, LayoutDashboard, Sparkles, HelpCircle } from 'lucide-react';
 import MailMenage from './MailMenage';
 import { MailRgpd } from './Rgpd';
 import Poste from './Poste';
 import Tableau, { date, type VueDelIvry, type ResumeMail } from './Tableau';
 import QuaiVue from './QuaiVue';
 import Assistant from './Assistant';
+import Aide from './Aide';
 import ModuleVersion from '../../ep/ModuleVersion';
 import { api, agent, type EtatAgent } from './commun';
 
@@ -20,7 +21,7 @@ const btn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 
 interface InfoIrs { source: string | null; raison?: string; poste?: { nom: string; os?: string; vu?: string }; materiel?: Record<string, unknown> | null; logicielsBases?: { nom: string; version: string }[]; nbLogiciels?: number }
 
 const TITRES: Record<VueDelIvry, string> = {
-  tableau: 'Mon tableau de bord', assistant: 'Assistant', 'mail-menage': 'Ménage de ma boîte mail', 'mail-rgpd': 'RGPD : ma boîte mail',
+  tableau: 'Mon tableau de bord', assistant: 'Assistant', aide: 'Aide', 'mail-menage': 'Ménage de ma boîte mail', 'mail-rgpd': 'RGPD : ma boîte mail',
   poste: 'Mon ordinateur : ménage et RGPD', i: 'Mon lecteur I: : ménage et RGPD', quai: 'Le quai de déchargement',
 };
 
@@ -88,6 +89,7 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             </div>
             <div style={{ fontSize: 11.5, color: '#64748b' }}>Faites le ménage et repérez les données personnelles de votre boîte mail, de votre ordinateur et de votre lecteur I:</div>
           </div>
+          <button type="button" style={{ ...btn, ...(vue === 'aide' ? { background: '#e0f2fe', borderColor: '#0078a4', color: '#0f5f80' } : {}) }} onClick={() => aller('aide')} title="À quoi sert Del-Ivry, comment ça marche"><HelpCircle size={15} /> Aide</button>
           <button type="button" style={btn} onClick={onClose} aria-label="Fermer"><X size={16} /></button>
         </div>
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -103,6 +105,7 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
               note={!local ? 'Agent Del-Ivry du poste indisponible' : !iPresent ? 'Lecteur I: non connecté sur ce poste' : undefined} />
             {titreMenu('Récupérer')}
             <Entree icone={<Container size={17} />} libelle="Afficher le quai" actif={vue === 'quai'} onClick={() => aller('quai')} />
+            <Entree icone={<HelpCircle size={17} />} libelle="Aide" sous="à quoi sert Del-Ivry" actif={vue === 'aide'} onClick={() => aller('aide')} />
             <div style={{ marginTop: 'auto', padding: '12px', fontSize: '0.72rem', color: '#64748b', borderTop: '1px solid #f1f5f9' }}>
               {localErreur && <div style={{ color: '#b45309', display: 'flex', gap: 6 }}><AlertTriangle size={14} style={{ flexShrink: 0 }} />{localErreur}</div>}
               {local && <>
@@ -122,6 +125,7 @@ export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void;
             {ecran('poste', <Poste cible="poste" titre="Analyse de mon ordinateur (C:)" />)}
             {ecran('i', <Poste cible="i" titre="Analyse de mon lecteur I:" />)}
             {ecran('quai', <QuaiVue local={local} />)}
+            {ecran('aide', <Aide aller={aller} />)}
           </main>
         </div>
       </div>

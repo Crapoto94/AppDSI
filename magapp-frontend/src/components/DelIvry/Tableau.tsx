@@ -1,12 +1,12 @@
 import { type ReactNode } from 'react';
-import { Mail, ShieldCheck, Monitor, FolderOpen, HardDrive, Copy, ShieldAlert, Container, RefreshCw, ArrowRight, Sparkles } from 'lucide-react';
+import { Mail, ShieldCheck, Monitor, FolderOpen, HardDrive, Copy, ShieldAlert, Container, RefreshCw, ArrowRight, Sparkles, HelpCircle } from 'lucide-react';
 import { fmtTaille, fmtNb, styles, NIVEAUX, type EtatAgent, type DerniereAnalyse } from './commun';
 
 // Tableau de bord Del-Ivry : les chiffres des dernières analyses (poste, lecteur I:, boîte mail).
 // Les chiffres du poste et de I: viennent de l'agent local (ils ne quittent pas le poste) ;
 // ceux de la boîte mail, du serveur AppDSI (analyses gardées en mémoire le temps de la session du serveur).
 
-export type VueDelIvry = 'tableau' | 'assistant' | 'mail-menage' | 'mail-rgpd' | 'poste' | 'i' | 'quai';
+export type VueDelIvry = 'tableau' | 'assistant' | 'aide' | 'mail-menage' | 'mail-rgpd' | 'poste' | 'i' | 'quai';
 
 export interface ResumeMail {
   carte: null | { etat: string; fin: number | null; archive?: boolean; precedente?: number; messages?: number; octets?: number; nonLus?: number; avecPj?: number; ancienneteAns?: number | null;
@@ -123,6 +123,7 @@ export default function Tableau({ etat, mail, charger, aller, assistant }: { eta
             Les fichiers de votre poste et de I: sont analysés <b>sur votre poste</b> : leur contenu n'en sort pas. Les analyses longues se font en arrière-plan ;
             vous êtes prévenu par la cloche du MagApp quand c'est prêt. Ce tableau de bord se remplit au fur et à mesure de vos analyses.
           </div>
+          <button onClick={() => aller('aide')} style={{ ...styles.bouton, marginTop: 12 }}><HelpCircle size={15} /> En savoir plus (aide)</button>
         </div>
         {assistant}
         {sources}
