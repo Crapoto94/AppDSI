@@ -2,7 +2,7 @@
  * Del-Ivry (/api/del-ivry) : ménage et analyse RGPD de la boîte mail de l'agent connecté, et
  * informations sur son poste (Studio IRS d'abord ; les fichiers viennent de l'agent local du poste).
  *
- * Accès : en phase de test, agents BETA de MagApp (magapp.beta_users), administrateurs et superviseurs de la DSI.
+ * Accès : coché dans /admin/magapp = tous les agents ; sinon BETA (magapp.beta_users ou attribution nommée), administrateurs et superviseurs DSI.
  */
 'use strict';
 const fs = require('fs');
@@ -12,22 +12,28 @@ const { authenticateJWT } = require('../../shared/middleware');
 const { pgDb } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
 const mail = require('./del-ivry.mail');
+const { notifier } = require('./del-ivry.notifier');
 
 const router = express.Router();
 router.use(authenticateJWT);
 
+// Même règle que la carte du MagApp : publié pour tous quand « Del-Ivry » est coché dans /admin/magapp ;
+// sinon agents BETA, agents à qui la fonctionnalité est attribuée nommément, administrateurs et superviseurs DSI.
 async function autorise(user) {
     if (['admin', 'superadmin', 'supervisor'].includes(user.role)) return true; // DSI : administrateurs et superviseurs
-    const b = await pgDb.get(
-        `SELECT 1 FROM magapp.beta_users WHERE (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(?))
-            OR (username IS NOT NULL AND username <> '' AND LOWER(username) = LOWER(?)) LIMIT 1`,
-        [user.email || '', user.username || '']).catch(() => null);
-    return !!b;
+    const publie = await pgDb.get('SELECT show_del_ivry FROM magapp.settings WHERE id = 1').catch(() => null);
+    if (publie?.show_del_ivry) return true;
+    const ident = [user.email || '', user.username || ''];
+    const qui = `(email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(?)) OR (username IS NOT NULL AND username <> '' AND LOWER(username) = LOWER(?))`;
+    const b = await pgDb.get(`SELECT 1 FROM magapp.beta_users WHERE ${qui} LIMIT 1`, ident).catch(() => null);
+    if (b) return true;
+    const f = await pgDb.get(`SELECT 1 FROM magapp.feature_users WHERE feature = 'del_ivry' AND (${qui}) LIMIT 1`, ident).catch(() => null);
+    return !!f;
 }
 const garde = (fn) => async (req, res) => {
     try {
         if (!req.user?.email) return res.status(400).json({ message: 'Votre compte n’a pas d’adresse e-mail : Del-Ivry ne sait pas quelle boîte analyser.' });
-        if (!(await autorise(req.user))) return res.status(403).json({ message: 'Del-Ivry est en test : réservé aux agents BETA.' });
+        if (!(await autorise(req.user))) return res.status(403).json({ message: 'Del-Ivry est en test : réservé aux agents BETA (activation dans /admin/magapp).' });
         await fn(req, res);
     } catch (e) {
         if (res.headersSent) return;
@@ -56,7 +62,7 @@ router.get('/mail/droits', garde(async (req, res) => {
     res.json({ lecture: roles.includes('Mail.Read') || roles.includes('Mail.ReadWrite'), ecriture: roles.includes('Mail.ReadWrite') });
 }));
 
-router.post('/mail/carte', garde(async (req, res) => { mail.lancerCarte(req.user.email); res.json(mail.etatCarte(req.user.email, false)); }));
+router.post('/mail/carte', garde(async (req, res) => { mail.lancerCarte(req.user.email, req.user.username); res.json(mail.etatCarte(req.user.email, false)); }));
 router.get('/mail/carte', garde(async (req, res) => { res.json(mail.etatCarte(req.user.email, req.query.donnees === '1')); }));
 router.post('/mail/quai/vider', garde(async (req, res) => {
     res.json(await mail.viderQuai(req.user.email, req.body?.indices, Number(req.body?.attendu)));
@@ -64,7 +70,7 @@ router.post('/mail/quai/vider', garde(async (req, res) => {
 
 router.post('/mail/rgpd', garde(async (req, res) => {
     const mois = Math.min(Math.max(parseInt(req.body?.mois, 10) || 12, 1), 120);
-    mail.lancerRgpd(req.user.email, mois);
+    mail.lancerRgpd(req.user.email, mois, req.user.username);
     res.json(mail.etatRgpd(req.user.email));
 }));
 router.get('/mail/rgpd', garde(async (req, res) => { res.json(mail.etatRgpd(req.user.email)); }));
@@ -87,6 +93,25 @@ router.get('/poste', garde(async (req, res) => {
     const bases = liste.filter((x) => /sql server|mysql|mariadb|postgres|oracle|sqlite|access database|access runtime|firebird|mongodb|filemaker|libreoffice base/i.test(String(x.name || x.display_name || '')))
         .map((x) => ({ nom: x.name || x.display_name, version: x.version || x.display_version || '' }));
     res.json({ source: 'Studio IRS', poste: { nom: p.name, os: p.os, vu: p.lastSeenAt }, materiel, logicielsBases: bases, nbLogiciels: liste.length });
+}));
+
+/**
+ * Analyse du poste ou du lecteur I: terminée (agent local) : le MagApp le signale pour que l'agent reçoive une
+ * notification. Une seule par analyse (cible + date de début) ; seulement des nombres.
+ */
+router.post('/notifier', garde(async (req, res) => {
+    const cible = req.body?.cible;
+    const debut = Number(req.body?.debut);
+    if (!['poste', 'i'].includes(cible) || !Number.isFinite(debut) || debut <= 0) return res.status(400).json({ message: 'Analyse inconnue' });
+    const n = (v) => Math.max(0, Math.min(1e7, Math.floor(Number(v) || 0)));
+    const vigilances = n(req.body?.vigilances), sensibles = n(req.body?.sensibles);
+    const lieu = cible === 'poste' ? 'votre ordinateur' : 'votre lecteur I:';
+    const fait = await notifier(req.user.username, {
+        cle: `${cible}:${debut}`, vue: cible,
+        titre: `Del-Ivry : l’analyse de ${lieu} est prête`,
+        texte: vigilances ? `${vigilances.toLocaleString('fr-FR')} document(s) avec des données personnelles${sensibles ? `, dont ${sensibles} sensible(s)` : ''}.` : 'Aucune donnée personnelle repérée. Ouvrez Del-Ivry pour faire le ménage.',
+    });
+    res.json({ ok: true, notifie: fait });
 }));
 
 module.exports = router;

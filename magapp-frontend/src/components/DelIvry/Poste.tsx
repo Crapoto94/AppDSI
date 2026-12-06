@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Loader2, RefreshCw, PackagePlus, Database, Copy, FileWarning, Map as MapIcon, HardDrive } from 'lucide-react';
+import { Loader2, RefreshCw, PackagePlus, Database, Copy, FileWarning, Map as MapIcon, HardDrive, FolderOpen, ExternalLink, Filter, X } from 'lucide-react';
 import Treemap, { type Noeud } from './Treemap';
 import Quai, { type Lot } from './Quai';
+import ArrierePlan from './ArrierePlan';
 import { Niveau, Constat, Legende } from './Rgpd';
-import { agent, couleurDe, fmtTaille, fmtNb, fmtDuree, styles, type ResultatRgpd } from './commun';
+import { agent, couleurDe, fmtTaille, fmtNb, fmtDuree, fmtDerniere, styles, type ResultatRgpd, type DerniereAnalyse } from './commun';
 
 interface NoeudArbre { n: string; p?: string; s: number; c: number; t?: Record<string, [number, number]>; e?: NoeudArbre[]; k?: string; fichiersDe?: string }
 interface Donnees {
@@ -15,9 +16,9 @@ interface Donnees {
   index: [string, number, number, string][];
   rgpd: (ResultatRgpd & { p: string; s: number; m: number })[];
 }
-interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; rgpdAbandons?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees }
+interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; rgpdAbandons?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees; derniere?: DerniereAnalyse | null; erreurRelance?: string }
 type Onglet = 'carte' | 'gros' | 'doublons' | 'rgpd' | 'bases';
-const PHASES: Record<string, string> = { inventaire: 'Inventaire des fichiers', 'bases de données': 'Recherche des bases de données', doublons: 'Recherche des doublons', 'analyse RGPD': 'Lecture des documents (RGPD)' };
+const PHASES: Record<string, string> = { inventaire: 'Inventaire des fichiers', 'fichiers OneDrive': 'Repérage des fichiers OneDrive restés dans le nuage (jamais téléchargés)', 'bases de données': 'Recherche des bases de données', doublons: 'Recherche des doublons', 'analyse RGPD': 'Lecture des documents (RGPD)' };
 
 const dossierDe = (p: string) => p.slice(0, p.lastIndexOf('\\'));
 const nomDe = (p: string) => p.slice(p.lastIndexOf('\\') + 1);
@@ -30,6 +31,10 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
   const [selection, setSelection] = useState<Noeud | null>(null);
   const [cheminSel, setCheminSel] = useState<Noeud[]>([]);
   const [quai, setQuai] = useState<Map<string, { libelle: string; chemins: string[] }>>(new Map());
+  // Onglet « Données personnelles » : filtre par type de donnée et par niveau, ouverture des fichiers.
+  const [typesFiltre, setTypesFiltre] = useState<Set<string>>(new Set());
+  const [niveauFiltre, setNiveauFiltre] = useState(0);
+  const [avisOuvrir, setAvisOuvrir] = useState('');
 
   const suivre = useCallback(async () => {
     try {
@@ -90,12 +95,25 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
   };
   const surQuai = useMemo(() => new Set([...quai.values()].flatMap((l) => l.chemins.map((c) => c.toLowerCase()))), [quai]);
   const tailleDe = (p: string) => tailles.get(p) ?? d?.gros.find((g) => g[0] === p)?.[1] ?? d?.doublons.find((x) => x.chemins.includes(p))?.s ?? 0;
+  const typesRgpd = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of d?.rgpd || []) for (const t of r.types) m.set(t, (m.get(t) || 0) + 1);
+    return [...m].sort((x, y) => y[1] - x[1]);
+  }, [d]);
+  const rgpdFiltre = useMemo(() => (d?.rgpd || []).filter((r) => (!niveauFiltre || r.niveau === niveauFiltre) && (!typesFiltre.size || r.types.some((t) => typesFiltre.has(t)))), [d, niveauFiltre, typesFiltre]);
+  const basculerType = (t: string) => { const n = new Set(typesFiltre); if (n.has(t)) n.delete(t); else n.add(t); setTypesFiltre(n); };
+  const ouvrir = async (chemin: string, mode: 'fichier' | 'dossier') => {
+    setAvisOuvrir('');
+    try { await agent('/ouvrir', { cible, chemin, mode }); setAvisOuvrir(mode === 'fichier' ? `« ${nomDe(chemin)} » s'ouvre sur votre poste.` : `Le dossier s'ouvre dans l'Explorateur, « ${nomDe(chemin)} » sélectionné.`); }
+    catch (x) { setAvisOuvrir((x as Error).message); }
+  };
   const lots: Lot[] = [...quai].map(([cle, l]) => ({ cle, libelle: l.libelle, nombre: l.chemins.length, octets: l.chemins.reduce((s, p) => s + tailleDe(p), 0) }));
   const vider = async () => {
     const chemins = [...new Map([...quai.values()].flatMap((l) => l.chemins).map((p) => [p.toLowerCase(), p])).values()];
     const r = await agent<{ corbeille: number; echecs: number; ou: string }>('/quai/vider', { cible, chemins, attendu: chemins.length });
-    setQuai(new Map());
-    return `${fmtNb(r.corbeille)} fichier${r.corbeille > 1 ? 's' : ''} envoyé${r.corbeille > 1 ? 's' : ''} vers ${r.ou}${r.echecs ? ` (${r.echecs} n'ont pas pu être déplacés : ouverts ou protégés)` : ''}. Relancez l'analyse pour voir le résultat.`;
+    setQuai(new Map()); setSelection(null);
+    await suivre(); // l'agent a déjà retiré les fichiers partis de ses résultats : écran à jour tout de suite
+    return `${fmtNb(r.corbeille)} fichier${r.corbeille > 1 ? 's' : ''} envoyé${r.corbeille > 1 ? 's' : ''} vers ${r.ou}${r.echecs ? ` (${r.echecs} n'ont pas pu être déplacés : ouverts ou protégés)` : ''}. La carte et les listes sont à jour.`;
   };
 
   if (erreur && a.etat === 'aucune') return <div style={{ ...styles.carte, color: '#b91c1c' }}>{erreur}</div>;
@@ -121,6 +139,8 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           {fmtNb(a.fichiers || 0)} fichiers · {fmtNb(a.dossiers || 0)} dossiers · {fmtTaille(a.octets || 0)}
           {a.phase === 'analyse RGPD' && ` · documents lus ${fmtNb(a.rgpdFaits || 0)} / ${fmtNb(a.rgpdTotal || 0)}`} · {fmtDuree(a.duree || 0)}
         </div>
+        <ArrierePlan duree={cible === 'poste' ? 'souvent 10 à 20 minutes' : 'parfois plus longue sur un lecteur réseau'} />
+        {a.derniere && <div style={{ color: '#64748b', fontSize: '0.8rem', marginTop: 10 }}>{fmtDerniere(a.derniere)} : elle sera remplacée quand la nouvelle sera finie (et gardée si celle-ci échoue).</div>}
       </div>
     );
   }
@@ -140,7 +160,8 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Données personnelles</div><div style={{ fontWeight: 800, fontSize: '1.1rem', color: d.rgpd.some((r) => r.niveau === 3) ? '#b91c1c' : '#1e293b' }}>{fmtNb(d.rgpd.length)}</div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>dont {fmtNb(d.rgpd.filter((r) => r.niveau === 3).length)} sensibles</div></div>
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Bases de données</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtNb(d.bases.length)}</div></div>
           <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: '0.72rem', color: '#64748b' }}>
-            {d.racine} · analysé le {new Date(d.date).toLocaleString('fr-FR')}<br />
+            {d.racine} · dernière analyse complète le {new Date(d.date).toLocaleString('fr-FR')}<br />
+            {a.erreurRelance && <span style={{ color: '#b91c1c' }}>La nouvelle analyse a échoué ({a.erreurRelance}) : résultat précédent affiché.<br /></span>}
             {!!a.rgpdAbandons && <>{fmtNb(a.rgpdAbandons)} document{a.rgpdAbandons > 1 ? 's' : ''} trop long{a.rgpdAbandons > 1 ? 's' : ''} à lire, non analysé{a.rgpdAbandons > 1 ? 's' : ''}<br /></>}
             <button onClick={lancer} style={{ ...styles.bouton, padding: '4px 10px', marginTop: 4 }}><RefreshCw size={13} /> Relancer</button>
           </div>
@@ -210,16 +231,40 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
             {onglet === 'rgpd' && (
               <div>
                 <div style={{ marginBottom: 8 }}><Legende /></div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 8, fontSize: '0.78rem' }}>
+                  <Filter size={14} color="#475569" /><span style={{ color: '#475569', fontWeight: 600 }}>Filtrer :</span>
+                  <select value={niveauFiltre} onChange={(e) => setNiveauFiltre(Number(e.target.value))} style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '3px 6px', fontSize: '0.78rem' }}>
+                    <option value={0}>Tous les niveaux</option><option value={3}>Sensible</option><option value={2}>Personnel</option><option value={1}>À vérifier</option>
+                  </select>
+                  {typesRgpd.map(([t, n]) => {
+                    const actif = typesFiltre.has(t);
+                    return <button key={t} onClick={() => basculerType(t)} title={actif ? 'Retirer ce filtre' : 'Ne montrer que les documents contenant ce type de donnée'}
+                      style={{ border: `1px solid ${actif ? '#0078a4' : '#cbd5e1'}`, background: actif ? '#0078a4' : '#f8fafc', color: actif ? '#fff' : '#334155', borderRadius: 999, padding: '2px 9px', fontSize: '0.74rem', cursor: 'pointer', fontWeight: actif ? 700 : 500 }}>
+                      {t} <span style={{ opacity: 0.75 }}>{fmtNb(n)}</span></button>;
+                  })}
+                  {(typesFiltre.size > 0 || niveauFiltre > 0) && <>
+                    <button onClick={() => { setTypesFiltre(new Set()); setNiveauFiltre(0); }} style={{ ...styles.bouton, padding: '2px 8px', fontSize: '0.74rem' }}><X size={12} /> Tout afficher</button>
+                    <span style={{ color: '#475569' }}>{fmtNb(rgpdFiltre.length)} document{rgpdFiltre.length > 1 ? 's' : ''}</span>
+                    {ajouterBtn(`rgpd-filtre:${niveauFiltre}:${[...typesFiltre].sort().join('|')}`, `Données personnelles : ${[...typesFiltre].join(', ') || 'niveau filtré'} (${rgpdFiltre.length})`, rgpdFiltre.map((r) => r.p))}
+                  </>}
+                </div>
+                {avisOuvrir && <div style={{ fontSize: '0.78rem', color: '#0f172a', background: '#e0f2fe', borderRadius: 8, padding: '6px 10px', marginBottom: 8 }}>{avisOuvrir}</div>}
                 <div style={{ maxHeight: 520, overflowY: 'auto' }}>
                   <table style={styles.table}>
                     <thead><tr><th style={styles.th}>Niveau</th><th style={styles.th}>Document</th><th style={styles.th}>Constat</th><th style={styles.th}></th></tr></thead>
-                    <tbody>{d.rgpd.slice(0, 2000).map((r) => (
+                    <tbody>{rgpdFiltre.slice(0, 2000).map((r) => (
                       <tr key={r.p}><td style={styles.td}><Niveau n={r.niveau} /></td>
                         <td style={{ ...styles.td, wordBreak: 'break-all', maxWidth: 360 }}><b>{nomDe(r.p)}</b><div style={{ color: '#64748b' }}>{dossierDe(r.p)} · {fmtTaille(r.s)} · {new Date(r.m).toLocaleDateString('fr-FR')}</div></td>
                         <td style={styles.td}><Constat r={r} /></td>
-                        <td style={styles.td}>{ajouterBtn(`rgpd:${r.p}`, `${nomDe(r.p)} (RGPD)`, [r.p])}</td></tr>
+                        <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+                            <button onClick={() => ouvrir(r.p, 'fichier')} title="Ouvrir le document pour vérifier son contenu" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem' }}><ExternalLink size={13} /> Ouvrir</button>
+                            <button onClick={() => ouvrir(r.p, 'dossier')} title="Ouvrir le dossier qui le contient (Explorateur)" style={{ ...styles.bouton, padding: '3px 8px', fontSize: '0.75rem' }}><FolderOpen size={13} /> Dossier</button>
+                            {ajouterBtn(`rgpd:${r.p}`, `${nomDe(r.p)} (RGPD)`, [r.p])}
+                          </div></td></tr>
                     ))}</tbody>
                   </table>
+                  {!!d.rgpd.length && !rgpdFiltre.length && <div style={{ padding: 20, color: '#64748b', textAlign: 'center' }}>Aucun document pour ce filtre.</div>}
                   {!d.rgpd.length && <div style={{ padding: 20, color: '#16a34a', textAlign: 'center' }}>Aucune donnée personnelle repérée dans les documents.</div>}
                 </div>
               </div>

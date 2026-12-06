@@ -69,7 +69,18 @@ export default function Treemap({ racine, hauteur = 460, selection, onSelection,
   const [chemin, setChemin] = useState<Noeud[]>([racine]);
   const boite = useRef<HTMLDivElement>(null);
   const [largeur, setLargeur] = useState(900);
-  useEffect(() => { setChemin([racine]); }, [racine]);
+  // Nouvelle carte (après « Vider le quai », changement de filtre) : on reste dans le dossier ouvert s'il existe encore.
+  useEffect(() => {
+    setChemin((avant) => {
+      const c = [racine];
+      for (const n of avant.slice(1)) {
+        const suivant = c[c.length - 1].enfants?.find((x) => x.cle === n.cle);
+        if (!suivant) break;
+        c.push(suivant);
+      }
+      return c;
+    });
+  }, [racine]);
   useEffect(() => {
     const el = boite.current; if (!el) return;
     const ro = new ResizeObserver(() => setLargeur(el.clientWidth));

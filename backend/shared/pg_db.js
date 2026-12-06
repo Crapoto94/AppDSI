@@ -1918,6 +1918,8 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_mes_factures BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_entretiens_pro BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_assistant_finances BOOLEAN DEFAULT false`);
+      // Del-Ivry : ménage et RGPD de la boîte mail, du poste et du lecteur I: (BETA tant que décoché)
+      await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_del_ivry BOOLEAN DEFAULT false`);
       // Assistant finances : consignes données par les agents (« Éduquer l'IA »)
       await client.query('CREATE SCHEMA IF NOT EXISTS finance');
       await client.query(`CREATE TABLE IF NOT EXISTS finance.assistant_regles (

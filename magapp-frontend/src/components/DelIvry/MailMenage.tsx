@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, PackagePlus } from 'lucide-react';
 import Treemap, { type Noeud } from './Treemap';
 import Quai, { type Lot } from './Quai';
+import ArrierePlan from './ArrierePlan';
 import { api, couleurDe, fmtTaille, fmtNb, fmtDuree, fmtJour, styles } from './commun';
 
 // Ligne de la carte : [dossier, expéditeur, domaine, objet, taille, jour, pièce jointe, lu] (indices dans tables).
@@ -112,8 +113,9 @@ export default function MailMenage() {
   const vider = async () => {
     const indices = [...new Set([...quai.values()].flatMap((l) => l.indices))];
     const r = await api<{ deplaces: number; echecs: number; erreur?: string }>('/mail/quai/vider', { method: 'POST', body: { indices, attendu: indices.length } });
-    setQuai(new Map());
-    return `${fmtNb(r.deplaces)} message${r.deplaces > 1 ? 's' : ''} déplacé${r.deplaces > 1 ? 's' : ''} dans « Éléments supprimés »${r.echecs ? ` (${r.echecs} échec${r.echecs > 1 ? 's' : ''})` : ''}. Relancez l'analyse pour voir la boîte à jour.`;
+    setQuai(new Map()); setSelection(null);
+    await suivre(); // le serveur a retiré les messages partis de la carte : écran à jour tout de suite
+    return `${fmtNb(r.deplaces)} message${r.deplaces > 1 ? 's' : ''} déplacé${r.deplaces > 1 ? 's' : ''} dans « Éléments supprimés »${r.echecs ? ` (${r.echecs} échec${r.echecs > 1 ? 's' : ''})` : ''}. La carte est à jour.`;
   };
 
   if (carte.etat === 'aucune' || carte.etat === 'erreur') {
@@ -132,6 +134,7 @@ export default function MailMenage() {
         <Loader2 size={28} className="spin" color="#0078a4" />
         <div style={{ marginTop: 10, fontWeight: 600 }}>Lecture de la boîte… {fmtNb(carte.faits || 0)} messages</div>
         <div style={{ color: '#64748b', fontSize: '0.8rem' }}>{fmtDuree(carte.duree || 0)}</div>
+        {((carte.duree || 0) >= 8 || (carte.faits || 0) > 20000) && <ArrierePlan />}
       </div>
     );
   }

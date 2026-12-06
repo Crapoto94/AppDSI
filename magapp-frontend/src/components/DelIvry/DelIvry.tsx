@@ -4,7 +4,7 @@ import MailMenage from './MailMenage';
 import { MailRgpd } from './Rgpd';
 import Poste from './Poste';
 import ModuleVersion from '../../ep/ModuleVersion';
-import { api, agent, styles, type EtatAgent } from './commun';
+import { api, agent, styles, fmtDerniere, type EtatAgent } from './commun';
 
 // Del-Ivry (BETA) : ménage et analyse RGPD de la boîte mail, du poste et du lecteur I: de l'agent connecté.
 // Boîte mail : serveur AppDSI (Microsoft Graph, uniquement la boîte de l'agent connecté).
@@ -21,7 +21,7 @@ const TITRES: Record<Vue, string> = {
   poste: 'Mon ordinateur : ménage et RGPD', i: 'Mon lecteur I: : ménage et RGPD',
 };
 
-function Choix({ icone, fond, titre, texte, onClick, desactive, note }: { icone: ReactNode; fond: string; titre: string; texte: string; onClick: () => void; desactive?: boolean; note?: string }) {
+function Choix({ icone, fond, titre, texte, onClick, desactive, note, info }: { icone: ReactNode; fond: string; titre: string; texte: string; onClick: () => void; desactive?: boolean; note?: string; info?: string }) {
   return (
     <button onClick={onClick} disabled={desactive} style={{ ...styles.carte, textAlign: 'left', cursor: desactive ? 'not-allowed' : 'pointer', opacity: desactive ? 0.55 : 1, display: 'flex', gap: 14, alignItems: 'flex-start', transition: 'all .2s' }}
       onMouseOver={(e) => { if (!desactive) e.currentTarget.style.boxShadow = '0 8px 20px -8px rgba(0,120,164,.35)'; }} onMouseOut={(e) => { e.currentTarget.style.boxShadow = 'none'; }}>
@@ -29,14 +29,16 @@ function Choix({ icone, fond, titre, texte, onClick, desactive, note }: { icone:
       <div>
         <div style={{ fontWeight: 800, fontSize: '1rem', color: '#1e293b' }}>{titre}</div>
         <div style={{ fontSize: '0.83rem', color: '#64748b', marginTop: 4 }}>{texte}</div>
+        {info && <div style={{ fontSize: '0.75rem', color: '#0f5f80', fontWeight: 600, marginTop: 6 }}>{info}</div>}
         {note && <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: 6 }}>{note}</div>}
       </div>
     </button>
   );
 }
 
-export default function DelIvry({ onClose }: { onClose: () => void }) {
-  const [vue, setVue] = useState<Vue>('accueil');
+export default function DelIvry({ onClose, vueInitiale }: { onClose: () => void; vueInitiale?: string | null }) {
+  // Ouverture depuis une notification : directement sur l'écran de l'analyse terminée.
+  const [vue, setVue] = useState<Vue>(() => (vueInitiale && vueInitiale in TITRES ? vueInitiale as Vue : 'accueil'));
   const [local, setLocal] = useState<EtatAgent | null>(null);
   const [localErreur, setLocalErreur] = useState('');
   const [irs, setIrs] = useState<InfoIrs | null>(null);
@@ -85,10 +87,12 @@ export default function DelIvry({ onClose }: { onClose: () => void }) {
                   texte="Repère les messages et pièces jointes qui contiennent des RIB, cartes bancaires, n° de sécurité sociale, données de santé ou listes de personnes." onClick={() => setVue('mail-rgpd')} />
                 <Choix icone={<Monitor size={26} color="#7c3aed" />} fond="#ede9fe" titre="Mon ordinateur : ménage et RGPD"
                   texte="Carte du disque C: (vos fichiers séparés du système), gros fichiers, doublons, bases de données et documents contenant des données personnelles."
-                  onClick={() => setVue('poste')} desactive={!local} note={!local ? 'Agent Del-Ivry du poste indisponible' : undefined} />
+                  onClick={() => setVue('poste')} desactive={!local} note={!local ? 'Agent Del-Ivry du poste indisponible' : undefined}
+                  info={local ? (local.cibles?.poste?.analyse === 'en cours' ? 'Analyse en cours… ' : '') + fmtDerniere(local.cibles?.poste?.derniere) : undefined} />
                 <Choix icone={<FolderOpen size={26} color="#16a34a" />} fond="#dcfce7" titre="Mon lecteur I: : ménage et RGPD"
                   texte="La même analyse sur votre espace réseau personnel I:. Les fichiers jetés vont dans un dossier « Quai de déchargement » du lecteur, récupérable."
-                  onClick={() => setVue('i')} desactive={!local || !iPresent} note={!local ? 'Agent Del-Ivry du poste indisponible' : !iPresent ? 'Lecteur I: non connecté sur ce poste' : undefined} />
+                  onClick={() => setVue('i')} desactive={!local || !iPresent} note={!local ? 'Agent Del-Ivry du poste indisponible' : !iPresent ? 'Lecteur I: non connecté sur ce poste' : undefined}
+                  info={local && iPresent ? (local.cibles?.i?.analyse === 'en cours' ? 'Analyse en cours… ' : '') + fmtDerniere(local.cibles?.i?.derniere) : undefined} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 16 }}>
                 <div style={styles.carte}>

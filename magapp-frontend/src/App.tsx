@@ -17,6 +17,8 @@ import VirementCredits from './components/VirementCredits';
 import MesFactures from './components/MesFactures';
 import AssistantFinances from './components/AssistantFinances';
 import DelIvry from './components/DelIvry/DelIvry';
+import DelIvryVeille from './components/DelIvry/Veille';
+import NotificationBell from './components/NotificationBell';
 import { HelpButton } from './components/HelpButton';
 import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container } from 'lucide-react';
 import EpVille from './ep/EpVille';
@@ -158,7 +160,7 @@ function App() {
   const [showEmail, setShowEmail] = useState(false);
   const [healthResults, setHealthResults] = useState<Record<number, 'ok' | 'fail'>>({});
   const [isTesting, setIsTesting] = useState(false);
-  const [settings, setSettings] = useState({ show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, show_library: false, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_library_original: false, show_rencontres_original: false, show_consommables: true, show_consommables_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false });
+  const [settings, setSettings] = useState({ show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, show_library: false, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_library_original: false, show_rencontres_original: false, show_consommables: true, show_consommables_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false, show_del_ivry: false, show_del_ivry_original: false });
   const [hasRencontresAccess, setHasRencontresAccess] = useState(false);
   const [hasConsommablesAccess, setHasConsommablesAccess] = useState(false);
   const [activeVersion, setActiveVersion] = useState<{ id: number; version_number: string; release_notes_html: string; release_date: string } | null>(null);
@@ -209,7 +211,9 @@ function App() {
   const [showMesFactures, setShowMesFactures] = useState(false);
   const [mesFacturesAllowed, setMesFacturesAllowed] = useState(false);
   // BETA « Del-Ivry » : ménage et RGPD de la boîte mail, du poste et du lecteur I: (agents BETA et admins)
-  const [showDelIvry, setShowDelIvry] = useState(false);
+  // Lien de notification « /?delivry=<écran> » : ouvre Del-Ivry sur cet écran (analyse terminée).
+  const [delIvryVue, setDelIvryVue] = useState<string | null>(() => new URLSearchParams(window.location.search).get('delivry'));
+  const [showDelIvry, setShowDelIvry] = useState(() => !!new URLSearchParams(window.location.search).get('delivry'));
   const [delIvryAllowed, setDelIvryAllowed] = useState(false);
   // Assistant finances (IA locale) : mêmes droits que « Mes factures »
   const [showAssistantFinances, setShowAssistantFinances] = useState(false);
@@ -572,7 +576,7 @@ function App() {
       setCategories((cats || []).sort((a: Category, b: Category) => (a.display_order || 0) - (b.display_order || 0)));
       setApps((appsData || []).sort((a: AppItem, b: AppItem) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })));
       setFavorites(favs);
-      setSettings({...settingsData, is_beta_user: settingsData.is_beta_user || false, show_tickets_original: settingsData.show_tickets_original ?? settingsData.show_tickets, show_subscriptions_original: settingsData.show_subscriptions_original ?? settingsData.show_subscriptions, show_health_check_original: settingsData.show_health_check_original ?? settingsData.show_health_check, show_create_buttons_original: settingsData.show_create_buttons_original ?? settingsData.show_create_buttons, show_ideas_original: settingsData.show_ideas_original ?? settingsData.show_ideas, show_rencontres_original: settingsData.show_rencontres_original ?? settingsData.show_rencontres, show_consommables_original: settingsData.show_consommables_original ?? settingsData.show_consommables ?? true, show_chat_live: settingsData.show_chat_live ?? false, show_transcript_manager: settingsData.show_transcript_manager ?? false, show_transcript_manager_original: settingsData.show_transcript_manager_original ?? false, show_parapheur: settingsData.show_parapheur ?? false, show_parapheur_original: settingsData.show_parapheur_original ?? false, show_pdf_tools: settingsData.show_pdf_tools ?? false, show_pdf_tools_original: settingsData.show_pdf_tools_original ?? false, show_tool_incident: settingsData.show_tool_incident ?? true, show_tool_incident_original: settingsData.show_tool_incident_original ?? true, show_tool_demande: settingsData.show_tool_demande ?? true, show_tool_demande_original: settingsData.show_tool_demande_original ?? true, show_tasks: settingsData.show_tasks ?? false, show_tasks_original: settingsData.show_tasks_original ?? false, show_notes: settingsData.show_notes ?? false, show_notes_original: settingsData.show_notes_original ?? false, show_reunions: settingsData.show_reunions ?? false, show_reunions_original: settingsData.show_reunions_original ?? false, show_agent_search: settingsData.show_agent_search ?? false, show_agent_search_original: settingsData.show_agent_search_original ?? false, show_virement_credits: settingsData.show_virement_credits ?? false, show_virement_credits_original: settingsData.show_virement_credits_original ?? false, show_mes_factures: settingsData.show_mes_factures ?? false, show_assistant_finances: settingsData.show_assistant_finances ?? false, show_mes_factures_original: settingsData.show_mes_factures_original ?? false, show_assistant_finances_original: settingsData.show_assistant_finances_original ?? false, show_entretiens_pro: settingsData.show_entretiens_pro ?? false, show_entretiens_pro_original: settingsData.show_entretiens_pro_original ?? false});
+      setSettings({...settingsData, is_beta_user: settingsData.is_beta_user || false, show_tickets_original: settingsData.show_tickets_original ?? settingsData.show_tickets, show_subscriptions_original: settingsData.show_subscriptions_original ?? settingsData.show_subscriptions, show_health_check_original: settingsData.show_health_check_original ?? settingsData.show_health_check, show_create_buttons_original: settingsData.show_create_buttons_original ?? settingsData.show_create_buttons, show_ideas_original: settingsData.show_ideas_original ?? settingsData.show_ideas, show_rencontres_original: settingsData.show_rencontres_original ?? settingsData.show_rencontres, show_consommables_original: settingsData.show_consommables_original ?? settingsData.show_consommables ?? true, show_chat_live: settingsData.show_chat_live ?? false, show_transcript_manager: settingsData.show_transcript_manager ?? false, show_transcript_manager_original: settingsData.show_transcript_manager_original ?? false, show_parapheur: settingsData.show_parapheur ?? false, show_parapheur_original: settingsData.show_parapheur_original ?? false, show_pdf_tools: settingsData.show_pdf_tools ?? false, show_pdf_tools_original: settingsData.show_pdf_tools_original ?? false, show_tool_incident: settingsData.show_tool_incident ?? true, show_tool_incident_original: settingsData.show_tool_incident_original ?? true, show_tool_demande: settingsData.show_tool_demande ?? true, show_tool_demande_original: settingsData.show_tool_demande_original ?? true, show_tasks: settingsData.show_tasks ?? false, show_tasks_original: settingsData.show_tasks_original ?? false, show_notes: settingsData.show_notes ?? false, show_notes_original: settingsData.show_notes_original ?? false, show_reunions: settingsData.show_reunions ?? false, show_reunions_original: settingsData.show_reunions_original ?? false, show_agent_search: settingsData.show_agent_search ?? false, show_agent_search_original: settingsData.show_agent_search_original ?? false, show_virement_credits: settingsData.show_virement_credits ?? false, show_virement_credits_original: settingsData.show_virement_credits_original ?? false, show_mes_factures: settingsData.show_mes_factures ?? false, show_assistant_finances: settingsData.show_assistant_finances ?? false, show_mes_factures_original: settingsData.show_mes_factures_original ?? false, show_assistant_finances_original: settingsData.show_assistant_finances_original ?? false, show_entretiens_pro: settingsData.show_entretiens_pro ?? false, show_entretiens_pro_original: settingsData.show_entretiens_pro_original ?? false, show_del_ivry: settingsData.show_del_ivry ?? false, show_del_ivry_original: settingsData.show_del_ivry_original ?? false});
       setHasRencontresAccess(settingsData.has_rencontres_access || false);
       setHasConsommablesAccess(settingsData.has_consumables_access || false);
       setTiles((tilesData || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0)));
@@ -1732,6 +1736,12 @@ function App() {
               </button>
             )}
 
+            {windowLogin && <NotificationBell ouvrirLien={(lien) => {
+              const v = new URL(lien, window.location.origin).searchParams.get('delivry');
+              if (!v) return false;
+              setDelIvryVue(v); setShowDelIvry(true); return true;
+            }} />}
+
             <button
               onClick={toggleTheme}
               className="theme-toggle-btn"
@@ -1890,13 +1900,13 @@ function App() {
                 />
               )}
 
-              {windowLogin && delIvryAllowed && (
+              {windowLogin && delIvryAllowed && (settings.show_del_ivry || settings.is_beta_user) && (
                 <ToolCard
                   icon={<Container size={22} color="#0f3d56" />}
                   bg="#e0f2fe"
                   title="Del-Ivry"
                   description="Ménage et RGPD : ma boîte mail, mon ordinateur, mon lecteur I:"
-                  beta
+                  beta={settings.show_del_ivry && !settings.show_del_ivry_original}
                   onClick={() => { setShowTools(false); setShowDelIvry(true); }}
                 />
               )}
@@ -1976,7 +1986,8 @@ function App() {
 
       {showPdfTools && <PdfToolsHub onClose={() => setShowPdfTools(false)} author={displayName !== 'bel.le inconnu.e' ? displayName : undefined} />}
       {showMesFactures && <MesFactures beta={settings.show_mes_factures && !settings.show_mes_factures_original} onClose={() => setShowMesFactures(false)} />}
-      {showDelIvry && <DelIvry onClose={() => setShowDelIvry(false)} />}
+      {windowLogin && delIvryAllowed && <DelIvryVeille />}
+      {showDelIvry && delIvryAllowed && <DelIvry vueInitiale={delIvryVue} onClose={() => { setShowDelIvry(false); setDelIvryVue(null); if (window.location.search.includes('delivry=')) window.history.replaceState(null, '', window.location.pathname); }} />}
       {showAssistantFinances && <AssistantFinances beta={settings.show_assistant_finances && !settings.show_assistant_finances_original} onClose={() => setShowAssistantFinances(false)} />}
       {showEp && <EpVille initialTab={epPending} dedicated={epDedicated} onClose={() => {
         setShowEp(false); setEpPending(null);

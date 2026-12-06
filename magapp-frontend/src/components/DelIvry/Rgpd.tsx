@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, ShieldAlert, RefreshCw } from 'lucide-react';
 import { api, NIVEAUX, fmtNb, fmtDuree, fmtTaille, styles, type ResultatRgpd } from './commun';
+import ArrierePlan from './ArrierePlan';
 
 /** Pastille de niveau RGPD. */
 export function Niveau({ n }: { n: number }) {
@@ -86,6 +87,7 @@ export function MailRgpd() {
           <Loader2 size={24} className="spin" color="#0078a4" />
           <div style={{ fontWeight: 600, marginTop: 6 }}>{fmtNb(etat.faits || 0)} messages lus · pièces jointes {fmtNb(etat.pjFaites || 0)} / {fmtNb(etat.pjTotal || 0)}</div>
           <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{fmtDuree(etat.duree || 0)}</div>
+          <ArrierePlan duree="plusieurs minutes pour une boîte bien remplie" />
         </div>
       )}
       {etat.etat === 'terminé' && (

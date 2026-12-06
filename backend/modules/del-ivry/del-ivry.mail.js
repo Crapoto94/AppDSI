@@ -10,7 +10,35 @@ const axios = require('axios');
 const https = require('https');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 const { getSqlite } = require('../../shared/database');
-const { analyserTexte, analyserDocument, conclure, EXTENSIONS_ANALYSEES } = require('./detecteurs');
+const path = require('path');
+const { Worker } = require('worker_threads');
+const { analyserTexte, conclure, EXTENSIONS_ANALYSEES } = require('./detecteurs');
+const { notifier, ANALYSE_LONGUE_MS } = require('./del-ivry.notifier');
+
+// Pièces jointes analysées dans un fil séparé (del-ivry.worker.js), une à la fois et 30 s au plus chacune :
+// le serveur reste disponible quel que soit le document. Rend undefined si le document est abandonné.
+const DELAI_PJ = 30000;
+let fil = null, filN = 0, filFile = Promise.resolve();
+function nouveauFil() {
+    fil = new Worker(path.join(__dirname, 'del-ivry.worker.js'));
+    fil.unref();
+    fil.on('error', () => { fil = null; });
+    fil.on('exit', () => { fil = null; });
+}
+function analyserPieceJointe(nom, buf) {
+    const tache = filFile.then(() => new Promise((ok) => {
+        if (!fil) nouveauFil();
+        const id = ++filN, w = fil;
+        const fin = (v) => { clearTimeout(minuterie); w.off('message', recu); ok(v); };
+        const recu = (m) => { if (m.id === id) fin(m.resultat); };
+        const minuterie = setTimeout(() => { w.terminate().catch(() => {}); if (fil === w) fil = null; fin(undefined); }, DELAI_PJ);
+        w.on('message', recu);
+        const copie = new Uint8Array(buf.length); copie.set(buf);
+        w.postMessage({ id, nom, buf: copie }, [copie.buffer]);
+    }));
+    filFile = tache.catch(() => {});
+    return tache;
+}
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SELECT = 'id,subject,receivedDateTime,hasAttachments,parentFolderId,from,isRead';
@@ -126,7 +154,7 @@ function session(email) {
 
 // ------------------------------------------------------------------ Ménage : carte de la boîte
 
-function lancerCarte(email) {
+function lancerCarte(email, username) {
     const s = session(email);
     if (s.carte?.etat === 'en cours') return s.carte;
     const c = s.carte = { etat: 'en cours', faits: 0, total: 0, debut: Date.now() };
@@ -156,6 +184,10 @@ function lancerCarte(email) {
             }
         });
         Object.assign(c, { etat: 'terminé', tables, lignes, ids, faits: lignes.length, fin: Date.now() });
+        if (c.fin - c.debut > ANALYSE_LONGUE_MS) {
+            notifier(username, { cle: `mail-menage:${c.debut}`, vue: 'mail-menage', titre: 'Del-Ivry : la carte de votre boîte mail est prête',
+                texte: `${lignes.length.toLocaleString('fr-FR')} messages analysés. Ouvrez Del-Ivry pour faire le ménage.` });
+        }
     })().catch((e) => Object.assign(c, { etat: 'erreur', erreur: e.message }));
     return c;
 }
@@ -184,17 +216,27 @@ async function viderQuai(email, indices, attendu) {
     }
     let faits = 0;
     const echecs = [];
+    const partis = new Set();
     for (let i = 0; i < uniques.length; i += 20) { // lots de 20, l'un après l'autre (limite de 4 requêtes simultanées par boîte)
         const lot = uniques.slice(i, i + 20);
         const rep = await graph('/$batch', { methode: 'POST', corps: { requests: lot.map((k, n) => ({ id: String(n), method: 'POST', url: `${boite(email)}/messages/${encodeURIComponent(c.ids[k])}/move`, headers: { 'Content-Type': 'application/json', Prefer: 'IdType="ImmutableId"' }, body: { destinationId: 'deleteditems' } })) } });
-        for (const r of rep.responses || []) (r.status < 300 ? faits++ : echecs.push(r.body?.error?.message || `HTTP ${r.status}`));
+        for (const r of rep.responses || []) {
+            if (r.status < 300) { faits++; partis.add(lot[Number(r.id)]); } else echecs.push(r.body?.error?.message || `HTTP ${r.status}`);
+        }
+    }
+    // Les messages partis sont retirés de la carte : l'écran est à jour sans relancer l'analyse.
+    if (partis.size) {
+        const garder = (_, k) => !partis.has(k);
+        c.lignes = c.lignes.filter(garder);
+        c.ids = c.ids.filter(garder);
+        c.faits = c.lignes.length;
     }
     return { deplaces: faits, echecs: echecs.length, erreur: echecs[0] };
 }
 
 // ------------------------------------------------------------------ Analyse RGPD du contenu
 
-function lancerRgpd(email, mois) {
+function lancerRgpd(email, mois, username) {
     const s = session(email);
     if (s.rgpd?.etat === 'en cours') return s.rgpd;
     const depuis = new Date(); depuis.setMonth(depuis.getMonth() - mois);
@@ -233,7 +275,8 @@ function lancerRgpd(email, mois) {
         await enParallele(aLire, async ({ e, a }) => {
             try {
                 const buf = Buffer.from(await graph(`${boite(email)}/messages/${encodeURIComponent(e.id)}/attachments/${encodeURIComponent(a.id)}/$value`, { binaire: true }));
-                const res = analyserDocument(a.name, buf);
+                const res = await analyserPieceJointe(a.name, buf);
+                if (res === undefined) { r.pjAbandonnees = (r.pjAbandonnees || 0) + 1; }
                 if (res) { e.pj.push({ nom: a.name, taille: a.size, ...res }); if (!e.corps && !r.resultats.includes(e)) r.resultats.push(e); }
             } catch { /* illisible */ }
             r.pjFaites++;
@@ -241,6 +284,11 @@ function lancerRgpd(email, mois) {
         for (const e of r.resultats) e.niveau = Math.max(e.corps?.niveau || 0, ...e.pj.map((p) => p.niveau));
         r.resultats.sort((a, b) => b.niveau - a.niveau || (b.date > a.date ? 1 : -1));
         Object.assign(r, { etat: 'terminé', fin: Date.now() });
+        if (r.fin - r.debut > ANALYSE_LONGUE_MS) {
+            const sensibles = r.resultats.filter((e) => e.niveau >= 3).length;
+            notifier(username, { cle: `mail-rgpd:${r.debut}`, vue: 'mail-rgpd', titre: 'Del-Ivry : l’analyse RGPD de votre boîte mail est prête',
+                texte: `${r.resultats.length.toLocaleString('fr-FR')} message(s) à regarder${sensibles ? `, dont ${sensibles} avec des données sensibles` : ''}.` });
+        }
     })().catch((e) => Object.assign(r, { etat: 'erreur', erreur: e.message }));
     return r;
 }
@@ -249,7 +297,7 @@ function etatRgpd(email) {
     const r = session(email).rgpd;
     if (!r) return { etat: 'aucune' };
     return {
-        etat: r.etat, mois: r.mois, faits: r.faits, total: r.total, pjFaites: r.pjFaites, pjTotal: r.pjTotal, erreur: r.erreur,
+        etat: r.etat, mois: r.mois, faits: r.faits, total: r.total, pjFaites: r.pjFaites, pjTotal: r.pjTotal, pjAbandonnees: r.pjAbandonnees || 0, erreur: r.erreur,
         duree: Math.round(((r.fin || Date.now()) - r.debut) / 1000),
         resultats: r.etat === 'terminé' ? r.resultats.map(({ id, ...x }) => x) : undefined,
     };

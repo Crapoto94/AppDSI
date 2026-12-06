@@ -38,8 +38,16 @@ export async function agent<T>(chemin: string, body?: unknown): Promise<T> {
 
 export interface EtatAgent {
   version: string; poste: string; utilisateur: string;
-  cibles: Record<string, { nom: string; racine: string; present: boolean; analyse: string | null }>;
+  cibles: Record<string, { nom: string; racine: string; present: boolean; analyse: string | null; derniere?: DerniereAnalyse | null }>;
 }
+/** Dernière analyse complète d'une cible (gardée par l'agent, même après redémarrage). */
+export interface DerniereAnalyse { fin: number; vigilances: number | null; sensibles: number | null; rgpd: boolean }
+export const fmtDerniere = (x?: DerniereAnalyse | null) => {
+  if (!x?.fin) return 'Jamais analysé sur ce poste';
+  const d = new Date(x.fin);
+  const v = x.vigilances == null ? '' : ` · ${x.vigilances} vigilance${x.vigilances > 1 ? 's' : ''}${x.sensibles ? ` dont ${x.sensibles} sensible${x.sensibles > 1 ? 's' : ''}` : ''}`;
+  return `Dernière analyse complète : ${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${v}`;
+};
 
 /** Niveau RGPD : 1 = à vérifier, 2 = données personnelles, 3 = données sensibles. */
 export const NIVEAUX: Record<number, { label: string; couleur: string; fond: string }> = {

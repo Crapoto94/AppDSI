@@ -242,7 +242,7 @@ const MagappAdmin: React.FC = () => {
     is_technical: false,
     is_obsolete: false
   });
-  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean}>({
+  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean, show_del_ivry: boolean}>({
     show_tickets: true,
     show_subscriptions: true,
     show_health_check: true,
@@ -265,6 +265,7 @@ const MagappAdmin: React.FC = () => {
     show_mes_factures: false,
     show_entretiens_pro: false,
     show_assistant_finances: false,
+    show_del_ivry: false,
   });
   const [showDocModal, setShowDocModal] = useState(false);
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -391,6 +392,7 @@ const MagappAdmin: React.FC = () => {
           show_mes_factures: data.show_mes_factures_original ?? data.show_mes_factures ?? false,
           show_entretiens_pro: data.show_entretiens_pro_original ?? data.show_entretiens_pro ?? false,
           show_assistant_finances: data.show_assistant_finances_original ?? data.show_assistant_finances ?? false,
+          show_del_ivry: data.show_del_ivry_original ?? data.show_del_ivry ?? false,
         });
       }
       if (mercatorRes.ok) setMercatorApps(await mercatorRes.json());
@@ -2465,7 +2467,7 @@ const MagappAdmin: React.FC = () => {
           )}
 
           {activeTab === 'settings' && (() => {
-            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances';
+            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances' | 'show_del_ivry';
             type ToggleDef = { key: SettingKey; feature: string; label: string; desc: string; color: string; beta?: boolean };
             const mainToggles: ToggleDef[] = [
               { key: 'show_tickets', feature: 'tickets', label: 'Afficher les tickets système (GLPI)', desc: "Active l'affichage du panneau latéral des tickets incidents pour les utilisateurs.", color: '#4f46e5' },
@@ -2491,6 +2493,7 @@ const MagappAdmin: React.FC = () => {
               { key: 'show_virement_credits', feature: 'virement_credits', label: 'Virement de crédits', desc: "Demande de virement de crédits (signature responsable de service + directeur) dans « Mes outils DSI ». Visible uniquement des agents ayant un compte SEDIT Finances avec droit de modification, et limitée à leurs lignes budgétaires. Décoché : réservé aux agents BETA ; coché : disponible pour tous les agents SEDIT.", color: '#2563eb', beta: true },
               { key: 'show_mes_factures', feature: 'mes_factures', label: 'Mes factures', desc: "Factures SEDIT visibles par l'agent (selon ses droits SEDIT), avec service fait et DGP, et partage d'accès à un autre agent. Visible uniquement des agents ayant un compte SEDIT (ou un accès partagé). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0f766e', beta: true },
               { key: 'show_assistant_finances', feature: 'assistant_finances', label: 'Assistant finances (IA locale)', desc: "Questions en français (au clavier ou à la voix) sur Sedit Finances : budget, engagements, commandes, factures, mandats et titres, avec tableaux à copier et pièces jointes. Mêmes droits que « Mes factures » ; IA hébergée par la Ville uniquement. Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#7c3aed', beta: true },
+              { key: 'show_del_ivry', feature: 'del_ivry', label: 'Del-Ivry (ménage et RGPD)', desc: "Ménage et analyse RGPD de la boîte mail, de l'ordinateur et du lecteur I: de l'agent, avec le quai de déchargement (rien n'est supprimé sans confirmation, tout reste récupérable). Le poste et I: demandent l'agent Del-Ivry (VibeConnect). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0078a4', beta: true },
               { key: 'show_entretiens_pro', feature: 'entretiens_pro', label: 'Entretiens professionnels', desc: "Entretiens professionnels de toute la Ville dans « Mes outils DSI » : les administrateurs désignent des valideurs (directeurs, DGA, DG) qui choisissent les agents (SEDIT RH) dont ils valident l'entretien. Décoché : réservé aux agents BETA ; coché : disponible pour tous (administrateurs et valideurs désignés).", color: '#4f46e5', beta: true },
             ];
             const renderToggle = (t: ToggleDef) => {
