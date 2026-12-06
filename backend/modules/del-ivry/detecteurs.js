@@ -363,7 +363,41 @@ function analyserIdentiteFiscal(t, r) {
     const marques = [/avis\s+d\W?impo(t|sition)/, /avis\s+de\s+situation\s+declarative/, /revenu\s+fiscal\s+de\s+reference/,
         /reference\s+de\s+l\W?avis/, /nombre\s+de\s+parts/, /impot\s+sur\s+le\s+revenu\s+net/, /numero\s+fiscal/, /direction\s+generale\s+des\s+finances\s+publiques|\bdgfip\b/,
         /taxe\s+fonciere|taxe\s+d\W?habitation/, /montant\s+de\s+votre\s+impot|somme\s+a\s+payer/].filter((re) => re.test(tn)).length;
-    if (marques >= 3) r.avisImpot = marques;
+    // Un vrai avis porte des valeurs (montant du revenu fiscal de référence, numéro fiscal valide) ; une notice, un guide ou
+    // un prompt qui décrit l'avis cite les mêmes libellés sans valeurs : il n'est pas signalé.
+    const valeurs = r.fiscal > 0 || /revenu\s+fiscal\s+de\s+reference\s*:?\s*\d[\d\s.]*\d/.test(tn) || /reference\s+de\s+l\W?avis\s*:?\s*\d{2}\s?\d{2}\s?[0-9a-z]{3}/.test(tn);
+    if (marques >= 3 && valeurs) r.avisImpot = marques;
+}
+
+// Noms de fichier qui annoncent une pièce d'identité ou un document fiscal (souvent un scan, image ou PDF sans texte,
+// que l'analyse du contenu ne peut pas lire). Séparateurs de mots : tout ce qui n'est ni lettre ni chiffre (« CNI_Dupont »).
+const NOMS_SENSIBLES = [
+    ['pièce d\'identité', 'carte d\'identité', /(^|[^a-z0-9])(cni|cnie|carte[^a-z0-9]*(nationale[^a-z0-9]*)?d[^a-z0-9]*identite|piece[^a-z0-9]*d[^a-z0-9]*identite|id[^a-z0-9]*card)([^a-z0-9]|$)/],
+    ['pièce d\'identité', 'passeport', /(^|[^a-z0-9])(passeport|passport)s?([^a-z0-9]|$)/],
+    ['pièce d\'identité', 'titre de séjour', /(^|[^a-z0-9])(titre[^a-z0-9]*de[^a-z0-9]*sejour|carte[^a-z0-9]*de[^a-z0-9]*(sejour|resident))([^a-z0-9]|$)/],
+    ['pièce d\'identité', 'permis de conduire', /(^|[^a-z0-9])permis[^a-z0-9]*(de[^a-z0-9]*)?conduire([^a-z0-9]|$)/],
+    ['NIR', 'carte Vitale', /(^|[^a-z0-9])(carte[^a-z0-9]*vitale|attestation[^a-z0-9]*(de[^a-z0-9]*)?(securite[^a-z0-9]*sociale|droits|vitale))([^a-z0-9]|$)/],
+    ['fiscal', 'avis d\'imposition', /(^|[^a-z0-9])(avis[^a-z0-9]*(d[^a-z0-9]*)?(impot|imposition|non[^a-z0-9]*imposition)s?|avis[^a-z0-9]*de[^a-z0-9]*situation[^a-z0-9]*declarative|asdir|declaration[^a-z0-9]*(de[^a-z0-9]*)?revenus?)([^a-z0-9]|$)/],
+];
+
+/** Nom de fichier (sans le dossier) qui annonce une pièce d'identité ou un document fiscal : [{ type, quoi }]. */
+function analyserNom(nom) {
+    const n = replier(String(nom).split(/[\/]/).pop().replace(/\.[^.]*$/, ''));
+    return NOMS_SENSIBLES.filter(([, , re]) => re.test(n)).map(([type, quoi]) => ({ type, quoi }));
+}
+
+/** Ajoute à une conclusion (ou crée) ce qu'annonce le nom du fichier. Nom seul : niveau 2 (à confirmer en ouvrant le fichier). */
+function avecNom(c, nom) {
+    const n = analyserNom(nom);
+    if (!n.length) return c;
+    const quoi = [...new Set(n.map((x) => x.quoi))].join(', ');
+    const raison = `Le nom du fichier annonce : ${quoi}. Une copie de pièce d'identité ou un document fiscal est souvent un scan que le contenu ne permet pas de lire.`;
+    if (!c) return { niveau: 2, types: [...new Set(n.map((x) => x.type))], listes: [], texte: { parNom: quoi }, parNom: quoi,
+        raisons: [raison, 'Niveau retenu : personnel (d\'après le nom seul, à confirmer en ouvrant le fichier).'] };
+    for (const x of n) if (!c.types.includes(x.type)) c.types.push(x.type);
+    c.parNom = quoi;
+    c.raisons.splice(Math.max(0, c.raisons.length - 1), 0, raison);
+    return c;
 }
 
 /** Analyse un texte. Retourne { iban, carte, nir, mdp, courriels, telephones, sante, art9, exemples }. */
@@ -531,8 +565,8 @@ function analyserDocument(nom, buf) {
             if (ext === 'csv') feuilles = feuilleCsv(texte);
             if (['htm', 'html', 'xml', 'rtf'].includes(ext)) texte = texte.replace(/<[^>]+>|\\[a-z]+\d* ?/g, ' ');
         }
-    } catch { return null; }
-    return conclure(analyserTexte(texte), feuilles.map(analyserFeuille).filter(Boolean));
+    } catch { return avecNom(null, nom); }
+    return avecNom(conclure(analyserTexte(texte), feuilles.map(analyserFeuille).filter(Boolean)), nom);
 }
 
 /** Conclusion commune : niveau et types à partir des détections. */
@@ -593,4 +627,4 @@ function raisons(t, listes, niveau) {
     return out;
 }
 
-module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, numeroFiscalValide, mrzValides, cleMrz, EXTENSIONS_ANALYSEES };
+module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, numeroFiscalValide, mrzValides, analyserNom, avecNom, cleMrz, EXTENSIONS_ANALYSEES };
