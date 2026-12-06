@@ -1,8 +1,32 @@
 {
   "module": "del-ivry",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-06",
+      "commit": "625181b3",
+      "groups": {
+        "nouveautes": [
+          "BETA activable dans /admin/magapp, analyses en arrière-plan notifiées, quai rafraîchi tout de suite, ouverture des fichiers et filtre par type de donnée, date de la dernière analyse complète"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-12-06",
+      "commit": "208fc2be",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Lecture des PDF en temps linéaire et pièces jointes analysées dans un worker (30 s max)"
+        ]
+      }
+    },
     {
       "version": "0.1.3",
       "date": "2026-12-06",
