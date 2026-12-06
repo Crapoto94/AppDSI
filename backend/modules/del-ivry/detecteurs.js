@@ -280,6 +280,92 @@ function extrait(t, debut, longueur, nom) {
 const garderExtrait = (r, cle, x) => { const l = (r.extraits[cle] ??= []); if (l.length < 2) l.push(x); };
 const masquer = (v, garder = 3) => { const s = String(v).replace(/\s/g, ''); return s.slice(0, 4) + ' **** ' + s.slice(-garder); };
 
+// ---- Pièces d'identité et documents fiscaux (pratique DLP : motif + validation par clé quand elle existe + mot-clé à
+// proximité quand il n'y en a pas, comme Microsoft Purview, 300 caractères). Aucune valeur n'est gardée en clair. ----
+
+/** Clé de contrôle OACI 9303 (bande MRZ) : poids 7-3-1, chiffres = valeur, A-Z = 10-35, « < » = 0. */
+function cleMrz(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s[i];
+        const v = c === '<' ? 0 : c >= '0' && c <= '9' ? +c : c.charCodeAt(0) - 55;
+        n += v * [7, 3, 1][i % 3];
+    }
+    return String(n % 10);
+}
+const champMrz = (champ, cle) => cleMrz(champ) === cle;
+
+/** Bandes MRZ françaises : passeport TD3 (2×44), ancienne CNI (2×36), CNI au format carte TD1 (3×30). Clés vérifiées. */
+function mrzValides(t) {
+    const out = [];
+    const l = t.replace(/\r/g, '').split('\n').map((x) => x.trim().replace(/\s/g, ''));
+    for (let i = 0; i + 1 < l.length; i++) {
+        const a = l[i], b = l[i + 1];
+        // Passeport : ligne 2 = n°(9)+clé, nationalité, naissance(6)+clé, sexe, expiration(6)+clé.
+        if (/^P[A-Z<]FRA/.test(a) && a.length === 44 && b.length === 44 &&
+            champMrz(b.slice(0, 9), b[9]) && champMrz(b.slice(13, 19), b[19]) && champMrz(b.slice(21, 27), b[27])) out.push({ i, type: 'passeport' });
+        // Ancienne CNI (1988-2021) : ligne 2 = n°(12)+clé, prénom, naissance(6)+clé, sexe, clé globale.
+        else if (/^IDFRA/.test(a) && a.length === 36 && b.length === 36 &&
+            champMrz(b.slice(0, 12), b[12]) && champMrz(b.slice(27, 33), b[33]) && champMrz(a + b.slice(0, 35), b[35])) out.push({ i, type: 'cni' });
+        // CNI au format carte (depuis 2021, TD1) : ligne 1 = n°(9)+clé ; ligne 2 = naissance+clé, sexe, expiration+clé.
+        else if (/^I[A-Z<]FRA/.test(a) && a.length === 30 && b.length === 30 &&
+            champMrz(a.slice(5, 14), a[14]) && champMrz(b.slice(0, 6), b[6]) && champMrz(b.slice(8, 14), b[14])) out.push({ i, type: 'cni' });
+    }
+    return out;
+}
+
+/** Numéro fiscal (SPI, 13 chiffres) : premier chiffre 0 à 3, les 3 derniers = 10 premiers modulo 511 (algorithme DGFiP). */
+function numeroFiscalValide(s) {
+    const d = String(s).replace(/\s/g, '');
+    if (!/^[0-3]\d{12}$/.test(d) || /^(\d)\1+$/.test(d)) return false;
+    return Number(d.slice(0, 10)) % 511 === Number(d.slice(10));
+}
+
+const pres = (tn, i, n, re) => re.test(tn.slice(Math.max(0, i - 300), i + n + 100));
+const MC_CNI = /(carte\s+(nationale\s+)?d\W?identite|\bcni\b|piece\s+d\W?identite|\bid\s+card\b|identity\s+card)/;
+const MC_PASSEPORT = /(passeport|passport)/;
+const MC_FISCAL = /(numero\s+fiscal|n[°o]?\s*fiscal|\bspi\b|identifiant\s+fiscal|\bnif\b|\btin\b|impots?\.gouv|avis\s+d\W?impo|declaration\s+de\s+revenus|dgfip)/;
+
+function analyserIdentiteFiscal(t, r) {
+    const tn = replier(t);
+    r.cni = 0; r.passeport = 0; r.mrz = 0; r.fiscal = 0; r.avisImpot = 0;
+    const vus = new Set();
+    // 1. Bandes MRZ : preuve forte (clés de contrôle), une pièce d'identité scannée ou recopiée.
+    const lignes = t.replace(/\r/g, '').split('\n');
+    for (const { i, type } of mrzValides(t)) {
+        r.mrz++;
+        const pos = lignes.slice(0, i).reduce((a, x) => a + x.length + 1, 0);
+        r.exemples.mrz ??= lignes[i].trim().slice(0, 5) + '****';
+        garderExtrait(r, 'mrz', extrait(t, pos, lignes[i].length, 'bande MRZ ' + (type === 'cni' ? 'de CNI' : 'de passeport')));
+    }
+    // 2. Passeport français : 2 chiffres, 2 lettres, 5 chiffres (ex. 12AB34567), mot-clé « passeport » à proximité.
+    for (const m of t.matchAll(/(?<![\dA-Za-z])\d{2}[A-Z]{2}\d{5}(?![\dA-Za-z])/g)) {
+        if (vus.has(m[0]) || !pres(tn, m.index, 9, MC_PASSEPORT)) continue;
+        vus.add(m[0]); r.passeport++; r.exemples.passeport ??= m[0].slice(0, 2) + '** *****';
+        garderExtrait(r, 'passeport', extrait(t, m.index, 9, 'n° de passeport'));
+    }
+    // 3. CNI : ancienne (12 caractères : AAMM + département 3 + 5 chiffres) ou nouvelle (9 lettres et chiffres, au moins
+    //    un chiffre et une lettre), mot-clé « carte d'identité / CNI » à proximité (pas de clé publique hors MRZ).
+    for (const m of t.matchAll(/(?<![\dA-Za-z])(?:\d{2}(?:0[1-9]|1[0-2])[0-9AB][0-9AB]\d\d{5}|(?=[A-Z0-9]{9}(?![\dA-Za-z]))(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{9})(?![\dA-Za-z])/g)) {
+        if (vus.has(m[0]) || !pres(tn, m.index, m[0].length, MC_CNI)) continue;
+        if (m[0].length === 9 && /^\d{2}[A-Z]{2}\d{5}$/.test(m[0]) && pres(tn, m.index, 9, MC_PASSEPORT)) continue;
+        vus.add(m[0]); r.cni++; r.exemples.cni ??= m[0].slice(0, 2) + '*******';
+        garderExtrait(r, 'cni', extrait(t, m.index, m[0].length, 'n° de carte d\'identité'));
+    }
+    // 4. Numéro fiscal : clé modulo 511 vérifiée ET mot-clé fiscal à proximité (13 chiffres seuls = trop de faux positifs).
+    for (const m of t.matchAll(/(?<![\d])[0-3]\d(?:\s?\d{2}){2}\s?\d{3}\s?\d{3}\s?\d(?!\d)|(?<!\d)[0-3]\d{12}(?!\d)/g)) {
+        const d = m[0].replace(/\s/g, '');
+        if (d.length !== 13 || vus.has(d) || !numeroFiscalValide(d) || !pres(tn, m.index, m[0].length, MC_FISCAL)) continue;
+        vus.add(d); r.fiscal++; r.exemples.fiscal ??= d.slice(0, 2) + ' ** ** *** *** *';
+        garderExtrait(r, 'fiscal', extrait(t, m.index, m[0].length, 'numéro fiscal'));
+    }
+    // 5. Avis d'imposition (ou de situation déclarative) : au moins 3 marqueurs propres au document de la DGFiP.
+    const marques = [/avis\s+d\W?impo(t|sition)/, /avis\s+de\s+situation\s+declarative/, /revenu\s+fiscal\s+de\s+reference/,
+        /reference\s+de\s+l\W?avis/, /nombre\s+de\s+parts/, /impot\s+sur\s+le\s+revenu\s+net/, /numero\s+fiscal/, /direction\s+generale\s+des\s+finances\s+publiques|\bdgfip\b/,
+        /taxe\s+fonciere|taxe\s+d\W?habitation/, /montant\s+de\s+votre\s+impot|somme\s+a\s+payer/].filter((re) => re.test(tn)).length;
+    if (marques >= 3) r.avisImpot = marques;
+}
+
 /** Analyse un texte. Retourne { iban, carte, nir, mdp, courriels, telephones, sante, art9, exemples }. */
 function analyserTexte(texte) {
     const t = String(texte || '').slice(0, 2 * 1024 * 1024);
@@ -307,6 +393,7 @@ function analyserTexte(texte) {
         const annonce = /(securite\s+sociale|\bsecu\b|\bnir\b|\binsee\b|\bn[°o]?\s*ss\b|\bnss\b|immatriculation|vitale|assure\s+social)/.test(replier(t.slice(Math.max(0, m.index - 150), m.index + m[0].length + 40)));
         if ((forme || annonce) && nirValide(m[0])) { r.nir++; nirPos.push(m.index); r.exemples.nir ??= m[0].replace(/\s/g, '').slice(0, 1) + ' ** ** ** *** *** **'; garderExtrait(r, 'nir', extrait(t, m.index, m[0].length, 'n° de sécurité sociale')); }
     }
+    analyserIdentiteFiscal(t, r);
     for (const m of t.matchAll(/\b(?:mot de passe|mdp|password|passwd|pwd)\s*[:=]\s*(\S{6,40})/gi)) {
         const v = m[1].replace(/[.,;)]+$/, '');
         if (/^(https?:|www\.|<|\[|\*+$|•+$|x+$)/i.test(v) || /^[a-zà-ÿ'’-]+$/i.test(v) && !/[A-Z].*[a-z]|[a-z].*[A-Z]/.test(v.slice(1))) continue;
@@ -454,6 +541,8 @@ function conclure(t, listes = []) {
     if (t.iban) types.push('IBAN');
     if (t.carte) types.push('carte bancaire');
     if (t.nir) types.push('NIR');
+    if (t.cni || t.passeport || t.mrz) types.push('pièce d\'identité');
+    if (t.fiscal || t.avisImpot) types.push('fiscal');
     if (t.sante) types.push('santé');
     for (const k of Object.keys(t.art9)) types.push(k === 'judiciaire' ? 'judiciaire' : `art. 9 : ${k}`);
     if (t.mdp) types.push('mot de passe');
@@ -464,7 +553,7 @@ function conclure(t, listes = []) {
     if (listes.length) niveau = Math.max(...listes.map((l) => l.niveau));
     if (t.mdp || t.courriels >= 30 || t.telephones >= 30) niveau = Math.max(niveau, 1);
     if (t.mdp) niveau = Math.max(niveau, 2);
-    if (t.iban || t.carte || t.nir || t.sante || Object.keys(t.art9).length) niveau = 3;
+    if (t.iban || t.carte || t.nir || t.cni || t.passeport || t.mrz || t.fiscal || t.avisImpot || t.sante || Object.keys(t.art9).length) niveau = 3;
     // Un thème de santé ou d'opinion qui ne vise personne (guide, procédure, article) n'est pas une donnée personnelle :
     // il ne suffit pas à signaler le document. S'il est signalé pour une autre raison, l'explication le mentionne.
     if (!niveau) return null;
@@ -482,6 +571,12 @@ function raisons(t, listes, niveau) {
     if (t.iban) out.push(`${t.iban} IBAN valide${t.iban > 1 ? 's' : ''} (clé de contrôle vérifiée) : coordonnées bancaires.${ou('iban')}`);
     if (t.carte) out.push(`${t.carte} numéro${t.carte > 1 ? 's' : ''} de carte bancaire valide${t.carte > 1 ? 's' : ''} (contrôle de Luhn).${ou('carte')}`);
     if (t.nir) out.push(`${t.nir} numéro${t.nir > 1 ? 's' : ''} de sécurité sociale valide${t.nir > 1 ? 's' : ''} (clé vérifiée).${ou('nir')}`);
+    if (t.mrz) out.push(`${t.mrz} bande${t.mrz > 1 ? 's' : ''} MRZ de pièce d'identité française (clés de contrôle OACI vérifiées) : copie de CNI ou de passeport.${ou('mrz')}`);
+    const pi = (n, nom) => `${n} ${nom}${n > 1 ? 's' : ''}`;
+    if (t.passeport) out.push(`${pi(t.passeport, 'numéro')} de passeport (format 99AA99999, mot « passeport » à proximité).${ou('passeport')}`);
+    if (t.cni) out.push(`${pi(t.cni, 'numéro')} de carte d'identité (mot « carte d'identité » ou « CNI » à proximité).${ou('cni')}`);
+    if (t.fiscal) out.push(`${pi(t.fiscal, 'numéro')} fiscal${t.fiscal > 1 ? 'aux' : ''} valide${t.fiscal > 1 ? 's' : ''} (clé modulo 511 vérifiée, contexte fiscal).${ou('fiscal')}`);
+    if (t.avisImpot) out.push(`Avis d'imposition ou de situation déclarative (${t.avisImpot} marqueurs propres au document de la DGFiP) : revenus d'un foyer.`);
     if (t.mdp) out.push(`${t.mdp} mot${t.mdp > 1 ? 's' : ''} de passe écrit${t.mdp > 1 ? 's' : ''} en clair.${ou('mdp')}`);
     if (t.sante) out.push(`Termes de santé (${fois(p.sante)}) : ${detail(p.santeLien)} (${pers}). Ils concernent des personnes : donnée de santé, donc sensible.`);
     else if (t.santeGeneral) out.push(`Termes de santé (${fois(p.sante)}) : ${pers ? detail(p.santeLien) : 'aucune personne identifiable dans le texte'}. Le document parle de santé en général, pas d'une personne : ce n'est pas une donnée personnelle.`);
@@ -498,4 +593,4 @@ function raisons(t, listes, niveau) {
     return out;
 }
 
-module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, EXTENSIONS_ANALYSEES };
+module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, numeroFiscalValide, mrzValides, cleMrz, EXTENSIONS_ANALYSEES };
