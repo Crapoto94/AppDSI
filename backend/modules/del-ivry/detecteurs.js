@@ -184,7 +184,7 @@ function nirValide(s) {
     return 97 - Number(BigInt(corps) % 97n) === +m[7];
 }
 
-const TERMES_SANTE = ['diagnostic', 'pathologie', 'traitement medical', 'ordonnance', 'arret maladie', 'arret de travail', 'affection longue duree', 'ald', 'hospitalisation', 'hospitalise', 'mdph', 'rqth', 'handicap', 'inaptitude', 'medecin du travail', 'medecine preventive', 'psychiatr', 'psycholog', 'depression', 'cancer', 'chimiotherapie', 'diabete', 'grossesse', 'certificat medical', 'compte rendu operatoire', 'antecedents', 'allergie', 'accident du travail', 'maladie professionnelle', 'cmpp', 'orthophon', 'traitement', 'symptome', 'medicament'];
+const TERMES_SANTE = ['diagnostic medical', 'pathologie', 'traitement medical', 'ordonnance', 'arret maladie', 'arret de travail', 'affection longue duree', 'ald', 'hospitalisation', 'hospitalise', 'mdph', 'rqth', 'handicap', 'inaptitude', 'medecin du travail', 'medecine preventive', 'psychiatr', 'psycholog', 'depression', 'cancer', 'chimiotherapie', 'diabete', 'grossesse', 'certificat medical', 'compte rendu operatoire', 'antecedents', 'allergie', 'accident du travail', 'maladie professionnelle', 'cmpp', 'orthophon', 'medicament'];
 const ART9 = {
     syndical: ['syndicat', 'syndical', 'delegue syndical', 'cgt', 'cfdt', 'force ouvriere', 'unsa', 'sud solidaires'],
     religion: ['religion', 'religieu', 'confession', 'culte', 'musulman', 'catholique', 'juif', 'protestant'],
@@ -192,21 +192,50 @@ const ART9 = {
     orientation: ['orientation sexuelle', 'homosexu', 'transgenre'],
     judiciaire: ['casier judiciaire', 'condamnation', 'condamne', 'garde a vue', 'infraction penale'],
 };
-function compterTermes(txtNorm, termes) {
+function compterTermes(txtNorm, termes, positions) {
     const trouves = new Map();
     for (const t of termes) {
         const re = new RegExp('\\b' + t.replace(/ /g, '\\s+') + (t.length <= 4 ? '\\b' : ''), 'g');
-        const n = (txtNorm.match(re) || []).length;
+        let n = 0;
+        for (const m of txtNorm.matchAll(re)) { n++; if (positions) positions.push(m.index); }
         if (n) trouves.set(t, n);
     }
     return trouves;
+}
+
+// Une donnée de santé (ou d'opinion, de religion…) n'est une donnée personnelle que si elle concerne une personne
+// identifiable. On repère donc les personnes nommées dans le texte (civilité + nom, « Nom : », date de naissance,
+// matricule, n° de sécurité sociale) et on ne classe « sensible » que les termes trouvés à proximité de l'une d'elles.
+const PROXIMITE = 400; // caractères
+const MARQUEURS_PERSONNE = [
+    ['civilité + nom', /\b(?:M\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Dr\.?|Docteur)\s+[A-ZÀÂÉÈÊËÎÏÔÙÛÜÇ][A-Za-zÀ-ÿ'’-]{1,}/g],
+    ['champ nom / prénom', /\b(?:[Nn]om|NOM|[Pp]r[ée]nom|PR[ÉE]NOM)\s*:\s*[A-ZÀ-Ý]/g],
+    ['date de naissance', /\b(?:n[ée]e?\s+le|date\s+de\s+naissance)\s*:?\s*\d{1,2}[\/. -]\d{1,2}[\/. -]\d{2,4}/gi],
+    ['matricule', /\bmatricule\s*:?\s*[A-Z]?\d{3,}/gi],
+];
+// Même longueur que le texte d'origine (positions comparables) : minuscules, sans accents, caractère par caractère.
+const replier = (t) => t.toLowerCase().replace(/[^\x00-\x7f]/g, (c) => c.normalize('NFD')[0]);
+function personnesDe(t, nirPositions) {
+    const positions = [...nirPositions], vus = {};
+    for (const [nom, re] of MARQUEURS_PERSONNE) for (const m of t.matchAll(re)) { positions.push(m.index); vus[nom] = (vus[nom] || 0) + 1; }
+    if (nirPositions.length) vus['n° de sécurité sociale'] = nirPositions.length;
+    return { positions: positions.sort((a, b) => a - b), vus };
+}
+function procheDe(pos, personnes) {
+    // personnes triées : recherche dichotomique de la plus proche
+    let lo = 0, hi = personnes.length - 1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (personnes[m] < pos) lo = m + 1; else hi = m - 1; }
+    return (lo < personnes.length && personnes[lo] - pos <= PROXIMITE) || (lo > 0 && pos - personnes[lo - 1] <= PROXIMITE);
 }
 const masquer = (v, garder = 3) => { const s = String(v).replace(/\s/g, ''); return s.slice(0, 4) + ' **** ' + s.slice(-garder); };
 
 /** Analyse un texte. Retourne { iban, carte, nir, mdp, courriels, telephones, sante, art9, exemples }. */
 function analyserTexte(texte) {
     const t = String(texte || '').slice(0, 2 * 1024 * 1024);
-    const r = { iban: 0, carte: 0, nir: 0, mdp: 0, courriels: 0, telephones: 0, sante: 0, art9: {}, exemples: {} };
+    const r = { iban: 0, carte: 0, nir: 0, mdp: 0, courriels: 0, telephones: 0, sante: 0, art9: {}, exemples: {},
+        // Pourquoi : termes trouvés, personnes repérées, termes proches d'une personne. santeGeneral / art9General = thème sans personne.
+        preuves: { sante: [], art9: {}, personnes: {}, santeLies: 0, art9Lies: {} }, santeGeneral: 0, art9General: {} };
+    const nirPos = [];
     const ibans = new Set();
     for (const m of t.matchAll(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b/g)) {
         if (ibanValide(m[0])) { r.iban++; ibans.add(m[0].replace(/[\s-]/g, '')); r.exemples.iban ??= masquer(m[0]); }
@@ -217,19 +246,33 @@ function analyserTexte(texte) {
         if (carteValide(d)) { r.carte++; r.exemples.carte ??= masquer(d, 4); }
     }
     for (const m of t.matchAll(/(?<![\dA-Z])[12][ .]?\d{2}[ .]?(?:0[1-9]|1[0-2]|[2-9]\d)[ .]?(?:\d{2}|2[ABab])[ .]?\d{3}[ .]?\d{3}[ .]?\d{2}(?!\d)/g)) {
-        if (nirValide(m[0])) { r.nir++; r.exemples.nir ??= m[0].replace(/\s/g, '').slice(0, 1) + ' ** ** ** *** *** **'; }
+        if (nirValide(m[0])) { r.nir++; nirPos.push(m.index); r.exemples.nir ??= m[0].replace(/\s/g, '').slice(0, 1) + ' ** ** ** *** *** **'; }
     }
     r.mdp = (t.match(/\b(mot de passe|mdp|password|passwd|pwd)\s*[:=]\s*\S{4,}/gi) || []).length;
     r.courriels = (t.match(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g) || []).length;
     r.telephones = (t.match(/(?<!\d)(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}(?!\d)/g) || []).length;
-    const tn = norm(t);
-    const sante = compterTermes(tn, TERMES_SANTE);
+    const tn = replier(t);
+    const pers = personnesDe(t, nirPos);
+    r.preuves.personnes = pers.vus;
+    const posSante = [];
+    const sante = compterTermes(tn, TERMES_SANTE, posSante);
     const occ = [...sante.values()].reduce((a, b) => a + b, 0);
-    if (sante.size >= 3 && occ >= 4) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
+    if (sante.size >= 3 && occ >= 4) {
+        r.preuves.sante = [...sante].sort((a, b) => b[1] - a[1]).slice(0, 8);
+        r.preuves.santeLies = posSante.filter((p) => procheDe(p, pers.positions)).length;
+        if (r.preuves.santeLies >= 2) { r.sante = occ; r.exemples.sante = [...sante.keys()].slice(0, 4).join(', '); }
+        else r.santeGeneral = occ;
+    }
     for (const [cat, termes] of Object.entries(ART9)) {
-        const tr = compterTermes(tn, termes);
+        const pos = [];
+        const tr = compterTermes(tn, termes, pos);
         const n = [...tr.values()].reduce((a, b) => a + b, 0);
-        if (tr.size >= 2 || n >= 3) r.art9[cat] = n;
+        if (tr.size >= 2 || n >= 3) {
+            r.preuves.art9[cat] = [...tr].sort((a, b) => b[1] - a[1]).slice(0, 6);
+            const lies = pos.filter((p) => procheDe(p, pers.positions)).length;
+            r.preuves.art9Lies[cat] = lies;
+            if (lies >= 2) r.art9[cat] = n; else r.art9General[cat] = n;
+        }
     }
     return r;
 }
@@ -334,8 +377,35 @@ function conclure(t, listes = []) {
     if (t.mdp || t.courriels >= 30 || t.telephones >= 30) niveau = Math.max(niveau, 1);
     if (t.mdp) niveau = Math.max(niveau, 2);
     if (t.iban || t.carte || t.nir || t.sante || Object.keys(t.art9).length) niveau = 3;
+    // Thème de santé ou d'opinion sans personne identifiable : à vérifier seulement.
+    const general = [t.santeGeneral ? 'santé' : null, ...Object.keys(t.art9General || {}).map((k) => (k === 'judiciaire' ? 'judiciaire' : `art. 9 : ${k}`))].filter(Boolean);
+    if (general.length) { niveau = Math.max(niveau, 1); for (const g of general) types.push(`${g} (sujet général)`); }
     if (!niveau) return null;
-    return { niveau, types, listes, texte: t };
+    return { niveau, types, listes, texte: t, raisons: raisons(t, listes, niveau) };
+}
+
+const fois = (l) => l.map(([k, n]) => (n > 1 ? `« ${k} » ×${n}` : `« ${k} »`)).join(', ');
+/** Explication en clair du classement d'un document (sans aucune valeur trouvée). */
+function raisons(t, listes, niveau) {
+    const out = [];
+    const p = t.preuves || {};
+    const pers = Object.entries(p.personnes || {}).map(([k, n]) => `${k} ×${n}`).join(', ');
+    if (t.iban) out.push(`${t.iban} IBAN valide${t.iban > 1 ? 's' : ''} (clé de contrôle vérifiée) : coordonnées bancaires.`);
+    if (t.carte) out.push(`${t.carte} numéro${t.carte > 1 ? 's' : ''} de carte bancaire valide${t.carte > 1 ? 's' : ''} (contrôle de Luhn).`);
+    if (t.nir) out.push(`${t.nir} numéro${t.nir > 1 ? 's' : ''} de sécurité sociale valide${t.nir > 1 ? 's' : ''} (clé vérifiée).`);
+    if (t.mdp) out.push(`${t.mdp} mot${t.mdp > 1 ? 's' : ''} de passe écrit${t.mdp > 1 ? 's' : ''} en clair (« mot de passe : … »).`);
+    if (t.sante) out.push(`Termes de santé (${fois(p.sante)}) dont ${p.santeLies} à moins de ${PROXIMITE} caractères d'une personne identifiable (${pers}) : donnée de santé concernant une personne, donc sensible.`);
+    else if (t.santeGeneral) out.push(`Termes de santé (${fois(p.sante)}) mais ${pers ? `seulement ${p.santeLies} près d'une personne identifiable (${pers})` : 'aucune personne identifiable dans le texte'} : probablement un sujet de santé en général. Non classé sensible ; à vérifier si le document parle de quelqu'un.`);
+    for (const [k, l] of Object.entries(p.art9 || {})) {
+        const nom = k === 'judiciaire' ? 'Termes judiciaires' : `Termes « ${k} » (article 9 du RGPD)`;
+        if (t.art9[k]) out.push(`${nom} (${fois(l)}) à proximité d'une personne identifiable (${pers}) : donnée sensible.`);
+        else out.push(`${nom} (${fois(l)}) sans personne identifiable à proximité : sujet général, à vérifier.`);
+    }
+    for (const l of listes) out.push(`Tableau${l.feuille ? ` « ${l.feuille} »` : ''} de ${l.lignes} lignes avec des colonnes de type ${l.colonnes.join(', ')} : liste de personnes${l.niveau >= 3 ? ' avec des données sensibles ou des identifiants' : ''}.`);
+    if (t.courriels >= 30) out.push(`${t.courriels} adresses mail.`);
+    if (t.telephones >= 30) out.push(`${t.telephones} numéros de téléphone.`);
+    out.push(`Niveau retenu : ${['', 'à vérifier', 'personnel', 'sensible'][niveau]}.`);
+    return out;
 }
 
 module.exports = { analyserDocument, analyserTexte, conclure, ibanValide, carteValide, nirValide, EXTENSIONS_ANALYSEES };
