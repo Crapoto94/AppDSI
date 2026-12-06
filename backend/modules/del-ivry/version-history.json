@@ -1,8 +1,20 @@
 {
   "module": "del-ivry",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.10.1",
+      "date": "2026-12-06",
+      "commit": "a8286d93",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Lecture PDF limitée aux vrais flux de texte (images et polices binaires ignorées : plus de fausses adresses ni de faux numéros dans les CV)"
+        ]
+      }
+    },
     {
       "version": "0.10.0",
       "date": "2026-12-06",
