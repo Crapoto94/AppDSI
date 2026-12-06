@@ -15,7 +15,7 @@ interface Donnees {
   index: [string, number, number, string][];
   rgpd: (ResultatRgpd & { p: string; s: number; m: number })[];
 }
-interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees }
+interface Analyse { etat: 'aucune' | 'en cours' | 'terminé' | 'erreur'; phase?: string; fichiers?: number; dossiers?: number; octets?: number; rgpdFaits?: number; rgpdTotal?: number; rgpdAbandons?: number; duree?: number; erreur?: string; refus?: number; donnees?: Donnees }
 type Onglet = 'carte' | 'gros' | 'doublons' | 'rgpd' | 'bases';
 const PHASES: Record<string, string> = { inventaire: 'Inventaire des fichiers', 'bases de données': 'Recherche des bases de données', doublons: 'Recherche des doublons', 'analyse RGPD': 'Lecture des documents (RGPD)' };
 
@@ -141,6 +141,7 @@ export default function Poste({ cible, titre }: { cible: 'poste' | 'i'; titre: s
           <div><div style={{ fontSize: '0.72rem', color: '#64748b' }}>Bases de données</div><div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{fmtNb(d.bases.length)}</div></div>
           <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: '0.72rem', color: '#64748b' }}>
             {d.racine} · analysé le {new Date(d.date).toLocaleString('fr-FR')}<br />
+            {!!a.rgpdAbandons && <>{fmtNb(a.rgpdAbandons)} document{a.rgpdAbandons > 1 ? 's' : ''} trop long{a.rgpdAbandons > 1 ? 's' : ''} à lire, non analysé{a.rgpdAbandons > 1 ? 's' : ''}<br /></>}
             <button onClick={lancer} style={{ ...styles.bouton, padding: '4px 10px', marginTop: 4 }}><RefreshCw size={13} /> Relancer</button>
           </div>
         </div>
