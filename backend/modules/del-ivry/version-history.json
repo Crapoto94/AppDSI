@@ -1,8 +1,21 @@
 {
   "module": "del-ivry",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "date": "2026-12-06",
   "releases": [
+    {
+      "version": "0.11.0",
+      "date": "2026-12-06",
+      "commit": "99832e06",
+      "groups": {
+        "nouveautes": [
+          "Pilotage DPO / RSSI (KPI globaux des postes, liste des postes avec la date et le résultat sommaire de chaque analyse C:, I: et boîte mail, remontées des serveurs par Studio IRS : disques, bases de données, mises à jour, vulnérabilités, alertes, DLP en totaux)",
+          "Liste DPO / RSSI dans /admin/magapp > Paramètres, en plus des superadmins"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.10.3",
       "date": "2026-12-06",
