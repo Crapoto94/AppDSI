@@ -21,7 +21,7 @@ services:
       - SUPEXT_CLIENT_KEYS=${SUPEXT_CLIENT_KEYS:-}
       - SUPEXT_ALLOWED_IPS=${SUPEXT_ALLOWED_IPS:-}
       - SUPEXT_CORS_ORIGINS=${SUPEXT_CORS_ORIGINS:-}
-      - SUPEXT_CACHE_SECONDS=${SUPEXT_CACHE_SECONDS:-30}
+      - SUPEXT_CACHE_SECONDS=${SUPEXT_CACHE_SECONDS:-10}
     # Traces MCP persistantes sur l'hôte DMZ (un fichier JSONL par jour). À sauvegarder
     # et à purger selon votre politique de conservation (elles contiennent des données).
     volumes:

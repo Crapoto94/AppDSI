@@ -1,7 +1,7 @@
 /**
  * Supervision externe — vue globale du SI, lue dans Studio IRS (API externe, lecture seule).
  *
- * Deux lectures, partagées par tous les indicateurs et gardées 60 s :
+ * Deux lectures, partagées par tous les indicateurs et gardées 15 s :
  *   - /dashboard/summary : compteurs de Studio IRS (sauvegardes, vSphere, Docker, bases,
  *     alertes, incidents, vulnérabilités, correctifs, conformité…) ;
  *   - /hosts : hôtes supervisés, pour séparer SERVEURS (Windows Server + Linux) et
@@ -13,7 +13,8 @@
 const { pgDb } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
 
-const CACHE_MS = 60 * 1000;
+// 15 s : le tableau de bord doit refléter vite un changement dans Studio IRS (2 lectures par période).
+const CACHE_MS = 15 * 1000;
 const JOUR = 24 * 3600 * 1000;
 let cache = null;
 let enCours = null;

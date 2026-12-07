@@ -23,7 +23,7 @@ const axios = require('axios');
 const { pgDb } = require('../../shared/database');
 
 const TIMEOUT_MS = 8000;
-const CACHE_MS = 60 * 1000;
+const CACHE_MS = 30 * 1000;
 // Serveurs internes à certificat auto-signé (même choix que pour Studio IRS, GLPI, la GED…).
 const agent = new https.Agent({ rejectUnauthorized: false, keepAlive: true });
 const sansSlash = (u) => String(u || '').replace(/\/+$/, '');
@@ -118,7 +118,7 @@ async function listeCibles() {
 let cache = null;
 let enCours = null;
 
-/** Mesure toutes les cibles en parallèle ; résultat gardé 60 s (le DMZ interroge toutes les 30 s). */
+/** Mesure toutes les cibles en parallèle ; résultat gardé 30 s. */
 async function mesurerApis() {
     if (cache && Date.now() - cache.at < CACHE_MS) return cache.data;
     if (!enCours) {

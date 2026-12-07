@@ -94,7 +94,7 @@ Feu de l'indicateur : rouge si une application est hors ligne, orange si une est
 gris si une est inconnue. Publiés : nom, état, dernière mesure — jamais l'URL contrôlée.
 Les certificats (expiration) ne sont pas encore exposés par l'API externe de Studio IRS.
 
-## Vue globale du SI (Studio IRS : `dashboard/summary` et `hosts`, lecture gardée 60 s)
+## Vue globale du SI (Studio IRS : `dashboard/summary` et `hosts`, lecture gardée 15 s)
 
 | Indicateur | Contenu (`details`) | Feu |
 |---|---|---|
@@ -109,7 +109,7 @@ Serveurs = Windows Server + Linux ; postes = Windows 10/11. Ni IP, ni MAC, ni ut
 
 ## Indicateur `api` (API définies dans le DSIHUB)
 
-Liste **dynamique**, relue à chaque mesure (résultat gardé 60 s), un feu par API dans `details.apis` :
+Liste **dynamique**, relue à chaque mesure (résultat gardé 30 s), un feu par API dans `details.apis` :
 
 | Groupe | Source dans le DSIHUB |
 |---|---|
@@ -183,7 +183,7 @@ Appeler **depuis le serveur** de l'application (la clé ne doit pas être dans l
 curl -H "X-API-Key: spx_…" https://chat.ivry94.fr/supext/v1/sante
 ```
 
-`Authorization: Bearer spx_…` est aussi accepté. Les réponses sont en cache 30 s
+`Authorization: Bearer spx_…` est aussi accepté. Les réponses sont en cache 10 s
 (`SUPEXT_CACHE_SECONDS`, en-tête `X-Cache`) : inutile d'interroger plus souvent.
 nginx limite à 5 requêtes/s par IP cliente (rafale de 20) ; au-delà : `429`. Si le DSIHUB est injoignable : `502` avec
 `"feu_global": "gris"`.

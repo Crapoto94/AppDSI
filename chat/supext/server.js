@@ -12,7 +12,7 @@
  *     (SUPEXT_BACKEND_KEY), qui ne quitte jamais la DMZ.
  *   Option : liste d'IP sources autorisées (SUPEXT_ALLOWED_IPS).
  *
- * LECTURE SEULE : GET uniquement. Réponses en cache SUPEXT_CACHE_SECONDS (30 s)
+ * LECTURE SEULE : GET uniquement. Réponses en cache SUPEXT_CACHE_SECONDS (10 s)
  * pour qu'un tableau de bord qui rafraîchit souvent ne charge pas le backend.
  *
  * TRAÇAGE : flux entrants et sortants en JSONL (trace.js), clés masquées.
@@ -37,7 +37,7 @@ const BACKEND_URL = (process.env.BACKEND_URL || '').replace(/\/+$/, '');
 const BACKEND_KEY = (process.env.SUPEXT_BACKEND_KEY || '').trim();
 const PORT = parseInt(process.env.SUPEXT_PORT, 10) || 5177;
 const HOST = process.env.SUPEXT_HOST || '127.0.0.1';
-const CACHE_MS = (parseInt(process.env.SUPEXT_CACHE_SECONDS, 10) || 30) * 1000;
+const CACHE_MS = (parseInt(process.env.SUPEXT_CACHE_SECONDS, 10) || 10) * 1000;
 const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 // nom:empreinte_sha256 → Map(empreinte → nom)
