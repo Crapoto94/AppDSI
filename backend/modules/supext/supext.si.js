@@ -7,8 +7,12 @@
  *   - /hosts : hôtes supervisés, pour séparer SERVEURS (Windows Server + Linux) et
  *     POSTES DE TRAVAIL (Windows 10/11) et compter ceux qui sont en ligne.
  *
+ * Sécurité : en plus des compteurs, la liste des incidents critiques en cours (/incidents) et les
+ * vulnérabilités critiques les plus répandues (/vuln), relues toutes les 60 s.
+ *
  * Publiés : compteurs, noms des serveurs hors ligne et date de dernière vue — jamais d'IP,
- * d'adresse MAC, d'utilisateur ni de numéro de série.
+ * d'adresse MAC, d'utilisateur ni de numéro de série. Les titres d'incident sont nettoyés : nom de
+ * machine remplacé par « un serveur » / « un poste », identifiants entre crochets et détail retirés.
  */
 const { pgDb } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
@@ -25,13 +29,52 @@ async function lire() {
         enCours = (async () => {
             const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
             if (!row || row.enabled === false) throw new Error("Studio IRS n'est pas activé (Admin → API externes)");
-            const [resume, hotes] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts')]);
+            const [resume, hotes, listes] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row)]);
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
-            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes };
+            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, ...listes };
             return cache;
         })().finally(() => { enCours = null; });
     }
     return enCours;
+}
+
+// Listes de sécurité : plus lourdes (jusqu'à 500 vulnérabilités), relues toutes les 60 s.
+// En cas d'échec, les compteurs restent publiés sans les listes (null).
+const LISTES_MS = 60 * 1000;
+let listesCache = null;
+async function lireListes(row) {
+    if (listesCache && Date.now() - listesCache.at < LISTES_MS) return listesCache;
+    const lire = (path, params) => studioIrs.read(row, path, params).catch((e) => {
+        console.warn(`[supext] Studio IRS ${path} illisible :`, e.message);
+        return null;
+    });
+    // « new » n'est pas dans l'énumération documentée mais Studio IRS l'utilise (incidents SIEM non pris en charge).
+    const [ouverts, nouveaux, enCours, vulns] = await Promise.all([
+        lire('incidents', { severity: 'critical', status: 'open', limit: 100 }),
+        lire('incidents', { severity: 'critical', status: 'new', limit: 100 }),
+        lire('incidents', { severity: 'critical', status: 'in_progress', limit: 100 }),
+        lire('vuln', { severity: 'critical', status: 'open', limit: 500 }),
+    ]);
+    const incidents = [ouverts, nouveaux, enCours].every((l) => l === null) ? null
+        : [ouverts, nouveaux, enCours].flatMap((l) => (Array.isArray(l) ? l : []));
+    listesCache = { at: Date.now(), incidents, vulns: Array.isArray(vulns) ? vulns : null };
+    return listesCache;
+}
+
+const ETAT_INCIDENT = { open: 'ouvert', new: 'nouveau', in_progress: 'en cours' };
+const IP = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
+
+/** Titre d'incident publiable : sans détail (après « : »), sans [crochets], sans nom de machine ni IP. */
+function titreIncident(i, hotesParId) {
+    const h = hotesParId.get(i.host_id);
+    let t = String(i.title || i.kind || 'Incident').split('\n')[0];
+    const deuxPoints = t.indexOf(' : ');
+    if (deuxPoints > 0) t = t.slice(0, deuxPoints);
+    t = t.replace(/\[[^\]]*\]/g, '').replace(IP, 'une adresse');
+    const quoi = h ? (estServeur(h) ? 'un serveur' : 'un poste') : 'un hôte';
+    if (h?.hostname) t = t.split(h.hostname).join(quoi);
+    t = t.replace(/ sur (?!un )\S+$/, ` sur ${quoi}`);
+    return t.replace(/\s+/g, ' ').trim() || 'Incident critique';
 }
 
 const estServeur = (h) => h.os_family === 'linux' || /server/i.test(h.os_name || '');
@@ -125,7 +168,7 @@ function basesDeDonnees({ resume: r, lu_le }) {
     };
 }
 
-function securite({ resume: r, lu_le }) {
+function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     const d = {
         alertes_actives: nb(r.alerts?.firing), alertes_critiques: nb(r.alerts?.critical), alertes_avertissement: nb(r.alerts?.warning),
         incidents_ouverts: nb(r.incidents?.open), incidents_critiques: nb(r.incidents?.critical), incidents_soc_ouverts: nb(r.soc?.open_incidents),
@@ -136,6 +179,27 @@ function securite({ resume: r, lu_le }) {
         evenements_siem_critiques: nb(r.siem?.events_critical),
         sla_total: nb(r.sla?.total), sla_en_depassement: nb(r.sla?.breach),
     };
+    // Listes (null si Studio IRS ne les a pas fournies) : 20 incidents les plus récents, 10 CVE les plus répandues.
+    if (incidents) {
+        const parId = new Map(hotes.map((h) => [h.id, h]));
+        d.incidents_critiques_liste = incidents
+            .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+            .slice(0, 20)
+            .map((i) => ({ nom: titreIncident(i, parId), feu: 'rouge', etat: ETAT_INCIDENT[i.status] || i.status,
+                ouvert_le: i.created_at || null, source: i.source === 'siem_event' ? 'SIEM' : i.source === 'alert' ? 'alerte' : i.source || null }));
+    }
+    if (vulns) {
+        const parCve = new Map();
+        for (const v of vulns) {
+            const e = parCve.get(v.cve_id) || { nom: v.cve_id, logiciel: v.package_name || null, cvss: v.cvss_score ?? null, exploitee: !!v.is_kev, hotes: new Set() };
+            e.hotes.add(v.host_id);
+            parCve.set(v.cve_id, e);
+        }
+        d.vulnerabilites_critiques_top = [...parCve.values()]
+            .sort((a, b) => b.hotes.size - a.hotes.size || (b.cvss || 0) - (a.cvss || 0))
+            .slice(0, 10)
+            .map(({ hotes: hs, ...e }) => ({ ...e, nombre_hotes: hs.size, feu: 'rouge' }));
+    }
     // Rouge : incident critique ouvert ou événement SIEM critique. Orange : alerte critique active.
     const feu = d.incidents_critiques || d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert';
     const parts = [];

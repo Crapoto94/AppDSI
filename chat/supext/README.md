@@ -103,7 +103,7 @@ Les certificats (expiration) ne sont pas encore exposés par l'API externe de St
 | `sauvegardes` | réussies / en échec sur 24 h ; jobs Veeam OK / en échec | rouge : job Veeam en échec ou > 25 % d'échecs ; orange : au moins un échec |
 | `virtualisation` | VM vSphere allumées / éteintes ; conteneurs Docker actifs / arrêtés / en mauvaise santé | orange : conteneur en mauvaise santé |
 | `bases_de_donnees` | bases supervisées, joignables, injoignables | rouge : une base injoignable |
-| `securite` | alertes, incidents (dont SOC), vulnérabilités, correctifs en attente, score de conformité, anomalies UEBA, SLA en dépassement | rouge : incident critique ou événement SIEM critique ; orange : alerte critique |
+| `securite` | alertes, incidents (dont SOC), vulnérabilités, correctifs en attente, score de conformité, anomalies UEBA, SLA en dépassement ; `incidents_critiques_liste` (20 plus récents : nom nettoyé, état, ouvert_le, source) et `vulnerabilites_critiques_top` (10 CVE les plus répandues : logiciel, CVSS, nombre_hotes) | rouge : incident critique ou événement SIEM critique ; orange : alerte critique |
 
 Serveurs = Windows Server + Linux ; postes = Windows 10/11. Ni IP, ni MAC, ni utilisateur, ni numéro de série publiés.
 
