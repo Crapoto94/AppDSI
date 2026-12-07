@@ -22,7 +22,7 @@ fixe, un périmètre minimal (agrégats seulement) et du cache.
 | Route | Rôle |
 |---|---|
 | `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
-| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications` |
+| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications`, `api` |
 | `GET /supext/v1` | description du service |
 | `GET /supext/healthz` | vivacité, sans authentification ni donnée |
 
@@ -93,6 +93,34 @@ Source : *Supervision → Health checks* de Studio IRS (`/api/external/v1/health
 Feu de l'indicateur : rouge si une application est hors ligne, orange si une est dégradée,
 gris si une est inconnue. Publiés : nom, état, dernière mesure — jamais l'URL contrôlée.
 Les certificats (expiration) ne sont pas encore exposés par l'API externe de Studio IRS.
+
+## Indicateur `api` (API définies dans le DSIHUB)
+
+Liste **dynamique**, relue à chaque mesure (résultat gardé 60 s), un feu par API dans `details.apis` :
+
+| Groupe | Source dans le DSIHUB |
+|---|---|
+| API externes du hub | toutes les API actives de *Admin → API externes* (`hub.infra_apis`) : API Ville (APM), Studio IRS, Liens réseau, Analyse-mail, OnlyOffice, RH Studio… et toute API ajoutée ensuite |
+| API métier | Sedit Finances (API Nova, *Paramétrage → API Sedit*), Sedit RH (`SEDITRH_API_URL`), InteractIvry (`INTERACTIVRY_API_URL`), si configurées |
+| Applications vibecodées | applications lues en HTTP par le hub avec leur clé d'export (`BACKLOG_APPS_HTTP`) |
+
+```json
+{ "nom": "API IA Ville (APM)", "groupe": "API externes du hub", "feu": "vert", "etat": "ok", "temps_ms": 42, "derniere_mesure": "…" }
+```
+
+Sondes en **lecture seule** : APM `/models`, OnlyOffice `/healthcheck`, Studio IRS `network-checks`,
+Liens réseau `/api/switches`, Analyse-mail KPI, RH Studio présence, InteractIvry `/api/formats`,
+export des applications vibecodées. Les autres (dont RH Studio onboarding, dont l'endpoint écrit, et
+Sedit) : joignabilité seule (GET sur l'URL de base, sans clé, toute réponse < 500 = joignable).
+
+| `etat` | Feu |
+|---|---|
+| `ok`, `joignable` | vert |
+| `cle_refusee` (401/403), `reponse_inattendue` | orange |
+| `injoignable`, `erreur_serveur` (5xx, délai de 8 s dépassé) | rouge |
+
+Une application vibecodée qui n'est pas dans `BACKLOG_APPS_HTTP` se supervise en l'ajoutant aux
+Health checks de Studio IRS (elle apparaît alors dans `applications`).
 
 ## Indicateurs `internet`, `pare_feu`, `lan` (Studio IRS)
 

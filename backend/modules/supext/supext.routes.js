@@ -16,11 +16,13 @@
  *                même clé API que l'écran Admin → Studio IRS.
  *   - applications : health checks de Studio IRS (/health-checks), un feu par application ;
  *                une application ajoutée dans Studio IRS apparaît automatiquement.
+ *   - api : disponibilité des API définies dans le DSIHUB (supext.apis.js), un feu par API.
  */
 const express = require('express');
 const { pgDb } = require('../../shared/database');
 const live = require('../reseau/reseau.live');
 const studioIrs = require('../../shared/studio_irs');
+const { mesurerApis } = require('./supext.apis');
 
 const router = express.Router();
 
@@ -256,10 +258,29 @@ async function indicateurApplications() {
     };
 }
 
+// ── API définies dans le DSIHUB ─────────────────────────────────────────────
+async function indicateurApis() {
+    const base = { id: 'api', libelle: 'API du DSIHUB', source: 'dsihub' };
+    const apis = (await mesurerApis()).slice()
+        .sort((a, b) => (ORDRE[b.feu] - ORDRE[a.feu]) || a.groupe.localeCompare(b.groupe) || a.nom.localeCompare(b.nom, 'fr'));
+    if (!apis.length) return { ...base, feu: 'gris', resume: 'Aucune API configurée dans le DSIHUB.', donnees_du: null, details: { apis: [] } };
+    const n = (f) => apis.filter((a) => a.feu === f).length;
+    const noms = (f) => apis.filter((a) => a.feu === f).map((a) => a.nom).join(', ');
+    const feu = n('rouge') ? 'rouge' : n('orange') ? 'orange' : 'vert';
+    const parts = [`${n('vert')}/${apis.length} API disponible(s)`];
+    if (n('rouge')) parts.push(`${n('rouge')} indisponible(s) (${noms('rouge')})`);
+    if (n('orange')) parts.push(`${n('orange')} en anomalie (${noms('orange')})`);
+    return {
+        ...base, feu, resume: parts.join(' · '),
+        donnees_du: apis.map((a) => a.derniere_mesure).sort().pop(),
+        details: { apis_total: apis.length, disponibles: n('vert'), en_anomalie: n('orange'), indisponibles: n('rouge'), apis },
+    };
+}
+
 const ORDRE = { rouge: 3, orange: 2, gris: 1, vert: 0 };
 const tousLesIndicateurs = async () => {
-    const [reseau, irs, applis] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications()]);
-    return [reseau, ...irs, applis];
+    const [reseau, irs, applis, api] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis()]);
+    return [reseau, ...irs, applis, api];
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
@@ -279,9 +300,10 @@ router.get('/sante/:id', async (req, res) => {
     try {
         const id = req.params.id;
         const indicateurs = id === 'reseau' ? [await indicateurReseau()]
-            : id === 'applications' ? [await indicateurApplications()] : await indicateursStudioIrs();
+            : id === 'applications' ? [await indicateurApplications()]
+            : id === 'api' ? [await indicateurApis()] : await indicateursStudioIrs();
         const ind = indicateurs.find((i) => i.id === id);
-        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id), 'applications'] });
+        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id), 'applications', 'api'] });
         res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...ind });
     } catch (e) {
         console.error('[supext] /sante/:id :', e.message);
