@@ -22,7 +22,7 @@ fixe, un périmètre minimal (agrégats seulement) et du cache.
 | Route | Rôle |
 |---|---|
 | `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
-| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications`, `api`, `serveurs`, `postes`, `sauvegardes`, `virtualisation`, `bases_de_donnees`, `securite` |
+| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications`, `api`, `serveurs`, `postes`, `sauvegardes`, `virtualisation`, `bases_de_donnees`, `securite`, `tickets` |
 | `GET /supext/v1` | description du service |
 | `GET /supext/healthz` | vivacité, sans authentification ni donnée |
 
@@ -104,6 +104,7 @@ Les certificats (expiration) ne sont pas encore exposés par l'API externe de St
 | `virtualisation` | VM vSphere allumées / éteintes ; conteneurs Docker actifs / arrêtés / en mauvaise santé | orange : conteneur en mauvaise santé |
 | `bases_de_donnees` | bases supervisées, joignables, injoignables | rouge : une base injoignable |
 | `securite` | alertes, incidents (dont SOC), vulnérabilités, correctifs en attente, score de conformité, anomalies UEBA, SLA en dépassement ; `incidents_critiques_liste` (20 plus récents : nom nettoyé, état, ouvert_le, source) et `vulnerabilites_critiques_top` (10 CVE les plus répandues : logiciel, CVSS, nombre_hotes) | rouge : incident critique ou événement SIEM critique ; orange : alerte critique |
+| `tickets` | `majeurs` (incidents ouverts d'urgence ou de priorité ≥ 5, ceux que le MagApp propose à la création d'un incident), `backlog` (tickets ouverts, statuts 1 à 4), `backlog_incidents`, `backlog_demandes`, `backlog_plus_30_jours`, `crees_24h`, `plus_ancien_jours` — nombres seulement | vert (information, pas de seuil) ; gris si la base des tickets est illisible |
 
 Serveurs = Windows Server + Linux ; postes = Windows 10/11. Ni IP, ni MAC, ni utilisateur, ni numéro de série publiés.
 
