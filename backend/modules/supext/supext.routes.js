@@ -9,12 +9,16 @@
  * d'équipement ni donnée nominative. Seuls les noms de sites (bâtiments) apparaissent.
  *
  * Indicateurs :
- *   - reseau : état des switchs, lu en direct dans l'API Liens réseau (cache 60 s,
- *              reseau.live.js) ; à défaut, dernière synchro en base (feu gris).
+ *   - reseau   : état des switchs, lu en direct dans l'API Liens réseau (cache 60 s,
+ *                reseau.live.js) ; à défaut, dernière synchro en base (feu gris).
+ *   - internet, pare_feu, lan : rôles de l'« état réseau » de Studio IRS
+ *                (/api/external/v1/network-status : sondes ICMP, health checks, SNMP),
+ *                même clé API que l'écran Admin → Studio IRS.
  */
 const express = require('express');
 const { pgDb } = require('../../shared/database');
 const live = require('../reseau/reseau.live');
+const studioIrs = require('../../shared/studio_irs');
 
 const router = express.Router();
 
@@ -33,7 +37,7 @@ router.use((req, res, next) => {
 });
 
 async function indicateurReseau() {
-    const base = { id: 'reseau', libelle: 'Réseau (switchs)' };
+    const base = { id: 'reseau', libelle: 'Réseau (switchs)', source: 'dsihub' };
     let swData;
     try {
         swData = await live.switches();
@@ -109,12 +113,79 @@ async function indicateurReseau() {
     };
 }
 
+// ── Studio IRS : état réseau par rôle ───────────────────────────────────────
+// Libellés des rôles connus ; un rôle ajouté dans Studio IRS apparaît avec son nom brut.
+const ROLES = {
+    internet: { id: 'internet', libelle: 'Accès Internet' },
+    firewall: { id: 'pare_feu', libelle: 'Pare-feu' },
+    lan: { id: 'lan', libelle: 'Réseau local (boucles)' },
+};
+// Rôles dont on ne publie pas les noms de sondes (ils révèlent le modèle d'équipement).
+const ROLES_SANS_NOMS = new Set(['firewall']);
+const FEU_IRS = { up: 'vert', degraded: 'orange', down: 'rouge' };
+const roleId = (role) => ROLES[role]?.id || String(role).toLowerCase().replace(/[^a-z0-9_]/g, '_');
+
+/** Lit /network-status de Studio IRS et renvoie un indicateur par rôle (tous gris si Studio IRS ne répond pas). */
+async function indicateursStudioIrs() {
+    let data;
+    try {
+        const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
+        if (!row || row.enabled === false) throw new Error("Studio IRS n'est pas activé (Admin → API externes)");
+        data = await studioIrs.read(row, 'network-status');
+        if (!Array.isArray(data?.roles)) throw new Error('Réponse inattendue de network-status');
+    } catch (e) {
+        console.warn('[supext] Studio IRS indisponible :', e.message);
+        return Object.values(ROLES).map((r) => ({
+            ...r, feu: 'gris', source: 'studio_irs',
+            resume: "État inconnu : Studio IRS ne répond pas au DSIHUB.", donnees_du: null, details: { source: 'indisponible' },
+        }));
+    }
+    const now = Date.now();
+    return data.roles.map((r) => {
+        const sondes = (r.sentinels || []).filter((s) => s.enabled !== false);
+        const etat = (s) => s.effective_status || s.status;
+        // Une sonde sans mesure depuis 3 intervalles (5 min au moins) n'est plus fiable.
+        const sansMesure = sondes.filter((s) => etat(s) === 'up' && (!s.last_checked_at
+            || now - new Date(s.last_checked_at).getTime() > Math.max(300, 3 * (s.interval_secs || 60)) * 1000));
+        let feu = FEU_IRS[r.status] || 'gris';
+        if (feu === 'vert' && sansMesure.length) feu = 'orange';
+        if (!sondes.length) feu = 'gris';
+        const enPanne = sondes.filter((s) => etat(s) === 'down');
+        const degradees = sondes.filter((s) => etat(s) === 'degraded');
+        const noms = (l) => (ROLES_SANS_NOMS.has(r.role) ? undefined : [...new Set(l.map((s) => s.name))]);
+        const parts = [`${sondes.length - enPanne.length - degradees.length}/${sondes.length} sonde(s) OK`];
+        if (enPanne.length) parts.push(`${enPanne.length} en panne${noms(enPanne) ? ` (${noms(enPanne).join(', ')})` : ''}`);
+        if (degradees.length) parts.push(`${degradees.length} dégradée(s)${noms(degradees) ? ` (${noms(degradees).join(', ')})` : ''}`);
+        if (sansMesure.length) parts.push(`${sansMesure.length} sans mesure récente`);
+        const dates = sondes.map((s) => s.last_checked_at).filter(Boolean).sort();
+        return {
+            id: roleId(r.role), libelle: ROLES[r.role]?.libelle || r.role, feu, source: 'studio_irs',
+            resume: parts.join(' · '),
+            donnees_du: dates[dates.length - 1] || data.checked_at || null,
+            details: {
+                statut_studio_irs: r.status,
+                depuis: r.since || null,          // date du dernier changement d'état du rôle
+                sondes_total: sondes.length,
+                sondes_en_panne: enPanne.length,
+                sondes_degradees: degradees.length,
+                sondes_sans_mesure: sansMesure.length,
+                en_panne: noms(enPanne),
+                degradees: noms(degradees),
+            },
+        };
+    });
+}
+
 const ORDRE = { rouge: 3, orange: 2, gris: 1, vert: 0 };
+const tousLesIndicateurs = async () => {
+    const [reseau, irs] = await Promise.all([indicateurReseau(), indicateursStudioIrs()]);
+    return [reseau, ...irs];
+};
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
 router.get('/sante', async (req, res) => {
     try {
-        const indicateurs = [await indicateurReseau()];
+        const indicateurs = await tousLesIndicateurs();
         const global = indicateurs.reduce((w, i) => (ORDRE[i.feu] > ORDRE[w] ? i.feu : w), 'vert');
         res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), feu_global: global, indicateurs });
     } catch (e) {
@@ -126,8 +197,10 @@ router.get('/sante', async (req, res) => {
 // GET /api/supext/sante/:id — un seul indicateur.
 router.get('/sante/:id', async (req, res) => {
     try {
-        if (req.params.id !== 'reseau') return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau'] });
-        res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...(await indicateurReseau()) });
+        const indicateurs = req.params.id === 'reseau' ? [await indicateurReseau()] : await indicateursStudioIrs();
+        const ind = indicateurs.find((i) => i.id === req.params.id);
+        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id)] });
+        res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...ind });
     } catch (e) {
         console.error('[supext] /sante/:id :', e.message);
         res.status(500).json({ error: 'Erreur interne' });

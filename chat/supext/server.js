@@ -181,7 +181,7 @@ app.get('/supext/v1/sante/:id', requireClient, (req, res, next) => {
 app.get(['/supext', '/supext/', '/supext/v1'], requireClient, (req, res) => res.json({
     service: 'Supervision externe AppDSI',
     version: 1,
-    routes: { '/supext/v1/sante': 'tous les indicateurs et le feu global', '/supext/v1/sante/{id}': 'un indicateur (reseau)' },
+    routes: { '/supext/v1/sante': 'tous les indicateurs et le feu global', '/supext/v1/sante/{id}': 'un indicateur (reseau, internet, pare_feu, lan)' },
     feux: { vert: 'nominal', orange: 'dégradé', rouge: 'incident', gris: 'état inconnu (source indisponible)' },
     cache_secondes: CACHE_MS / 1000,
 }));

@@ -22,7 +22,7 @@ fixe, un périmètre minimal (agrégats seulement) et du cache.
 | Route | Rôle |
 |---|---|
 | `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
-| `GET /supext/v1/sante/reseau` | un indicateur |
+| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan` |
 | `GET /supext/v1` | description du service |
 | `GET /supext/healthz` | vivacité, sans authentification ni donnée |
 
@@ -59,6 +59,28 @@ Les switchs en maintenance sont ignorés.
 | gris | l'API Liens réseau ne répond pas au DSIHUB (état inconnu) |
 
 Seuils côté backend : `SUPEXT_RESEAU_ROUGE_PCT` (10), `SUPEXT_RESEAU_STALE_MINUTES` (60).
+
+## Indicateurs `internet`, `pare_feu`, `lan` (Studio IRS)
+
+Source : « état réseau » de Studio IRS (`/api/external/v1/network-status`), lu par le
+DSIHUB avec la clé de *Admin → Studio IRS*. Un indicateur par rôle de sondes :
+
+| Indicateur | Sondes actuelles (Studio IRS) |
+|---|---|
+| `internet` | ping Google, health checks google.fr et Frizbi |
+| `pare_feu` | SNMP du pare-feu (noms de sondes jamais publiés) |
+| `lan` | ping des boucles Nord, Sud, Sud/Ouest et du cœur |
+
+| Feu | Condition |
+|---|---|
+| rouge | rôle `down` dans Studio IRS |
+| orange | rôle `degraded`, ou une sonde sans mesure depuis 3 intervalles (5 min min.) |
+| vert | rôle `up` et mesures à jour |
+| gris | Studio IRS ne répond pas au DSIHUB, ou aucune sonde active |
+
+Les sondes se gèrent dans Studio IRS (Supervision → Checks réseau / Health checks, rôle de la sonde) ;
+un nouveau rôle y apparaît automatiquement comme indicateur. Sont publiés : compteurs, date du
+dernier changement d'état et noms des sondes en panne (sauf pare-feu) — jamais les cibles (IP, URL).
 
 ## Mise en service
 
