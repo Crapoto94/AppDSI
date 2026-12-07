@@ -6513,6 +6513,9 @@ app.use('/api/admin/api-keys', apiKeysRouter);
 app.use('/api/dataquery', require('./modules/dataquery/dataquery.routes'));
 // Administration du MCP (historique des connexions et consultations, droits par agent).
 app.use('/api/admin/dataquery', require('./modules/dataquery/dataquery.admin.routes'));
+// Supervision externe : indicateurs de santé du SI (feux) relayés en DMZ par chat.ivry94.fr/supext.
+// Clé API de périmètre « supext » exclusivement (cf. modules/supext).
+app.use('/api/supext', require('./modules/supext/supext.routes'));
 
 // Cron: auto-sync O365 calendars every 30 minutes
 cron.schedule('*/30 * * * *', async () => {

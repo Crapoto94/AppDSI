@@ -17,6 +17,8 @@ dont le chat a besoin vers le backend LAN :
 - `/mcp`, `/mcp/oauth/*`, `/.well-known/oauth-*` — **serveur MCP** (lecture seule des
   données pour Claude), processus Node dans le même conteneur, double authentification
   clé API + AD et traçage complet des flux : voir [`mcp/README.md`](mcp/README.md)
+- `/supext` — **supervision externe** : feux de santé du SI (réseau pour l'instant)
+  pour un tableau de bord sur Internet, clé API, cache et traçage : voir [`supext/README.md`](supext/README.md)
 
 Résultat : le navigateur ne parle **qu'à `chat.ivry94.fr`** (même origine), donc
 pas de souci CORS. Et surtout, **le reste de l'API interne n'est pas exposé** :

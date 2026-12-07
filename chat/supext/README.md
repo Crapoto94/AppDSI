@@ -1,0 +1,119 @@
+# Supervision externe AppDSI — DMZ (`https://chat.ivry94.fr/supext`)
+
+Fournit à un **tableau de bord hébergé sur Internet** des feux de santé du SI
+(vert / orange / rouge / gris). Les indicateurs sont **calculés par le DSIHUB**
+(backend LAN, `backend/modules/supext`, route `/api/supext`), qui centralise
+l'information ; ce service, dans le conteneur DMZ du chat à côté de nginx et du
+MCP, ne fait que **relayer, mettre en cache et tracer**.
+
+```
+Tableau de bord (Internet) ──HTTPS──▶ reverse proxy DMZ ──▶ nginx :5175 /supext ──▶ supext :5177
+                                                                                      │ clé dsk_ « supext »
+DMZ ─────────────────────────── firewall (TCP 3001, flux déjà ouvert) ──────────────▶ DSIHUB /api/supext
+```
+
+Pourquoi pas le MCP : le MCP sert un assistant IA avec la session OAuth d'une
+personne (clé + AD, 8 h) et un accès SQL large. Un tableau de bord est une
+application machine à machine qui interroge en continu : il lui faut une clé
+fixe, un périmètre minimal (agrégats seulement) et du cache.
+
+## Routes
+
+| Route | Rôle |
+|---|---|
+| `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
+| `GET /supext/v1/sante/reseau` | un indicateur |
+| `GET /supext/v1` | description du service |
+| `GET /supext/healthz` | vivacité, sans authentification ni donnée |
+
+Exemple de réponse :
+
+```json
+{
+  "genere_le": "2026-12-07T16:18:30.155Z",
+  "feu_global": "orange",
+  "indicateurs": [{
+    "id": "reseau", "libelle": "Réseau (switchs)", "feu": "orange",
+    "resume": "213/214 switchs en ligne · 1 hors ligne",
+    "donnees_du": "2026-12-07T16:18:29.900Z",
+    "details": { "switchs_total": 214, "switchs_hors_ligne": 1, "sites_coupes": 0,
+                 "sites": [{ "code": "S004", "nom": "Médiathèque", "total": 2, "hors_ligne": 1, "coupe": false }] }
+  }]
+}
+```
+
+Aucune adresse IP, aucun nom d'équipement ni donnée nominative n'est renvoyé :
+seulement des compteurs et des noms de sites.
+
+## Indicateur `reseau`
+
+Source : état des switchs lu **en direct** par le DSIHUB dans l'API Liens réseau
+(`/api/switches`, configuration *Admin → Infra → API Liens réseau*, cache 60 s).
+Les switchs en maintenance sont ignorés.
+
+| Feu | Condition |
+|---|---|
+| rouge | un site a **tous** ses switchs hors ligne, ou ≥ 10 % des switchs hors ligne |
+| orange | au moins un switch hors ligne, ou un switch sans remontée depuis plus de 60 min |
+| vert | tout est en ligne et à jour |
+| gris | l'API Liens réseau ne répond pas au DSIHUB (état inconnu) |
+
+Seuils côté backend : `SUPEXT_RESEAU_ROUGE_PCT` (10), `SUPEXT_RESEAU_STALE_MINUTES` (60).
+
+## Mise en service
+
+1. **DSIHUB** : *Admin → Clés API* → nouvelle clé, module **« Supervision externe »**,
+   lecture seule. Le backend refuse toute autre clé, y compris « Tous les modules ».
+2. **Clé du tableau de bord** (générée dans le conteneur DMZ, jamais stockée en clair) :
+   ```bash
+   docker compose exec chat-frontend-dmz node /opt/supext/server.js --nouvelle-cle tableau-de-bord
+   ```
+   Remettre la clé `spx_…` affichée à l'application ; reporter la ligne `nom:empreinte`.
+3. **`.env`** du conteneur DMZ :
+   ```
+   SUPEXT_BACKEND_KEY=dsk_…                 # clé de l'étape 1
+   SUPEXT_CLIENT_KEYS=tableau-de-bord:9f2c… # ligne de l'étape 2 (virgules si plusieurs)
+   SUPEXT_ALLOWED_IPS=203.0.113.10          # conseillé : IP publique du serveur du tableau de bord
+   ```
+4. `docker compose up -d --build`. Sans ces clés, le service répond `503` et le
+   reste du conteneur (chat, MCP) fonctionne normalement.
+
+## Côté tableau de bord
+
+Appeler **depuis le serveur** de l'application (la clé ne doit pas être dans le navigateur) :
+
+```bash
+curl -H "X-API-Key: spx_…" https://chat.ivry94.fr/supext/v1/sante
+```
+
+`Authorization: Bearer spx_…` est aussi accepté. Les réponses sont en cache 30 s
+(`SUPEXT_CACHE_SECONDS`, en-tête `X-Cache`) : inutile d'interroger plus souvent.
+nginx limite à 2 requêtes/s par IP. Si le DSIHUB est injoignable : `502` avec
+`"feu_global": "gris"`.
+
+`SUPEXT_CORS_ORIGINS` n'est à renseigner que si un navigateur appelle directement
+(déconseillé, la clé serait visible).
+
+## Sécurité et traçage
+
+- GET seulement (nginx et service) ; clés client comparées par empreinte à temps constant.
+- `SUPEXT_ALLOWED_IPS` porte sur l'IP vue par le reverse proxy DMZ (avant-dernière
+  entrée de `X-Forwarded-For`) : le reverse proxy amont doit renseigner cet en-tête.
+- Erreurs du backend masquées (message générique), sauf « indicateur inconnu ».
+- Traces JSONL `supext-trace-AAAA-MM-JJ.jsonl`, dans le même volume que le MCP
+  (`./logs`) : entrant (IP, client, statut, corps) et sortant ; clés masquées.
+  Le même `X-Trace-Id` est transmis au DSIHUB.
+
+## Ajouter un indicateur
+
+Dans `backend/modules/supext/supext.routes.js` : écrire `indicateurXxx()` qui renvoie
+`{ id, libelle, feu, resume, donnees_du, details }`, l'ajouter au tableau de
+`/sante` et à la liste de `/sante/:id`. Rien à changer côté DMZ.
+
+## Développement local
+
+```bash
+cd chat/supext && npm install
+BACKEND_URL=http://127.0.0.1:3001 SUPEXT_BACKEND_KEY=dsk_… SUPEXT_CLIENT_KEYS=dev:<empreinte> SUPEXT_TRACE_DIR=./logs node server.js
+curl -H "X-API-Key: spx_…" http://127.0.0.1:5177/supext/v1/sante
+```

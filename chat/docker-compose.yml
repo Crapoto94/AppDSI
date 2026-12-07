@@ -13,6 +13,15 @@ services:
       #   full = corps complets (secrets masqués) ; meta = taille + empreinte seulement.
       - MCP_TRACE_BODIES=${MCP_TRACE_BODIES:-full}
       - MCP_TRACE_MAX_BYTES=${MCP_TRACE_MAX_BYTES:-2097152}
+      # Supervision externe (chat.ivry94.fr/supext) : feux de santé du SI pour le tableau
+      # de bord Internet. Désactivée (503) tant que ces deux clés ne sont pas définies.
+      #   SUPEXT_BACKEND_KEY  : clé dsk_ de périmètre « supext » (DSIHUB, /admin/api-keys)
+      #   SUPEXT_CLIENT_KEYS  : nom:empreinte_sha256 des clés du tableau de bord (virgules)
+      - SUPEXT_BACKEND_KEY=${SUPEXT_BACKEND_KEY:-}
+      - SUPEXT_CLIENT_KEYS=${SUPEXT_CLIENT_KEYS:-}
+      - SUPEXT_ALLOWED_IPS=${SUPEXT_ALLOWED_IPS:-}
+      - SUPEXT_CORS_ORIGINS=${SUPEXT_CORS_ORIGINS:-}
+      - SUPEXT_CACHE_SECONDS=${SUPEXT_CACHE_SECONDS:-30}
     # Traces MCP persistantes sur l'hôte DMZ (un fichier JSONL par jour). À sauvegarder
     # et à purger selon votre politique de conservation (elles contiennent des données).
     volumes:

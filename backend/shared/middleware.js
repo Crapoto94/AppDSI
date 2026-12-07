@@ -672,6 +672,7 @@ const SEG_TO_SCOPE = {
   'oracle-automation': 'oracle',
   notes: 'notes',
   dataquery: 'dataquery',
+  supext: 'supext',
 };
 
 // Requêtes POST qui restent en lecture seule par construction : autorisées
