@@ -8,8 +8,10 @@
  *   - BACKLOG : l'indicateur « backlog » des statistiques Tickets (ticket.repository, backlogAging) :
  *     tous les tickets ouverts, statuts 1 à 4 (nouveau, en cours, planifié, en attente).
  *
- * Feu : vert (information, sans seuil tant que la DSI n'en a pas fixé) ; gris si la base est illisible.
- * Publiés : des nombres seulement — aucun titre, nom, e-mail ni contenu de ticket.
+ * Feu : rouge dès qu'un ticket majeur est ouvert, vert sinon ; gris si la base est illisible.
+ * Publiés : des nombres, et pour chaque ticket majeur ouvert (details.majeurs_liste) son titre,
+ * le nom de son demandeur, sa date d'ouverture et son état — choix explicite de la DSI (7/12/2026).
+ * Ni e-mail, ni description, ni numéro de ticket.
  */
 const { pgDb } = require('../../shared/database');
 
@@ -29,10 +31,24 @@ async function indicateurTickets() {
                 COUNT(*) FILTER (WHERE t.date_creation >= NOW() - INTERVAL '24 hours')::int AS n_crees_24h,
                 COALESCE(FLOOR(EXTRACT(EPOCH FROM (NOW() - MIN(t.date_creation) FILTER (WHERE ${OUVERTS}))) / 86400), 0)::int AS n_plus_ancien_jours
             FROM hub_tickets.tickets t`);
+        const liste = await pgDb.all(`
+            SELECT t.title AS n_titre,
+                   COALESCE(NULLIF((SELECT hu.displayName FROM hub.users hu WHERE LOWER(hu.username) = LOWER(t.requester_name)
+                                    AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''), t.requester_name) AS n_demandeur,
+                   t.date_creation AS n_ouvert_le, s.label AS n_etat
+            FROM hub_tickets.tickets t
+            LEFT JOIN hub_tickets.ticket_status s ON s.id::text = t.status::text
+            WHERE ${MAJEUR}
+            ORDER BY t.date_creation DESC
+            LIMIT 50`);
         // Alias préfixés « n_ » : la couche pgDb réécrit certains mots nus (ex. « backlog » → « hub.backlog »).
         const d = Object.fromEntries(Object.entries(r || {}).map(([k, v]) => [k.replace(/^n_/, ''), Number(v) || 0]));
+        d.majeurs_liste = liste.map((x) => ({
+            titre: x.n_titre || '(sans titre)', demandeur: x.n_demandeur || null,
+            ouvert_le: x.n_ouvert_le ? new Date(x.n_ouvert_le).toISOString() : null, etat: x.n_etat || null, feu: 'rouge',
+        }));
         return {
-            ...base, feu: 'vert', donnees_du: new Date().toISOString(),
+            ...base, feu: d.majeurs > 0 ? 'rouge' : 'vert', donnees_du: new Date().toISOString(),
             resume: `${d.majeurs} ticket(s) majeur(s) · ${d.backlog} en backlog`,
             details: d,
         };
