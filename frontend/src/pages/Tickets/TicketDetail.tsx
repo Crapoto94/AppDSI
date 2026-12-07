@@ -1954,6 +1954,27 @@ export default function TicketDetail() {
 
   const transitions = VALID_TRANSITIONS[ticket.status?.id] || [];
 
+  // Le ticket est-il déjà porté par le technicien connecté ? Affectation nominative
+  // principale, ou l'une des lignes d'affectation (/assignees).
+  const myUsername = (user?.username || '').toLowerCase().trim();
+  const myEmail = (user?.email || '').toLowerCase().trim();
+  const isAssignedToMe = [
+    { username: ticket.technician_username, email: ticket.technician_email },
+    ...assignees.filter(a => a.technician_name).map(a => ({ username: a.username, email: a.email })),
+  ].some(a => {
+    const uname = String(a?.username || '').toLowerCase().trim();
+    const mail = String(a?.email || '').toLowerCase().trim();
+    return (!!uname && uname === myUsername) || (!!mail && !!myEmail && mail === myEmail);
+  });
+
+  // « Prendre en charge » n'a plus d'objet quand le ticket est déjà en cours entre les
+  // mains du technicien : on le retire de la barre. Il reste visible pour ses collègues
+  // (qui peuvent se l'attribuer) et depuis « Nouveau »/« Attribué », où c'est justement
+  // ce bouton qui déclenche la prise en charge.
+  const actions = (isAssignedToMe && ticket.status?.id === 3)
+    ? transitions.filter(t => t.to !== 3)
+    : transitions;
+
   function getInitials(name: string) {
     if (!name) return '?';
     const parts = name.trim().split(/\s+/);
@@ -2217,10 +2238,10 @@ export default function TicketDetail() {
             style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #e4e4e7', background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 500, color: '#18181b' }}>
             📋 Tâche
           </button>
-          {transitions.length > 0 && (
+          {actions.length > 0 && (
             <>
               <span style={{ color: '#e4e4e7', fontSize: 18, margin: '0 2px' }}>|</span>
-              {transitions.map(t => (
+              {actions.map(t => (
                 <button key={t.to} onClick={() => handleStatusChange(t.to)}
                   style={{ padding: '5px 13px', border: 'none', borderRadius: 6, cursor: 'pointer', fontWeight: 600, fontSize: 12, color: '#fff', background: t.color, whiteSpace: 'nowrap' }}>
                   {t.label}
