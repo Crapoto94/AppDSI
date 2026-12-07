@@ -49,13 +49,13 @@ function serveurs({ hotes, lu_le }) {
         const l = srv.filter((h) => (os === 'linux' ? h.os_family === 'linux' : h.os_family !== 'linux'));
         return { total: l.length, en_ligne: l.filter((h) => h.status === 'online').length };
     };
-    // Rouge : un serveur est tombé dans les dernières 24 h. Orange : hors ligne depuis plus longtemps
-    // (souvent un serveur arrêté ou décommissionné, à retirer de la supervision).
-    const feu = !srv.length ? 'gris' : recents.length ? 'rouge' : hors.length ? 'orange' : 'vert';
+    // Rouge : un serveur est tombé dans les dernières 24 h (changement d'état). Un serveur arrêté
+    // de plus longue date est un état stable (arrêté ou décommissionné) : information, pas un défaut.
+    const feu = !srv.length ? 'gris' : recents.length ? 'rouge' : 'vert';
     const parts = [`${srv.length - hors.length}/${srv.length} serveurs en ligne`];
     if (recents.length) parts.push(`${recents.length} tombé(s) depuis moins de 24 h (${recents.map((h) => h.nom).join(', ')})`);
     const anciens = hors.length - recents.length;
-    if (anciens) parts.push(`${anciens} hors ligne depuis plus de 24 h`);
+    if (anciens) parts.push(`${anciens} arrêté(s) depuis plus de 24 h (information)`);
     return {
         id: 'serveurs', libelle: 'Serveurs', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
         details: { total: srv.length, en_ligne: srv.length - hors.length, hors_ligne: hors.length, pct_en_ligne: pct(srv.length - hors.length, srv.length),

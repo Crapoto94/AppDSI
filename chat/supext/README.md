@@ -98,7 +98,7 @@ Les certificats (expiration) ne sont pas encore exposés par l'API externe de St
 
 | Indicateur | Contenu (`details`) | Feu |
 |---|---|---|
-| `serveurs` | total, en ligne, % ; Windows / Linux ; `serveurs_hors_ligne` (nom, OS, dernière vue) | rouge : un serveur tombé depuis < 24 h ; orange : hors ligne depuis plus longtemps |
+| `serveurs` | total, en ligne, % ; Windows / Linux ; `serveurs_hors_ligne` (nom, OS, dernière vue) | rouge : un serveur tombé depuis < 24 h ; un serveur arrêté depuis plus longtemps (état stable) est une information, sans effet sur le feu |
 | `postes` | total, allumés, % ; Windows 10 / 11 ; `parcs` (Support Postes, Ecoles…) | orange : postes encore sous Windows 10 (un poste éteint n'est pas une anomalie) |
 | `sauvegardes` | réussies / en échec sur 24 h ; jobs Veeam OK / en échec | rouge : job Veeam en échec ou > 25 % d'échecs ; orange : au moins un échec |
 | `virtualisation` | VM vSphere allumées / éteintes ; conteneurs Docker actifs / arrêtés / en mauvaise santé | orange : conteneur en mauvaise santé |
