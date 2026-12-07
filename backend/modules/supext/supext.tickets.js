@@ -21,15 +21,16 @@ async function indicateurTickets() {
     try {
         const r = await pgDb.get(`
             SELECT
-                COUNT(*) FILTER (WHERE ${MAJEUR})::int AS majeurs,
-                COUNT(*) FILTER (WHERE ${OUVERTS})::int AS backlog,
-                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.type::text = '1')::int AS backlog_incidents,
-                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.type::text = '2')::int AS backlog_demandes,
-                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.date_creation < NOW() - INTERVAL '30 days')::int AS backlog_plus_30_jours,
-                COUNT(*) FILTER (WHERE t.date_creation >= NOW() - INTERVAL '24 hours')::int AS crees_24h,
-                COALESCE(FLOOR(EXTRACT(EPOCH FROM (NOW() - MIN(t.date_creation) FILTER (WHERE ${OUVERTS}))) / 86400), 0)::int AS plus_ancien_jours
+                COUNT(*) FILTER (WHERE ${MAJEUR})::int AS n_majeurs,
+                COUNT(*) FILTER (WHERE ${OUVERTS})::int AS n_backlog,
+                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.type::text = '1')::int AS n_backlog_incidents,
+                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.type::text = '2')::int AS n_backlog_demandes,
+                COUNT(*) FILTER (WHERE ${OUVERTS} AND t.date_creation < NOW() - INTERVAL '30 days')::int AS n_backlog_plus_30_jours,
+                COUNT(*) FILTER (WHERE t.date_creation >= NOW() - INTERVAL '24 hours')::int AS n_crees_24h,
+                COALESCE(FLOOR(EXTRACT(EPOCH FROM (NOW() - MIN(t.date_creation) FILTER (WHERE ${OUVERTS}))) / 86400), 0)::int AS n_plus_ancien_jours
             FROM hub_tickets.tickets t`);
-        const d = Object.fromEntries(Object.entries(r || {}).map(([k, v]) => [k, Number(v) || 0]));
+        // Alias préfixés « n_ » : la couche pgDb réécrit certains mots nus (ex. « backlog » → « hub.backlog »).
+        const d = Object.fromEntries(Object.entries(r || {}).map(([k, v]) => [k.replace(/^n_/, ''), Number(v) || 0]));
         return {
             ...base, feu: 'vert', donnees_du: new Date().toISOString(),
             resume: `${d.majeurs} ticket(s) majeur(s) · ${d.backlog} en backlog`,
