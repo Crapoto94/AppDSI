@@ -22,7 +22,7 @@ fixe, un périmètre minimal (agrégats seulement) et du cache.
 | Route | Rôle |
 |---|---|
 | `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
-| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan` |
+| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications` |
 | `GET /supext/v1` | description du service |
 | `GET /supext/healthz` | vivacité, sans authentification ni donnée |
 
@@ -59,6 +59,40 @@ Les switchs en maintenance sont ignorés.
 | gris | l'API Liens réseau ne répond pas au DSIHUB (état inconnu) |
 
 Seuils côté backend : `SUPEXT_RESEAU_ROUGE_PCT` (10), `SUPEXT_RESEAU_STALE_MINUTES` (60).
+
+`details.switchs` : un feu **par switch**, liste dynamique (un switch ajouté dans l'API Liens
+réseau apparaît seul), triée du pire au meilleur :
+
+```json
+{ "nom": "SW-MED-01", "alias": null, "site_code": "S004", "site_nom": "Médiathèque",
+  "feu": "rouge", "etat": "hors_ligne", "derniere_remontee": "2026-12-07T01:00:00Z" }
+```
+
+`etat` : `en_ligne` (vert), `sans_remontee` (orange, rien depuis 60 min), `hors_ligne` (rouge),
+`maintenance` (gris, n'entre pas dans le feu de l'indicateur). Ni IP ni modèle publiés.
+
+## Indicateur `applications` (Studio IRS, health checks)
+
+Source : *Supervision → Health checks* de Studio IRS (`/api/external/v1/health-checks`).
+**Liste dynamique** : une application ajoutée (ou mise en pause) dans Studio IRS apparaît
+(ou disparaît) seule. `details.applications`, triée du pire au meilleur :
+
+```json
+{ "nom": "Agora", "feu": "vert", "etat": "derriere_sso", "derniere_mesure": "2026-12-07T17:24:34.329Z" }
+```
+
+| `etat` | Feu |
+|---|---|
+| `up` | vert |
+| `derriere_sso` | vert — la page répond par une authentification (« Derrière SSO » dans Studio IRS) |
+| `degraded` | orange |
+| `sans_mesure` | orange — pas de mesure depuis 3 intervalles (5 min min.) |
+| `down` | rouge |
+| autre | gris |
+
+Feu de l'indicateur : rouge si une application est hors ligne, orange si une est dégradée,
+gris si une est inconnue. Publiés : nom, état, dernière mesure — jamais l'URL contrôlée.
+Les certificats (expiration) ne sont pas encore exposés par l'API externe de Studio IRS.
 
 ## Indicateurs `internet`, `pare_feu`, `lan` (Studio IRS)
 

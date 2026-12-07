@@ -14,6 +14,8 @@
  *   - internet, pare_feu, lan : rôles de l'« état réseau » de Studio IRS
  *                (/api/external/v1/network-status : sondes ICMP, health checks, SNMP),
  *                même clé API que l'écran Admin → Studio IRS.
+ *   - applications : health checks de Studio IRS (/health-checks), un feu par application ;
+ *                une application ajoutée dans Studio IRS apparaît automatiquement.
  */
 const express = require('express');
 const { pgDb } = require('../../shared/database');
@@ -78,6 +80,21 @@ async function indicateurReseau() {
         .sort((a, b) => (b.coupe - a.coupe) || (b.hors_ligne - a.hors_ligne) || a.code.localeCompare(b.code));
     const sitesCoupes = sitesTouches.filter((x) => x.coupe).length;
 
+    // Un feu par switch (liste dynamique : un switch ajouté dans l'API Liens réseau apparaît seul).
+    // Publiés : nom, site, état, dernière remontée — jamais l'IP ni le modèle.
+    const switchs = swData.switches.map((s) => {
+        const site = s.site_codes.map(rootCode).filter(Boolean)[0] || null;
+        const etat = s.maintenance ? 'maintenance' : !s.online ? 'hors_ligne' : isStale(s.info_at, now) ? 'sans_remontee' : 'en_ligne';
+        return {
+            nom: s.hostname || s.alias || `switch-${s.id}`,
+            alias: s.alias && s.alias !== s.hostname && !String(s.alias).trim().startsWith('{') ? s.alias : null,
+            site_code: site, site_nom: site ? noms.get(site) || site : null,
+            feu: { en_ligne: 'vert', sans_remontee: 'orange', hors_ligne: 'rouge', maintenance: 'gris' }[etat],
+            etat,
+            derniere_remontee: s.info_at || null,
+        };
+    }).sort((a, b) => (ORDRE[b.feu] - ORDRE[a.feu]) || String(a.site_code).localeCompare(String(b.site_code)) || a.nom.localeCompare(b.nom));
+
     const pct = actifs.length ? (horsLigne.length / actifs.length) * 100 : 0;
     let feu = 'vert';
     if (!actifs.length) feu = 'gris';
@@ -108,6 +125,7 @@ async function indicateurReseau() {
             sites_touches: sitesTouches.length,
             sites_coupes: sitesCoupes,
             sites: sitesTouches.slice(0, 50),
+            switchs,
             seuils: { rouge_pct_hors_ligne: RED_OFFLINE_PCT, rouge_si_site_coupe: true, remontee_max_minutes: STALE_MINUTES },
         },
     };
@@ -125,13 +143,19 @@ const ROLES_SANS_NOMS = new Set(['firewall']);
 const FEU_IRS = { up: 'vert', degraded: 'orange', down: 'rouge' };
 const roleId = (role) => ROLES[role]?.id || String(role).toLowerCase().replace(/[^a-z0-9_]/g, '_');
 
+async function lireStudioIrs(chemin) {
+    const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
+    if (!row || row.enabled === false) throw new Error("Studio IRS n'est pas activé (Admin → API externes)");
+    return studioIrs.read(row, chemin);
+}
+// Une mesure plus vieille que 3 intervalles (5 min au moins) n'est plus fiable.
+const mesureAncienne = (at, intervalle, now) => !at || now - new Date(at).getTime() > Math.max(300, 3 * (intervalle || 60)) * 1000;
+
 /** Lit /network-status de Studio IRS et renvoie un indicateur par rôle (tous gris si Studio IRS ne répond pas). */
 async function indicateursStudioIrs() {
     let data;
     try {
-        const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
-        if (!row || row.enabled === false) throw new Error("Studio IRS n'est pas activé (Admin → API externes)");
-        data = await studioIrs.read(row, 'network-status');
+        data = await lireStudioIrs('network-status');
         if (!Array.isArray(data?.roles)) throw new Error('Réponse inattendue de network-status');
     } catch (e) {
         console.warn('[supext] Studio IRS indisponible :', e.message);
@@ -144,9 +168,7 @@ async function indicateursStudioIrs() {
     return data.roles.map((r) => {
         const sondes = (r.sentinels || []).filter((s) => s.enabled !== false);
         const etat = (s) => s.effective_status || s.status;
-        // Une sonde sans mesure depuis 3 intervalles (5 min au moins) n'est plus fiable.
-        const sansMesure = sondes.filter((s) => etat(s) === 'up' && (!s.last_checked_at
-            || now - new Date(s.last_checked_at).getTime() > Math.max(300, 3 * (s.interval_secs || 60)) * 1000));
+        const sansMesure = sondes.filter((s) => etat(s) === 'up' && mesureAncienne(s.last_checked_at, s.interval_secs, now));
         let feu = FEU_IRS[r.status] || 'gris';
         if (feu === 'vert' && sansMesure.length) feu = 'orange';
         if (!sondes.length) feu = 'gris';
@@ -176,10 +198,68 @@ async function indicateursStudioIrs() {
     });
 }
 
+// ── Studio IRS : santé applicative (health checks) ──────────────────────────
+/**
+ * Feu d'une application :
+ *   up → vert ; degraded avec accept_auth_challenge → vert « derrière SSO » (la page répond
+ *   par une authentification, comme l'affiche Studio IRS) ; degraded → orange ; down → rouge ;
+ *   mesure trop ancienne → orange ; autre état (pending, unknown…) → gris.
+ * Les contrôles en pause (enabled = false) sont ignorés. La cible (URL) n'est jamais publiée.
+ */
+async function indicateurApplications() {
+    const base = { id: 'applications', libelle: 'Applications', source: 'studio_irs' };
+    let checks;
+    try {
+        checks = await lireStudioIrs('health-checks');
+        if (!Array.isArray(checks)) throw new Error('Réponse inattendue de health-checks');
+    } catch (e) {
+        console.warn('[supext] Studio IRS (health checks) indisponible :', e.message);
+        return { ...base, feu: 'gris', resume: "État inconnu : Studio IRS ne répond pas au DSIHUB.", donnees_du: null, details: { source: 'indisponible', applications: [] } };
+    }
+    const now = Date.now();
+    const applications = checks.filter((c) => c.enabled !== false).map((c) => {
+        const sso = c.current_status === 'degraded' && !!c.accept_auth_challenge;
+        let feu = c.current_status === 'up' || sso ? 'vert' : FEU_IRS[c.current_status] || 'gris';
+        const ancienne = feu === 'vert' && mesureAncienne(c.last_checked_at, c.interval_secs, now);
+        if (ancienne) feu = 'orange';
+        return {
+            nom: String(c.name || '').trim() || 'Sans nom',
+            feu,
+            etat: sso ? 'derriere_sso' : ancienne ? 'sans_mesure' : c.current_status || 'inconnu',
+            derniere_mesure: c.last_checked_at || null,
+        };
+    }).sort((a, b) => (ORDRE[b.feu] - ORDRE[a.feu]) || a.nom.localeCompare(b.nom, 'fr'));
+
+    const n = (f) => applications.filter((a) => a.feu === f).length;
+    const [rouges, oranges, gris] = [n('rouge'), n('orange'), n('gris')];
+    let feu = 'vert';
+    if (!applications.length) feu = 'gris';
+    else if (rouges) feu = 'rouge';
+    else if (oranges) feu = 'orange';
+    else if (gris) feu = 'gris';
+    const noms = (f) => applications.filter((a) => a.feu === f).map((a) => a.nom);
+    const parts = [`${n('vert')}/${applications.length} application(s) OK`];
+    if (rouges) parts.push(`${rouges} hors ligne (${noms('rouge').join(', ')})`);
+    if (oranges) parts.push(`${oranges} dégradée(s) (${noms('orange').join(', ')})`);
+    if (gris) parts.push(`${gris} état inconnu`);
+    const sso = applications.filter((a) => a.etat === 'derriere_sso').length;
+    if (sso) parts.push(`dont ${sso} derrière SSO`);
+    const dates = applications.map((a) => a.derniere_mesure).filter(Boolean).sort();
+    return {
+        ...base, feu, resume: parts.join(' · '),
+        donnees_du: dates[dates.length - 1] || null,
+        details: {
+            applications_total: applications.length,
+            en_ligne: n('vert'), derriere_sso: sso, degradees: oranges, hors_ligne: rouges, inconnues: gris,
+            applications,
+        },
+    };
+}
+
 const ORDRE = { rouge: 3, orange: 2, gris: 1, vert: 0 };
 const tousLesIndicateurs = async () => {
-    const [reseau, irs] = await Promise.all([indicateurReseau(), indicateursStudioIrs()]);
-    return [reseau, ...irs];
+    const [reseau, irs, applis] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications()]);
+    return [reseau, ...irs, applis];
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
@@ -197,9 +277,11 @@ router.get('/sante', async (req, res) => {
 // GET /api/supext/sante/:id — un seul indicateur.
 router.get('/sante/:id', async (req, res) => {
     try {
-        const indicateurs = req.params.id === 'reseau' ? [await indicateurReseau()] : await indicateursStudioIrs();
-        const ind = indicateurs.find((i) => i.id === req.params.id);
-        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id)] });
+        const id = req.params.id;
+        const indicateurs = id === 'reseau' ? [await indicateurReseau()]
+            : id === 'applications' ? [await indicateurApplications()] : await indicateursStudioIrs();
+        const ind = indicateurs.find((i) => i.id === id);
+        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id), 'applications'] });
         res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...ind });
     } catch (e) {
         console.error('[supext] /sante/:id :', e.message);

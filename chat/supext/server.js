@@ -181,7 +181,7 @@ app.get('/supext/v1/sante/:id', requireClient, (req, res, next) => {
 app.get(['/supext', '/supext/', '/supext/v1'], requireClient, (req, res) => res.json({
     service: 'Supervision externe AppDSI',
     version: 1,
-    routes: { '/supext/v1/sante': 'tous les indicateurs et le feu global', '/supext/v1/sante/{id}': 'un indicateur (reseau, internet, pare_feu, lan)' },
+    routes: { '/supext/v1/sante': 'tous les indicateurs et le feu global', '/supext/v1/sante/{id}': 'un indicateur (reseau, internet, pare_feu, lan, applications)' },
     feux: { vert: 'nominal', orange: 'dégradé', rouge: 'incident', gris: 'état inconnu (source indisponible)' },
     cache_secondes: CACHE_MS / 1000,
 }));
@@ -189,7 +189,7 @@ app.get(['/supext', '/supext/', '/supext/v1'], requireClient, (req, res) => res.
 // 404 explicite : un client qui cherche la bonne route trouve la liste sans documentation externe.
 app.use((req, res) => res.status(404).json({
     error: 'Route inconnue',
-    routes: ['GET /supext/v1/sante', 'GET /supext/v1/sante/{reseau|internet|pare_feu|lan}', 'GET /supext/v1', 'GET /supext/healthz'],
+    routes: ['GET /supext/v1/sante', 'GET /supext/v1/sante/{reseau|internet|pare_feu|lan|applications}', 'GET /supext/v1', 'GET /supext/healthz'],
     authentification: 'en-tête X-API-Key: spx_… (ou Authorization: Bearer spx_…)',
 }));
 
