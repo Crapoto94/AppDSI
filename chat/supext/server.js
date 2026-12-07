@@ -186,7 +186,12 @@ app.get(['/supext', '/supext/', '/supext/v1'], requireClient, (req, res) => res.
     cache_secondes: CACHE_MS / 1000,
 }));
 
-app.use((req, res) => res.status(404).json({ error: 'not_found' }));
+// 404 explicite : un client qui cherche la bonne route trouve la liste sans documentation externe.
+app.use((req, res) => res.status(404).json({
+    error: 'Route inconnue',
+    routes: ['GET /supext/v1/sante', 'GET /supext/v1/sante/{reseau|internet|pare_feu|lan}', 'GET /supext/v1', 'GET /supext/healthz'],
+    authentification: 'en-tête X-API-Key: spx_… (ou Authorization: Bearer spx_…)',
+}));
 
 app.listen(PORT, HOST, () => {
     console.log(`[supext] écoute ${HOST}:${PORT}, backend ${BACKEND_URL || '(non défini)'}, ${CLIENTS.size} clé(s) client, ` +

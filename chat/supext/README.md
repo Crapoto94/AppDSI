@@ -110,7 +110,7 @@ curl -H "X-API-Key: spx_…" https://chat.ivry94.fr/supext/v1/sante
 
 `Authorization: Bearer spx_…` est aussi accepté. Les réponses sont en cache 30 s
 (`SUPEXT_CACHE_SECONDS`, en-tête `X-Cache`) : inutile d'interroger plus souvent.
-nginx limite à 2 requêtes/s par IP. Si le DSIHUB est injoignable : `502` avec
+nginx limite à 5 requêtes/s par IP cliente (rafale de 20) ; au-delà : `429`. Si le DSIHUB est injoignable : `502` avec
 `"feu_global": "gris"`.
 
 `SUPEXT_CORS_ORIGINS` n'est à renseigner que si un navigateur appelle directement
