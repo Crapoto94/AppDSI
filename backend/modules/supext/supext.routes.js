@@ -17,12 +17,15 @@
  *   - applications : health checks de Studio IRS (/health-checks), un feu par application ;
  *                une application ajoutée dans Studio IRS apparaît automatiquement.
  *   - api : disponibilité des API définies dans le DSIHUB (supext.apis.js), un feu par API.
+ *   - serveurs, postes, sauvegardes, virtualisation, bases_de_donnees, securite : vue globale
+ *                du SI lue dans Studio IRS (supext.si.js).
  */
 const express = require('express');
 const { pgDb } = require('../../shared/database');
 const live = require('../reseau/reseau.live');
 const studioIrs = require('../../shared/studio_irs');
 const { mesurerApis } = require('./supext.apis');
+const { indicateursSi, IDS_SI } = require('./supext.si');
 
 const router = express.Router();
 
@@ -279,8 +282,10 @@ async function indicateurApis() {
 
 const ORDRE = { rouge: 3, orange: 2, gris: 1, vert: 0 };
 const tousLesIndicateurs = async () => {
-    const [reseau, irs, applis, api] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis()]);
-    return [reseau, ...irs, applis, api];
+    const [reseau, irs, applis, api, si] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis(), indicateursSi()]);
+    // Ordre d'affichage : infrastructure, réseau, services, puis sécurité.
+    const parId = Object.fromEntries(si.map((i) => [i.id, i]));
+    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.bases_de_donnees, parId.securite].filter(Boolean);
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
@@ -301,9 +306,10 @@ router.get('/sante/:id', async (req, res) => {
         const id = req.params.id;
         const indicateurs = id === 'reseau' ? [await indicateurReseau()]
             : id === 'applications' ? [await indicateurApplications()]
-            : id === 'api' ? [await indicateurApis()] : await indicateursStudioIrs();
+            : id === 'api' ? [await indicateurApis()]
+            : IDS_SI.includes(id) ? await indicateursSi() : await indicateursStudioIrs();
         const ind = indicateurs.find((i) => i.id === id);
-        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', ...indicateurs.map((i) => i.id), 'applications', 'api'] });
+        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', 'internet', 'pare_feu', 'lan', 'applications', 'api', ...IDS_SI] });
         res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...ind });
     } catch (e) {
         console.error('[supext] /sante/:id :', e.message);

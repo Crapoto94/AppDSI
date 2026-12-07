@@ -22,7 +22,7 @@ fixe, un périmètre minimal (agrégats seulement) et du cache.
 | Route | Rôle |
 |---|---|
 | `GET /supext/v1/sante` | tous les indicateurs + `feu_global` (le pire) |
-| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications`, `api` |
+| `GET /supext/v1/sante/{id}` | un indicateur : `reseau`, `internet`, `pare_feu`, `lan`, `applications`, `api`, `serveurs`, `postes`, `sauvegardes`, `virtualisation`, `bases_de_donnees`, `securite` |
 | `GET /supext/v1` | description du service |
 | `GET /supext/healthz` | vivacité, sans authentification ni donnée |
 
@@ -93,6 +93,19 @@ Source : *Supervision → Health checks* de Studio IRS (`/api/external/v1/health
 Feu de l'indicateur : rouge si une application est hors ligne, orange si une est dégradée,
 gris si une est inconnue. Publiés : nom, état, dernière mesure — jamais l'URL contrôlée.
 Les certificats (expiration) ne sont pas encore exposés par l'API externe de Studio IRS.
+
+## Vue globale du SI (Studio IRS : `dashboard/summary` et `hosts`, lecture gardée 60 s)
+
+| Indicateur | Contenu (`details`) | Feu |
+|---|---|---|
+| `serveurs` | total, en ligne, % ; Windows / Linux ; `serveurs_hors_ligne` (nom, OS, dernière vue) | rouge : un serveur tombé depuis < 24 h ; orange : hors ligne depuis plus longtemps |
+| `postes` | total, allumés, % ; Windows 10 / 11 ; `parcs` (Support Postes, Ecoles…) | orange : postes encore sous Windows 10 (un poste éteint n'est pas une anomalie) |
+| `sauvegardes` | réussies / en échec sur 24 h ; jobs Veeam OK / en échec | rouge : job Veeam en échec ou > 25 % d'échecs ; orange : au moins un échec |
+| `virtualisation` | VM vSphere allumées / éteintes ; conteneurs Docker actifs / arrêtés / en mauvaise santé | orange : conteneur en mauvaise santé |
+| `bases_de_donnees` | bases supervisées, joignables, injoignables | rouge : une base injoignable |
+| `securite` | alertes, incidents (dont SOC), vulnérabilités, correctifs en attente, score de conformité, anomalies UEBA, SLA en dépassement | rouge : incident critique ou événement SIEM critique ; orange : alerte critique |
+
+Serveurs = Windows Server + Linux ; postes = Windows 10/11. Ni IP, ni MAC, ni utilisateur, ni numéro de série publiés.
 
 ## Indicateur `api` (API définies dans le DSIHUB)
 
