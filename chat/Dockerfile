@@ -28,7 +28,7 @@ FROM nginx:alpine
 RUN apk add --no-cache nodejs su-exec
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY --from=mcpdeps /mcp/node_modules /opt/mcp/node_modules
-COPY mcp/package.json mcp/server.js mcp/trace.js /opt/mcp/
+COPY mcp/package.json mcp/server.js mcp/trace.js mcp/login-page.js /opt/mcp/
 COPY --from=supextdeps /supext/node_modules /opt/supext/node_modules
 COPY supext/package.json supext/server.js supext/trace.js /opt/supext/
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
