@@ -178,6 +178,19 @@ const STATUS_NAMES: Record<number, string> = {
   4: 'En attente', 5: 'Résolu', 6: 'Clos', 7: 'Clos', 8: 'Rejeté'
 };
 
+// Miroir de CALL_OUTCOMES (backend/modules/tickets/services/qualification.service.js) :
+// les appels sont lus depuis l'historique (action « call_logged », new_value = résultat).
+const CALL_OUTCOME_LABELS: Record<string, string> = {
+  joint: 'Utilisateur joint',
+  non_joint: 'Non joint (pas de réponse)',
+  message: 'Message laissé',
+};
+const CALL_OUTCOME_COLORS: Record<string, string> = {
+  joint: '#15803d',
+  non_joint: '#b91c1c',
+  message: '#b45309',
+};
+
 const VALID_TRANSITIONS: Record<number, { to: number; label: string; color: string }[]> = {
   1: [{ to: 3, label: 'Prendre en charge', color: '#f59e0b' }],
   2: [{ to: 3, label: 'Prendre en charge', color: '#f59e0b' }, { to: 1, label: 'Réinitialiser', color: '#64748b' }],
@@ -289,12 +302,13 @@ export default function TicketDetail() {
   const [ticketTasks, setTicketTasks] = useState<any[]>([]);
   const taskPendingRef = React.useRef<Set<number>>(new Set());
   const taskMutationRef = React.useRef(0);
-  // Bascule d'affichage de la section "Activité" : tâches, changements de statut et
-  // assignations. Désactivées par défaut ; l'état est mémorisé par utilisateur.
+  // Bascule d'affichage de la section "Activité" : tâches, changements de statut,
+  // assignations et appels. Désactivées par défaut ; l'état est mémorisé par utilisateur.
   const activityTogglesKey = `ticket_activity_toggles_${user?.username || 'anon'}`;
   const [showActivityTasks, setShowActivityTasks] = useState(false);
   const [showActivityStatus, setShowActivityStatus] = useState(false);
   const [showActivityAssignments, setShowActivityAssignments] = useState(false);
+  const [showActivityCalls, setShowActivityCalls] = useState(false);
   const togglesLoadedRef = useRef<string | null>(null);
   const togglesSkipSaveRef = useRef(false);
   // Chargement initial + rechargement quand la clé utilisateur change (user charge async).
@@ -309,15 +323,18 @@ export default function TicketDetail() {
         setShowActivityTasks(p.tasks === true);
         setShowActivityStatus(p.status === true);
         setShowActivityAssignments(p.assignments === true);
+        setShowActivityCalls(p.calls === true);
       } else {
         setShowActivityTasks(false);
         setShowActivityStatus(false);
         setShowActivityAssignments(false);
+        setShowActivityCalls(false);
       }
     } catch {
       setShowActivityTasks(false);
       setShowActivityStatus(false);
       setShowActivityAssignments(false);
+      setShowActivityCalls(false);
     }
   }, [activityTogglesKey]);
   // Persistance par utilisateur : sauvegarde à chaque changement des toggles.
@@ -332,10 +349,11 @@ export default function TicketDetail() {
     try {
       localStorage.setItem(activityTogglesKey, JSON.stringify({
         tasks: showActivityTasks, status: showActivityStatus, assignments: showActivityAssignments,
+        calls: showActivityCalls,
       }));
     } catch { /* ignore */ }
-  }, [activityTogglesKey, showActivityTasks, showActivityStatus, showActivityAssignments]);
-  // Fusion commentaires + événements de la timeline (assignation / statut) pour la
+  }, [activityTogglesKey, showActivityTasks, showActivityStatus, showActivityAssignments, showActivityCalls]);
+  // Fusion commentaires + événements de la timeline (assignation / statut / appel) pour la
   // section "Activité", triés du plus récent au plus ancien (même sens que les commentaires).
   const activityItems = useMemo(() => {
     const seen = new Map<string, any>();
@@ -347,7 +365,7 @@ export default function TicketDetail() {
     if (!isCommentEmpty(ticket?.solution || '')) solutionTexts.push(String(ticket.solution));
     const isSolutionText = (content: any) => solutionTexts.some((text: string) => sameMessageText(content, text));
 
-    const items: { kind: 'comment' | 'event' | 'task'; ts: number; c?: any; h?: any; t?: any }[] = [
+    const items: { kind: 'comment' | 'event' | 'task' | 'call'; ts: number; c?: any; h?: any; t?: any }[] = [
       ...comments.map((c: any) => {
         const alreadySent = c.sent_to_user === 1 || c.sent_to_user === true;
         // Résolution publiée depuis la zone de réponse avant l'historisation des
@@ -368,6 +386,13 @@ export default function TicketDetail() {
           || (showActivityAssignments && (h.action === 'assigned' || h.action === 'assigned_group'))
         ))
         .map((h: any) => ({ kind: 'event' as const, ts: h.created_at ? new Date(h.created_at).getTime() : 0, h })),
+      // Appels tracés (bouton « 📞 Appel ») : ils viennent aussi de l'historique, mais se
+      // rendent en ligne compacte (comme les tâches) plutôt qu'en événement centré.
+      ...(showActivityCalls
+        ? history
+          .filter(h => h.action === 'call_logged')
+          .map(h => ({ kind: 'call' as const, ts: h.created_at ? new Date(h.created_at).getTime() : 0, h }))
+        : []),
     ];
     // Résolutions antérieures à la création d'un followup (modale historique) :
     // l'événement « solved » contient le texte de la solution mais aucun message
@@ -415,7 +440,7 @@ export default function TicketDetail() {
     }
     items.sort((a, b) => b.ts - a.ts);
     return items;
-  }, [comments, history, ticketTasks, ticket?.solution, showActivityTasks, showActivityStatus, showActivityAssignments]);
+  }, [comments, history, ticketTasks, ticket?.solution, showActivityTasks, showActivityStatus, showActivityAssignments, showActivityCalls]);
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<number>>(new Set());
   const [taskNotes, setTaskNotes] = useState<Record<number, any[]>>({});
   const [taskNoteInput, setTaskNoteInput] = useState<Record<number, string>>({});
@@ -2717,6 +2742,7 @@ export default function TicketDetail() {
                     const taskCount = showActivityTasks ? activityItems.filter((it: any) => it.kind === 'task').length : 0;
                     const statusCount = showActivityStatus ? history.filter((h: any) => h.action === 'status_changed').length : 0;
                     const assignmentCount = showActivityAssignments ? history.filter((h: any) => h.action === 'assigned' || h.action === 'assigned_group').length : 0;
+                    const callCount = showActivityCalls ? history.filter(h => h.action === 'call_logged').length : 0;
                     return (
                       <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
                         {commentCount > 0 && (
@@ -2759,6 +2785,16 @@ export default function TicketDetail() {
                             👤{assignmentCount}
                           </span>
                         )}
+                        {showActivityCalls && callCount > 0 && (
+                          <span style={{
+                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                            minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px',
+                            fontSize: 10, fontWeight: 600, gap: 2,
+                            background: '#ccfbf1', color: '#0f766e'
+                          }} title={`${callCount} appel${callCount > 1 ? 's' : ''} tracé${callCount > 1 ? 's' : ''}`}>
+                            📞{callCount}
+                          </span>
+                        )}
                       </div>
                     );
                   })()}
@@ -2799,6 +2835,18 @@ export default function TicketDetail() {
                       color: showActivityAssignments ? '#4f46e5' : '#a1a1aa',
                     }}>
                     <span style={{ fontSize: 11, lineHeight: 1 }}>👤</span> Assigné
+                  </button>
+                  <button
+                    onClick={() => setShowActivityCalls(v => !v)}
+                    title={showActivityCalls ? 'Masquer les appels tracés' : 'Afficher les appels tracés'}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 4,
+                      padding: '3px 8px', borderRadius: 999, cursor: 'pointer',
+                      fontSize: 10, fontWeight: 600, border: '1px solid #e4e4e7',
+                      background: showActivityCalls ? '#eef2ff' : '#fafafa',
+                      color: showActivityCalls ? '#4f46e5' : '#a1a1aa',
+                    }}>
+                    <span style={{ fontSize: 11, lineHeight: 1 }}>📞</span> Appels
                   </button>
                 </div>
               </div>
@@ -2918,6 +2966,40 @@ export default function TicketDetail() {
                               }}>
                               📅 {formatDateParis(task.echeance)}
                             </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (item.kind === 'call') {
+                    // Appel tracé depuis le bouton « 📞 Appel » : même gabarit que la tâche
+                    // (une ligne d'auteur + une ligne teintée) pour ne pas gonfler le fil.
+                    const h = item.h;
+                    const outcome = CALL_OUTCOME_LABELS[h.new_value] || h.new_value;
+                    const outcomeColor = CALL_OUTCOME_COLORS[h.new_value] || '#1e40af';
+                    const callNoteText = !isCommentEmpty(h.comment || '') ? decodeHtml(String(h.comment)) : null;
+                    const callAuthor = (h.user_name || '').trim();
+                    return (
+                      <div key={`call-${h.id || i}`} style={{ margin: '2px 0' }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 2, flexWrap: 'wrap' }}>
+                          {callAuthor ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#18181b' }}>
+                              <span style={{ fontSize: 11, lineHeight: 1 }}>📞</span>
+                              <span title={callAuthor} style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{callAuthor}</span>
+                              <span style={{ fontSize: 10, color: '#a1a1aa', fontWeight: 400 }}>a tracé un appel</span>
+                              <AgentPresenceBadge name={callAuthor} size={11} />
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 12, fontWeight: 600, color: '#18181b' }}>📞 Appel</span>
+                          )}
+                          <span style={{ fontSize: 11, color: '#a1a1aa', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
+                            {h.created_at ? formatDateTime(h.created_at) : ''}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 10px', background: '#f0fdfa', border: '1px solid #5eead4', borderRadius: 8, fontSize: 12, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 600, color: outcomeColor, flexShrink: 0 }}>{outcome}</span>
+                          {callNoteText && (
+                            <span style={{ color: '#64748b', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'break-word' }}>· {callNoteText}</span>
                           )}
                         </div>
                       </div>
@@ -3739,7 +3821,7 @@ export default function TicketDetail() {
                       {h.action === 'qualified' && '🔍 Qualifié par le SSD'}
                       {h.action === 'unqualified' && '↩️ Qualification SSD retirée'}
                       {h.action === 'escalation_forced' && `⚠️ Escalade forcée sans qualification${h.new_value ? ' → ' + h.new_value : ''}`}
-                      {h.action === 'call_logged' && `📞 Appel : ${({ joint: 'utilisateur joint', non_joint: 'non joint', message: 'message laissé' } as Record<string, string>)[h.new_value] || h.new_value}`}
+                      {h.action === 'call_logged' && `📞 Appel : ${(CALL_OUTCOME_LABELS[h.new_value] || h.new_value).toLowerCase()}`}
                       {!['call_logged','created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed','qualified','unqualified','escalation_forced'].includes(h.action) && h.action}
                     </div>
                     {h.created_at && (
