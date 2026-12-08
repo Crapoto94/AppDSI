@@ -11,6 +11,8 @@
  * Feu : rouge dès qu'un ticket majeur est ouvert, vert sinon ; gris si la base est illisible.
  * Publiés : des nombres, et pour chaque ticket majeur ouvert (details.majeurs_liste) son titre,
  * le nom de son demandeur, sa date d'ouverture et son état — choix explicite de la DSI (7/12/2026).
+ * Les 10 derniers tickets créés (details.derniers_tickets), tous statuts : titre, date, état et feu,
+ * SANS le demandeur (le nom n'est publié que pour les majeurs).
  * Ni e-mail, ni description, ni numéro de ticket.
  */
 const { pgDb } = require('../../shared/database');
@@ -41,11 +43,24 @@ async function indicateurTickets() {
             WHERE ${MAJEUR}
             ORDER BY t.date_creation DESC
             LIMIT 50`);
+        const derniers = await pgDb.all(`
+            SELECT t.title AS n_titre, t.date_creation AS n_ouvert_le, s.label AS n_etat,
+                   CASE WHEN ${MAJEUR} THEN 'rouge' WHEN ${OUVERTS} THEN 'orange' ELSE 'vert' END AS n_feu
+            FROM hub_tickets.tickets t
+            LEFT JOIN hub_tickets.ticket_status s ON s.id::text = t.status::text
+            ORDER BY t.date_creation DESC NULLS LAST
+            LIMIT 10`);
         // Alias préfixés « n_ » : la couche pgDb réécrit certains mots nus (ex. « backlog » → « hub.backlog »).
         const d = Object.fromEntries(Object.entries(r || {}).map(([k, v]) => [k.replace(/^n_/, ''), Number(v) || 0]));
         d.majeurs_liste = liste.map((x) => ({
             titre: x.n_titre || '(sans titre)', demandeur: x.n_demandeur || null,
             ouvert_le: x.n_ouvert_le ? new Date(x.n_ouvert_le).toISOString() : null, etat: x.n_etat || null, feu: 'rouge',
+        }));
+        // 10 derniers tickets créés, tous statuts : rouge si majeur ouvert, orange si ouvert, vert si traité.
+        d.derniers_tickets = derniers.map((x) => ({
+            titre: x.n_titre || '(sans titre)',
+            ouvert_le: x.n_ouvert_le ? new Date(x.n_ouvert_le).toISOString() : null, etat: x.n_etat || null,
+            feu: x.n_feu || 'vert',
         }));
         return {
             ...base, feu: d.majeurs > 0 ? 'rouge' : 'vert', donnees_du: new Date().toISOString(),
