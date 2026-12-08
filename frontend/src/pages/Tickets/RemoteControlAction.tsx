@@ -1,25 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
+import { useAuth } from '../../contexts/AuthContext';
+import { isHubAdmin, startRemoteSession, type Poste, type Session } from './remoteControl';
 
 // Action « Prise en main à distance » : liste les postes suivis par Studio IRS et ouvre la session DANS le DSIHub.
 // Le backend se connecte à Studio IRS avec un compte de service (Admin → API externes → « Studio IRS — compte de
 // prise en main ») et relaie l'écran par websocket (backend/shared/studio_irs_remote.js). Studio IRS et son agent
 // gardent la main sur le consentement de l'utilisateur du poste, le bandeau affiché sur le poste et le journal.
-interface Poste {
-  id: string;
-  name: string;
-  fqdn: string;
-  os: string;
-  status: string;
-  lastSeenAt: string | null;
-  url: string;
-}
-
-interface Session { poste: Poste; control: boolean; session: string; wsPath: string }
-
+// Réservé aux administrateurs du DSIHub ; chaque demande est inscrite au registre (hub.remote_control_log).
 export default function RemoteControlAction() {
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const [registre, setRegistre] = useState(false);
   const [postes, setPostes] = useState<Poste[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,10 +37,7 @@ export default function RemoteControlAction() {
   const start = async (p: Poste) => {
     setStarting(p.id); setError('');
     try {
-      const tk = localStorage.getItem('token');
-      const r = await axios.post(`/api/tickets/auto-actions/studio-irs/postes/${p.id}/session`, { control: !observe, reason: reason.trim() },
-        { headers: { Authorization: `Bearer ${tk}` } });
-      setLive({ poste: p, control: !observe, session: r.data.session, wsPath: r.data.wsPath });
+      setLive(await startRemoteSession(p, !observe, reason));
     } catch (e: unknown) {
       setError((axios.isAxiosError(e) && e.response?.data?.message) || 'Impossible de démarrer la prise en main.');
     } finally { setStarting(''); }
@@ -56,6 +46,8 @@ export default function RemoteControlAction() {
   const q = query.trim().toLowerCase();
   const found = postes.filter(p => !q || `${p.name} ${p.fqdn} ${p.os}`.toLowerCase().includes(q))
     .sort((a, b) => (a.status === 'online' ? 0 : 1) - (b.status === 'online' ? 0 : 1) || a.name.localeCompare(b.name));
+
+  if (!isHubAdmin(user)) return null;
 
   return (
     <>
@@ -74,10 +66,14 @@ export default function RemoteControlAction() {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div style={{ background: '#fff', borderRadius: 16, width: 600, maxWidth: '100%', maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 12px 40px rgba(0,0,0,0.18)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 22px', borderBottom: '1px solid #f1f5f9' }}>
-              <div style={{ flex: 1, fontWeight: 700, fontSize: 16, color: '#0f172a' }}>🖥️ Prise en main à distance</div>
+              <div style={{ flex: 1, fontWeight: 700, fontSize: 16, color: '#0f172a' }}>{registre ? '📋 Registre des prises en main' : '🖥️ Prise en main à distance'}</div>
+              <button onClick={() => setRegistre(r => !r)}
+                style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12, color: '#475569' }}>
+                {registre ? '← Postes' : '📋 Registre'}
+              </button>
               <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 20, color: '#94a3b8' }}>✕</button>
             </div>
-            <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
+            {registre ? <Registre /> : <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
               <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="🔍 Nom du poste…"
                 style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, marginBottom: 10, outline: 'none' }} />
               <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Motif (facultatif, ex. n° de ticket) — inscrit au journal Studio IRS"
@@ -112,7 +108,7 @@ export default function RemoteControlAction() {
                 );
               })}
               {found.length > 100 && <div style={{ fontSize: 12, color: '#94a3b8' }}>100 premiers postes affichés sur {found.length} : précisez la recherche.</div>}
-            </div>
+            </div>}
           </div>
         </div>,
         document.body,
@@ -123,18 +119,78 @@ export default function RemoteControlAction() {
   );
 }
 
+// ── Registre des prises en main ──────────────────────────────────────────────────────────────────────────────
+interface LigneRegistre {
+  id: number; started_at: string; displayed_at: string | null; ended_at: string | null;
+  operator_username: string; operator_name: string | null; host_name: string | null; host_id: string;
+  control: boolean; reason: string | null; consent: string | null; status: string; error: string | null; duree_s: number | null;
+}
+const STATUTS: Record<string, [string, string, string]> = {
+  demandee: ['Demandée', '#e0f2fe', '#075985'], en_attente: ["En attente de l'accord", '#fef3c7', '#92400e'],
+  en_cours: ['En cours', '#dcfce7', '#166534'], terminee: ['Terminée', '#f1f5f9', '#334155'],
+  refusee: ['Refusée', '#fee2e2', '#991b1b'], expiree: ['Sans réponse', '#fee2e2', '#991b1b'],
+  non_ouverte: ['Non ouverte', '#f1f5f9', '#64748b'], interrompue: ['Interrompue', '#fef3c7', '#92400e'],
+  echec: ['Échec', '#fee2e2', '#991b1b'],
+};
+const duree = (sec: number | null) => (sec == null || sec < 0 ? '' : sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')}`);
+
+function Registre() {
+  const [rows, setRows] = useState<LigneRegistre[]>([]);
+  const [q, setQ] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(async () => {
+      setLoading(true); setError('');
+      try {
+        const r = await axios.get('/api/tickets/auto-actions/studio-irs/registre', { params: { q }, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+        setRows(r.data || []);
+      } catch (e: unknown) { setError((axios.isAxiosError(e) && e.response?.data?.message) || 'Registre indisponible.'); }
+      finally { setLoading(false); }
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
+  return (
+    <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
+      <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Poste ou agent…"
+        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, marginBottom: 10, outline: 'none' }} />
+      {loading && <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8' }}>Chargement…</div>}
+      {error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 14px', color: '#dc2626', fontSize: 13 }}>{error}</div>}
+      {!loading && !error && rows.length === 0 && <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8', fontSize: 13 }}>Aucune prise en main enregistrée.</div>}
+      {rows.map(r => {
+        const [lib, bg, fg] = STATUTS[r.status] || [r.status, '#f1f5f9', '#334155'];
+        return (
+          <div key={r.id} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', marginBottom: 6, fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <strong style={{ color: '#0f172a', fontSize: 13 }}>{r.host_name || r.host_id}</strong>
+              <span style={{ color: '#64748b' }}>par {r.operator_name || r.operator_username}</span>
+              <span style={{ marginLeft: 'auto', padding: '2px 7px', borderRadius: 4, fontSize: 10, fontWeight: 700, background: bg, color: fg }}>{lib}</span>
+            </div>
+            <div style={{ color: '#64748b', marginTop: 3 }}>
+              {new Date(r.started_at).toLocaleString('fr-FR')} · {r.control ? 'contrôle' : 'observation'}
+              {r.ended_at && duree(r.duree_s) ? ` · ${r.displayed_at ? 'durée' : 'après'} ${duree(r.duree_s)}` : ''}
+              {r.reason ? ` · motif : ${r.reason}` : ''}
+            </div>
+            {r.error && <div style={{ color: '#b91c1c', marginTop: 3 }}>{r.error}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── Visualiseur (même protocole que RemoteControlAgentViewer de Studio IRS) ─────────────────────────────────────
 interface Monitor { i: number; label: string; primary: boolean; w: number; h: number }
 type Consent = 'pending' | 'granted' | 'denied' | 'expired' | 'not_required' | '';
 const CONSENT_TEXT: Record<string, string> = {
-  pending: "En attente du consentement de l'utilisateur…",
-  granted: "Consentement accordé par l'utilisateur",
-  denied: "L'utilisateur a refusé la prise en main",
-  expired: "Pas de réponse de l'utilisateur : demande expirée",
-  not_required: 'Aucune session utilisateur ouverte sur le poste',
+  pending: "En attente de l'accord de l'utilisateur du poste…",
+  granted: "Accord donné par l'utilisateur, affichage de l'écran…",
+  denied: "L'utilisateur a refusé la prise en main.",
+  expired: "L'utilisateur n'a pas répondu : la demande a expiré.",
+  not_required: 'Aucune session ouverte sur le poste : affichage direct.',
 };
 
-function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
+export function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
   const control = s.control;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -168,13 +224,21 @@ function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
   }, [fit]);
 
   useEffect(() => {
+    // Ouverture différée : en développement, React (StrictMode) monte deux fois le composant. Sans ce délai, le premier
+    // websocket consommait le ticket à usage unique puis était fermé aussitôt (ce qui coupait la session Studio IRS),
+    // et le second était refusé : « Connexion interrompue ».
+    let ws: WebSocket | null = null;
+    const timer = window.setTimeout(() => connect(), 0);
+    const connect = () => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}${s.wsPath}?session=${encodeURIComponent(s.session)}`);
-    ws.binaryType = 'arraybuffer';
-    wsRef.current = ws;
+    const sock = new WebSocket(`${proto}//${window.location.host}${s.wsPath}?session=${encodeURIComponent(s.session)}`);
+    ws = sock;
+    sock.binaryType = 'arraybuffer';
+    wsRef.current = sock;
+    let opened = false;
     const queue: ArrayBuffer[] = [];
     let waitFull = false, decoding = false, isLive = false;
-    const askFull = () => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'keyframe' })); };
+    const askFull = () => { if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'keyframe' })); };
 
     const drawFull = async (data: ArrayBuffer) => {
       const bmp = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
@@ -215,9 +279,15 @@ function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
       decoding = false;
     };
 
-    ws.onclose = () => setStatus(st => (st === 'error' ? st : 'closed'));
-    ws.onerror = () => { setStatus('error'); setInfo(i => i || 'Connexion interrompue.'); };
-    ws.onmessage = (ev) => {
+    sock.onopen = () => { opened = true; };
+    sock.onclose = () => setStatus(st => (st === 'error' ? st : 'closed'));
+    sock.onerror = () => {
+      setStatus('error');
+      setInfo(i => i || (opened
+        ? 'La liaison avec le poste a été coupée.'
+        : "La session n'a pas pu être ouverte (ticket expiré ou déjà utilisé). Relancez la prise en main."));
+    };
+    sock.onmessage = (ev) => {
       if (typeof ev.data === 'string') {
         try {
           const msg = JSON.parse(ev.data);
@@ -245,7 +315,8 @@ function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
       queue.push(data);
       if (!decoding) void drain();
     };
-    return () => { ws.close(); wsRef.current = null; };
+    };
+    return () => { window.clearTimeout(timer); ws?.close(); wsRef.current = null; };
   }, [s.session, s.wsPath, fit]);
 
   const send = (o: Record<string, unknown>) => {
@@ -304,11 +375,14 @@ function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
   const toggleFullscreen = () => { if (!document.fullscreenElement) rootRef.current?.requestFullscreen?.(); else document.exitFullscreen?.(); };
   const close = () => { wsRef.current?.close(); if (document.fullscreenElement) document.exitFullscreen?.(); onClose(); };
 
-  const statusText = status === 'connecting'
-    ? (consent === 'pending' ? CONSENT_TEXT.pending : "Connexion… (l'agent ouvre la session)")
-    : status === 'live' ? (info || 'En direct')
-    : status === 'closed' ? (consent && consent !== 'granted' && consent !== 'not_required' ? CONSENT_TEXT[consent] : 'Session fermée')
+  // Texte d'état : la réponse de l'utilisateur prime sur l'état technique de la liaison.
+  const refus = consent === 'denied' || consent === 'expired';
+  const statusText = status === 'live' ? (info || 'En direct')
+    : refus ? CONSENT_TEXT[consent]
+    : status === 'connecting' ? (consent ? CONSENT_TEXT[consent] : 'Demande envoyée au poste, ouverture de la session…')
+    : status === 'closed' ? 'Session terminée.'
     : (info || 'Erreur');
+  const icone = status === 'error' && !refus ? '⚠️' : refus ? '🚫' : status === 'closed' ? '⏹' : consent === 'pending' ? '🙋' : '⏳';
 
   return (
     <div ref={rootRef} style={{ position: 'fixed', inset: 0, zIndex: 10001, display: 'flex', flexDirection: 'column', background: '#000' }}>
@@ -345,9 +419,9 @@ function RemoteViewer({ s, onClose }: { s: Session; onClose: () => void }) {
       <div ref={boxRef} style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: actual ? 'auto' : 'hidden', display: 'flex', position: 'relative' }}>
         {status !== 'live' && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, color: '#cbd5e1', textAlign: 'center', padding: 24 }}>
-            <div style={{ fontSize: 40 }}>{status === 'error' ? '⚠️' : status === 'closed' ? '⏹' : '⏳'}</div>
+            <div style={{ fontSize: 40 }}>{icone}</div>
             <div style={{ fontSize: 15, fontWeight: 600, color: '#f8fafc' }}>{statusText}</div>
-            {status === 'connecting' && consent === 'pending' && (
+            {status === 'connecting' && consent === 'pending' && !refus && (
               <div style={{ fontSize: 13, maxWidth: 440 }}>Une demande s'est affichée sur le poste. L'écran apparaîtra dès que l'utilisateur l'accepte ; sans réponse, la demande expire.</div>
             )}
             {(status === 'closed' || status === 'error') && (

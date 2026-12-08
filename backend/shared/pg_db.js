@@ -6825,13 +6825,40 @@ async function setupPgDbFull() {
         VALUES ('studio_irs_operateur', 'Studio IRS — compte de prise en main', '', '', '', '', FALSE)
         ON CONFLICT (key) DO NOTHING
       `);
-      // Sophos Central (quarantaine e-mail, action /tickets) : header_name = Client ID, api_key = Client secret
-      // (identifiants d'API créés dans Sophos Central → Paramètres globaux → Gestion des identifiants d'API).
-      // Voir shared/sophos_central.js.
+      // Registre des prises en main à distance (action /tickets, shared/studio_irs_remote.js) : une ligne par demande.
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS hub.remote_control_log (
+          id SERIAL PRIMARY KEY,
+          started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          displayed_at TIMESTAMPTZ,
+          ended_at TIMESTAMPTZ,
+          operator_username TEXT NOT NULL,
+          operator_name TEXT,
+          host_id TEXT NOT NULL,
+          host_name TEXT,
+          control BOOLEAN NOT NULL DEFAULT TRUE,
+          reason TEXT,
+          studio_session_id TEXT,
+          consent TEXT,
+          status TEXT NOT NULL,
+          error TEXT,
+          client_ip TEXT
+        )
+      `);
+      await client.query(`CREATE INDEX IF NOT EXISTS idx_remote_control_log_started ON hub.remote_control_log (started_at DESC)`);
+      // Quarantaine Sophos (action /tickets) : TOUJOURS via l'APM, qui détient les identifiants Sophos Central et relaie
+      // l'API Email v1 sous /api/v1/sophos/email. base_url / api_key vides = ceux de la carte APM (apm_ai) ; la clé doit
+      // avoir les permissions sophos_read et sophos_quarantine. Voir shared/sophos_central.js.
       await client.query(`
         INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name, enabled)
-        VALUES ('sophos_central', 'Sophos Central — quarantaine e-mail', 'https://api.central.sophos.com', '/email/v1/quarantine/messages', '', '', FALSE)
+        VALUES ('sophos_central', 'Sophos — quarantaine e-mail (via APM)', '', '/api/v1/sophos/email', '', 'X-API-KEY', FALSE)
         ON CONFLICT (key) DO NOTHING
+      `);
+      // Première version (appel direct de Sophos Central) : bascule vers l'APM si elle n'a jamais été renseignée.
+      await client.query(`
+        UPDATE hub.infra_apis SET label = 'Sophos — quarantaine e-mail (via APM)', base_url = '', endpoint = '/api/v1/sophos/email',
+               header_name = 'X-API-KEY', updated_at = NOW()
+         WHERE key = 'sophos_central' AND base_url = 'https://api.central.sophos.com' AND COALESCE(api_key, '') = ''
       `);
 
       // ── Seed v2 (version-gated) ────────────────────────────────────

@@ -20,6 +20,7 @@ import {
   ArrowLeftRight, Rocket, Package, Timer, TrendingUp, Edit2, Eye, ZoomIn, ZoomOut,
   Download, ExternalLink, Image, Server, Signal,
 } from 'lucide-react';
+import RemoteControlIcon from '../components/RemoteControlIcon';
 
 // ─── Constantes ─────────────────────────────────────────────────────────────
 const TYPES = [
@@ -1150,6 +1151,7 @@ const ParcInformatiqueContent: React.FC = () => {
                             {(type === 'ordinateurs' || (isTous && r.type_key === 'ordinateurs')) &&
                               <AdSeenDot lastContact={r.last_contact} lastUser={r.ad_last_user} />}
                             {v(r.name)}
+                            {(type === 'ordinateurs' || (isTous && r.type_key === 'ordinateurs')) && <RemoteControlIcon name={r.name} />}
                             {r.is_deleted && (
                               <span title="Fiche mise à la corbeille dans GLPI (état « Mis au rebut »…)" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '1px 6px', borderRadius: 5, fontSize: '.68rem', fontWeight: 700 }}>
                                 Corbeille
@@ -1492,7 +1494,7 @@ const ParcInformatiqueContent: React.FC = () => {
                             <tr key={`${r.type_key}-${r.id}`} onClick={() => openDetail(r.id, r.type_key || 'ordinateurs')}
                               style={{ borderTop: `1px solid ${C.border}`, cursor: 'pointer' }}
                               onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                              <td style={{ padding: '8px 12px', fontWeight: 600, color: C.text }}>{v(r.name)}</td>
+                              <td style={{ padding: '8px 12px', fontWeight: 600, color: C.text }}>{v(r.name)}{r.type_key === 'ordinateurs' && <RemoteControlIcon name={r.name} />}</td>
                               <td style={{ padding: '8px 12px' }}>{r.itemtype_label ? <span style={{ background: '#f1f5f9', color: C.slate, padding: '1px 7px', borderRadius: 5, fontSize: '.76rem', fontWeight: 600 }}>{r.itemtype_label}</span> : v(null)}</td>
                               <td style={{ padding: '8px 12px', color: C.slate }}>{v(r.location)}</td>
                               <td style={{ padding: '8px 12px' }}>{r.state ? <span style={{ background: '#eff6ff', color: C.blue, padding: '1px 7px', borderRadius: 5, fontSize: '.76rem', fontWeight: 600 }}>{r.state}</span> : v(null)}</td>
@@ -1628,7 +1630,7 @@ const ParcInformatiqueContent: React.FC = () => {
                             <tr key={`${r.type_key}-${r.id}`} onClick={() => openDetail(r.id, r.type_key || 'ordinateurs')}
                               style={{ borderTop: `1px solid ${C.border}`, cursor: 'pointer' }}
                               onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                              <td style={{ padding: '8px 12px', fontWeight: 600, color: C.text }}>{v(r.name)}</td>
+                              <td style={{ padding: '8px 12px', fontWeight: 600, color: C.text }}>{v(r.name)}{r.type_key === 'ordinateurs' && <RemoteControlIcon name={r.name} />}</td>
                               <td style={{ padding: '8px 12px' }}>{r.itemtype_label ? <span style={{ background: '#f1f5f9', color: C.slate, padding: '1px 7px', borderRadius: 5, fontSize: '.74rem', fontWeight: 600 }}>{r.itemtype_label}</span> : v(null)}</td>
                               <td style={{ padding: '8px 12px', fontSize: '.8rem' }}>
                                 {r.contact ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -2500,7 +2502,7 @@ const ParcInformatiqueContent: React.FC = () => {
                       <tr key={`${r.id}-${i}`} onClick={() => openDetail(r.id, 'ordinateurs')}
                         style={{ borderTop: `1px solid ${C.border}`, cursor: 'pointer' }}
                         onMouseEnter={e => (e.currentTarget.style.background = '#f8fafc')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                        <td style={{ padding: '8px 14px', fontWeight: 600, color: C.text }}>{v(r.name)}</td>
+                        <td style={{ padding: '8px 14px', fontWeight: 600, color: C.text }}>{v(r.name)}<RemoteControlIcon name={r.name} /></td>
                         <td style={{ padding: '8px 14px', fontFamily: 'monospace', fontSize: '.8rem', color: pcModal.kind === 'dup' ? C.red : C.slate }}>{v(r.serial)}</td>
                         <td style={{ padding: '8px 14px', color: C.slate }}>{v(r.location)}</td>
                         <td style={{ padding: '8px 14px', color: C.slate }}>{v(r.contact || r.user)}</td>
@@ -2967,7 +2969,12 @@ const DetailModal: React.FC<{ detail: any; token: string | null; onClose: () => 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '20px 24px', borderBottom: `1px solid ${C.border}`, background: 'linear-gradient(135deg,#2563eb,#7c3aed)', borderRadius: '18px 18px 0 0', color: '#fff' }}>
           <div>
             <div style={{ fontSize: '.75rem', opacity: .85, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>{detail.label}</div>
-            <div style={{ fontSize: '1.3rem', fontWeight: 900, marginTop: 2 }}>{s.name || `#${s.id || ''}`}</div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 900, marginTop: 2, display: 'flex', alignItems: 'center' }}>
+              {s.name || `#${s.id || ''}`}
+              {(detail.type_key === 'ordinateurs' || /ordinateur/i.test(String(detail.label || ''))) && (
+                <span style={{ background: '#fff', borderRadius: 6, padding: '2px 4px', marginLeft: 8, display: 'inline-flex' }}><RemoteControlIcon name={s.name} size={17} /></span>
+              )}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
               {s.user && <span style={{ fontSize: '.85rem', opacity: .92, display: 'inline-flex', alignItems: 'center', gap: 5 }}><User size={14} /> {s.user}</span>}
               {s.service_date && <span style={{ fontSize: '.78rem', background: 'rgba(255,255,255,.2)', padding: '2px 8px', borderRadius: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CalendarCheck2 size={12} /> Mise en service {s.service_date}</span>}
