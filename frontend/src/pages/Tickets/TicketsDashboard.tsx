@@ -8,6 +8,7 @@ import TicketKanban from './TicketKanban';
 import TicketInbox from './TicketInbox';
 import LiveSessionsPanel from './LiveSessionsPanel';
 import RemoteControlAction from './RemoteControlAction';
+import SophosQuarantineAction from './SophosQuarantineAction';
 import { useAuth } from '../../contexts/AuthContext';
 import { LineChart, Line, ResponsiveContainer, Tooltip } from 'recharts';
 import { useRealtimeNotifications } from '../../hooks/useRealtimeNotifications';
@@ -1094,7 +1095,7 @@ export default function TicketsDashboard() {
           {['superadmin', 'superadmins', 'admin', 'supervisor', 'superviseur', 'technician', 'tech'].includes((resolvedRole ?? user?.role ?? '').toLowerCase().trim()) && (
             <button onClick={() => { setShowAutoActions(true); setAaStep(0); setAaSelected(null); setAaSearch(''); setAaError(''); setAaSuccess(''); setAaAdWarning(''); const tk = localStorage.getItem('token'); axios.get('/api/tickets/auto-actions/settings', { headers: { Authorization: `Bearer ${tk}` } }).then(r => { setAaSettings(r.data); setAaSettingsDraft(r.data); }).catch(() => {}); }}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 18px', border: '1px solid #fbbf24', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
-              ⚡ Actions auto
+              ⚡ Actions
             </button>
           )}
           {['superadmin', 'superadmins', 'admin', 'supervisor', 'superviseur'].includes((resolvedRole ?? user?.role ?? '').toLowerCase().trim()) && (
@@ -2071,7 +2072,7 @@ export default function TicketsDashboard() {
         </div>
       </div>
     )}
-    {/* ── Modal Actions automatiques ─────────────────────────────── */}
+    {/* ── Modal Actions ─────────────────────────────── */}
     {showAutoActions && createPortal(
       <div
         style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
@@ -2087,7 +2088,7 @@ export default function TicketsDashboard() {
             )}
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700, fontSize: 16, color: '#0f172a' }}>
-                {aaStep === 0 ? '⚡ Actions automatiques' : aaStep === 1 ? '🔑 Renouveler mot de passe par SMS' : aaStep === 2 ? '📱 Confirmation et envoi' : aaStep === 4 ? '🛡️ Analyse mail' : aaStep === 5 ? '🔐 Changement de mot de passe' : '🔁 Activer / Désactiver un compte AD'}
+                {aaStep === 0 ? '⚡ Actions' : aaStep === 1 ? '🔑 Renouveler mot de passe par SMS' : aaStep === 2 ? '📱 Confirmation et envoi' : aaStep === 4 ? '🛡️ Analyse mail' : aaStep === 5 ? '🔐 Changement de mot de passe' : '🔁 Activer / Désactiver un compte AD'}
               </div>
               {aaStep === 1 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Sélectionnez le bénéficiaire</div>}
               {aaStep === 2 && aaSelected && <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{aaSelected.prenom || ''} {aaSelected.nom}</div>}
@@ -2177,6 +2178,8 @@ export default function TicketsDashboard() {
                 </button>
 
                 <RemoteControlAction />
+
+                <SophosQuarantineAction />
 
                 {aaSyncing && <div style={{ textAlign: 'center', padding: 12, color: '#0369a1', fontSize: 13 }}>⏳ Synchro O365 en cours…</div>}
                 {!aaSyncing && aaSuccess && <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 14px', color: '#166534', fontSize: 13 }}>✅ {aaSuccess}</div>}

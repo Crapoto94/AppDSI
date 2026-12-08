@@ -4,6 +4,8 @@ const { authenticateFastControl } = require('../../shared/middleware');
 const ctrl = require('./auto-actions.controller');
 const { pgDb } = require('../../shared/database');
 const studioIrs = require('../../shared/studio_irs');
+const studioIrsRemote = require('../../shared/studio_irs_remote');
+const sophos = require('../../shared/sophos_central');
 
 router.use(authenticateFastControl);
 
@@ -29,6 +31,34 @@ router.get('/studio-irs/postes', async (req, res) => {
         console.error('[STUDIO IRS] postes :', e.message);
         res.status(502).json({ message: 'Studio IRS ne répond pas ou refuse la clé' });
     }
+});
+
+// Démarre une prise en main : Studio IRS prépare la session (consentement demandé à l'utilisateur du poste),
+// le navigateur l'ouvre ensuite par le websocket studioIrsRemote.WS_PATH.
+router.post('/studio-irs/postes/:hostId/session', async (req, res) => {
+    try {
+        const { id, sessionId } = await studioIrsRemote.startSession(req.user, req.params.hostId, {
+            control: req.body?.control !== false, reason: req.body?.reason || '',
+        });
+        res.json({ session: id, studioSessionId: sessionId, wsPath: studioIrsRemote.WS_PATH });
+    } catch (e) {
+        console.error('[STUDIO IRS] prise en main :', e.message);
+        res.status(e.status || 502).json({ message: e.message });
+    }
+});
+
+// ── Quarantaine e-mail Sophos Central ────────────────────────────────
+router.get('/sophos/quarantine', async (req, res) => {
+    try { res.json(await sophos.searchQuarantine(req.query)); }
+    catch (e) { console.error('[SOPHOS] quarantaine :', e.message); res.status(e.status || 502).json({ message: e.message }); }
+});
+router.post('/sophos/quarantine/release', async (req, res) => {
+    try { res.json(await sophos.releaseMessages(req.user, req.body || {})); }
+    catch (e) { console.error('[SOPHOS] délivrance :', e.message); res.status(e.status || 502).json({ message: e.message }); }
+});
+router.post('/sophos/quarantine/delete', async (req, res) => {
+    try { res.json(await sophos.deleteMessages(req.user, req.body || {})); }
+    catch (e) { console.error('[SOPHOS] suppression :', e.message); res.status(e.status || 502).json({ message: e.message }); }
 });
 
 module.exports = router;

@@ -383,6 +383,8 @@ setupSocket(httpServer);
 // Lobby WebSocket du jeu de pause Mario Kart 64 (même serveur HTTP que Socket.IO).
 const mariokartLobby = require('./modules/reunions-service/mariokart-lobby');
 mariokartLobby.attach(httpServer);
+// Prise en main à distance (action /tickets) : relais websocket navigateur ↔ Studio IRS.
+require('./shared/studio_irs_remote').attach(httpServer);
 // PORT and SECRET_KEY moved to shared/config.js
 
 // Logger global : enregistre TOUTES les requêtes dans mouchard.log

@@ -27,6 +27,12 @@ export default defineConfig({
         changeOrigin: true,
         ws: true,
       },
+      // Prise en main à distance (relais websocket vers Studio IRS, doit précéder /api pour le ws).
+      '/api/tickets/auto-actions/remote-ws': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true,
+        ws: true,
+      },
       '/api': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,

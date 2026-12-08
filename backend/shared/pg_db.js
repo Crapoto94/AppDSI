@@ -6817,6 +6817,22 @@ async function setupPgDbFull() {
         VALUES ('studio_irs', 'Studio IRS', '', '/api/external/v1/hosts', '', 'X-API-Key')
         ON CONFLICT (key) DO NOTHING
       `);
+      // Compte de service Studio IRS pour la prise en main à distance (action /tickets) : l'API externe par clé
+      // ne sait pas ouvrir de session. header_name = identifiant du compte, api_key = mot de passe,
+      // base_url vide = URL de la carte « Studio IRS ». Voir shared/studio_irs_remote.js.
+      await client.query(`
+        INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name, enabled)
+        VALUES ('studio_irs_operateur', 'Studio IRS — compte de prise en main', '', '', '', '', FALSE)
+        ON CONFLICT (key) DO NOTHING
+      `);
+      // Sophos Central (quarantaine e-mail, action /tickets) : header_name = Client ID, api_key = Client secret
+      // (identifiants d'API créés dans Sophos Central → Paramètres globaux → Gestion des identifiants d'API).
+      // Voir shared/sophos_central.js.
+      await client.query(`
+        INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name, enabled)
+        VALUES ('sophos_central', 'Sophos Central — quarantaine e-mail', 'https://api.central.sophos.com', '/email/v1/quarantine/messages', '', '', FALSE)
+        ON CONFLICT (key) DO NOTHING
+      `);
 
       // ── Seed v2 (version-gated) ────────────────────────────────────
       // DÉSACTIVÉ : le réseau est désormais alimenté par l'API Infra (switchs + liens),
