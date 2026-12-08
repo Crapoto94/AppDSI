@@ -111,7 +111,13 @@ async function indicateurReseau() {
     const parts = [];
     if (!actifs.length) parts.push('Aucun switch remonté par l\'API.');
     else parts.push(`${actifs.length - horsLigne.length}/${actifs.length} switchs en ligne`);
-    if (horsLigne.length) parts.push(`${horsLigne.length} hors ligne`);
+    if (horsLigne.length) {
+        // Noms des sites touchés (repris tels quels dans le SMS, limité à 300 caractères) : coupés d'abord.
+        const MAX_SITES = 6;
+        const nomsSites = sitesTouches.slice(0, MAX_SITES).map((x) => (x.coupe ? `${x.nom} (coupé)` : x.nom));
+        if (sitesTouches.length > MAX_SITES) nomsSites.push(`et ${sitesTouches.length - MAX_SITES} autre(s)`);
+        parts.push(`${horsLigne.length} hors ligne${nomsSites.length ? ` : ${nomsSites.join(', ')}` : ''}`);
+    }
     if (sitesCoupes) parts.push(`${sitesCoupes} site(s) entièrement coupé(s)`);
     if (anciens.length) parts.push(`${anciens.length} sans remontée depuis plus de ${STALE_MINUTES} min`);
     if (enMaintenance) parts.push(`${enMaintenance} en maintenance`);
