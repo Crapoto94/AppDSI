@@ -1,24 +1,22 @@
 /**
- * Sophos Central — quarantaine e-mail (relais SMTP Sophos en SaaS).
+ * Sophos Central — quarantaine e-mail (relais SMTP Sophos en SaaS), via l'APM.
+ *
+ * Le DSIHub n'appelle jamais Sophos directement : l'APM (dépôt C:\dev\APM, routes/sophos.js) détient les
+ * identifiants Sophos Central et relaie l'API Email v1 telle quelle sous /api/v1/sophos/email/<chemin Sophos>,
+ * avec une clé API APM (en-tête X-API-KEY) portant les permissions sophos_read (recherche) et
+ * sophos_quarantine (délivrer, supprimer).
  *
  * Config : hub.infra_apis WHERE key='sophos_central' (Admin → API externes) :
- *   base_url    = https://api.central.sophos.com (API globale : whoami)
- *   header_name = Client ID, api_key = Client secret (identifiants d'API Sophos Central, rôle « Service Principal »
- *                 avec accès à Email Security).
- *
- * API (developer.sophos.com, « Email v1 ») :
- *   jeton  : POST https://id.sophos.com/api/v2/oauth2/token (client_credentials, scope=token)
- *   tenant : GET {base}/whoami/v1 → id (en-tête X-Tenant-ID) et apiHosts.dataRegion
- *   POST {dataRegion}/email/v1/quarantine/messages/search | release (50 max) | delete (50 max)
- * Le secret n'est jamais journalisé ni renvoyé au navigateur ; les messages ne sont pas stockés.
+ *   base_url = URL de l'APM (vide = celle de la carte « API IA Ville (APM) »)
+ *   endpoint = /api/v1/sophos/email
+ *   api_key  = clé APM dédiée (vide = clé de la carte APM, qui doit alors avoir les permissions sophos_*)
+ * Le DSIHub ne stocke pas les messages ; les actions sont tracées dans la console du backend.
  */
 const axios = require('axios');
-const { HttpsProxyAgent } = require('https-proxy-agent');
 const { pgDb } = require('./database');
 
-const TOKEN_URL = 'https://id.sophos.com/api/v2/oauth2/token';
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-// Motifs de quarantaine (enum « reason » de l'API) → libellés affichés.
+// Motifs de quarantaine (enum « reason » de l'API Sophos) → libellés affichés.
 const REASONS = {
     spam: 'Spam', suspectedSpam: 'Spam probable', bulk: 'Envoi en masse', malware: 'Logiciel malveillant',
     maliciousUrl: 'Lien malveillant', impersonation: 'Usurpation', dataControl: 'Contrôle des données',
@@ -28,61 +26,33 @@ const REASONS = {
     countrySpam: 'Spam (pays)', languageSpam: 'Spam (langue)', batvSpam: 'Spam (BATV)', nrdSpam: 'Domaine récent',
 };
 
-function proxyOptions() {
-    const proxyUrl = process.env.HTTPS_PROXY || process.env.HTTP_PROXY || process.env.https_proxy || process.env.http_proxy || null;
-    return proxyUrl ? { httpsAgent: new HttpsProxyAgent(proxyUrl), proxy: false } : {};
-}
-
-function httpError(e, quoi) {
-    const st = e.response?.status;
-    const detail = e.response?.data?.message || e.response?.data?.error || e.code || e.message;
-    if (st === 401) return Object.assign(new Error(`Sophos Central refuse les identifiants d'API (${quoi})`), { status: 502 });
-    if (st === 403) return Object.assign(new Error(`Les identifiants d'API Sophos n'ont pas accès à la quarantaine e-mail (${quoi})`), { status: 502 });
-    return Object.assign(new Error(`Sophos Central : ${quoi} impossible (${st ? `HTTP ${st} — ` : ''}${detail})`), { status: 502 });
-}
-
 async function config() {
     const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['sophos_central']);
-    if (!row || row.enabled === false) throw Object.assign(new Error('Sophos Central n’est pas activé (Admin → API externes → « Sophos Central — quarantaine e-mail »)'), { status: 503 });
-    if (!row.header_name || !row.api_key) throw Object.assign(new Error('Identifiants d’API Sophos Central non renseignés (Client ID / Client secret)'), { status: 503 });
-    return { base: String(row.base_url || 'https://api.central.sophos.com').replace(/\/+$/, ''), clientId: row.header_name, secret: row.api_key };
+    if (!row || row.enabled === false) throw Object.assign(new Error('Quarantaine Sophos non activée (Admin → API externes → « Sophos — quarantaine e-mail (via APM) »)'), { status: 503 });
+    const apm = (await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['apm_ai'])) || {};
+    const base = String(row.base_url || apm.base_url || '').replace(/\/+$/, '');
+    const key = row.api_key || apm.api_key;
+    if (!base || !key) throw Object.assign(new Error("URL ou clé de l'APM manquante pour la quarantaine Sophos (Admin → API externes)"), { status: 503 });
+    return {
+        url: base + String(row.endpoint || '/api/v1/sophos/email').replace(/\/+$/, ''),
+        header: row.header_name || 'X-API-KEY',
+        key,
+    };
 }
 
-// Jeton + tenant mis en cache jusqu'à 2 min avant expiration du jeton (1 h chez Sophos).
-let session = null; // { clientId, token, exp, tenantId, region }
-
-async function connect(cfg, force = false) {
-    if (!force && session && session.clientId === cfg.clientId && session.exp > Date.now() + 120_000) return session;
-    const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: cfg.clientId, client_secret: cfg.secret, scope: 'token' });
-    const t = await axios.post(TOKEN_URL, body.toString(), {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000, ...proxyOptions(),
-    }).catch((e) => { throw httpError(e, 'authentification'); });
-    const token = t.data?.access_token;
-    if (!token) throw new Error('Sophos Central n’a pas délivré de jeton');
-    const w = await axios.get(`${cfg.base}/whoami/v1`, { headers: { Authorization: `Bearer ${token}` }, timeout: 15000, ...proxyOptions() })
-        .catch((e) => { throw httpError(e, 'identification du tenant'); });
-    if (w.data?.idType && w.data.idType !== 'tenant') throw new Error(`Les identifiants d'API sont de niveau « ${w.data.idType} » : utiliser des identifiants créés au niveau du tenant`);
-    const region = String(w.data?.apiHosts?.dataRegion || '').replace(/\/+$/, '');
-    if (!w.data?.id || !region) throw new Error('Réponse whoami inattendue de Sophos Central');
-    session = { clientId: cfg.clientId, token, exp: Date.now() + (Number(t.data.expires_in) || 3600) * 1000, tenantId: w.data.id, region };
-    return session;
-}
-
+/** POST {APM}/api/v1/sophos/email{path} — l'APM transmet le corps tel quel à Sophos. */
 async function post(path, data, quoi) {
     const cfg = await config();
-    for (const force of [false, true]) {
-        const s = await connect(cfg, force);
-        try {
-            const r = await axios.post(`${s.region}/email/v1${path}`, data, {
-                headers: { Authorization: `Bearer ${s.token}`, 'X-Tenant-ID': s.tenantId, 'Content-Type': 'application/json' },
-                timeout: 30000, ...proxyOptions(),
-            });
-            return r.data;
-        } catch (e) {
-            if (e.response?.status === 401 && !force) continue; // jeton révoqué : nouvelle authentification
-            throw httpError(e, quoi);
-        }
-    }
+    const r = await axios.post(cfg.url + path, data, {
+        headers: { [cfg.header]: cfg.key, 'Content-Type': 'application/json' },
+        timeout: 60000, maxRedirects: 0, validateStatus: () => true,
+    }).catch((e) => { throw Object.assign(new Error(`APM injoignable (${e.code || e.message})`), { status: 502 }); });
+    if (r.status >= 200 && r.status < 300) return r.data;
+    const detail = r.data?.error || r.data?.message || `HTTP ${r.status}`;
+    if (r.status === 401) throw Object.assign(new Error(`L'APM refuse la clé API (${detail})`), { status: 502 });
+    if (r.status === 403) throw Object.assign(new Error(`La clé APM n'a pas la permission requise (sophos_read pour chercher, sophos_quarantine pour délivrer ou supprimer) — ${detail}`), { status: 502 });
+    if (r.status === 503) throw Object.assign(new Error(`Sophos non configuré ou désactivé dans l'APM (${detail})`), { status: 502 });
+    throw Object.assign(new Error(`Sophos (via APM) : ${quoi} impossible — ${detail}`), { status: r.status === 400 ? 400 : 502 });
 }
 
 const adresse = (a) => {
@@ -114,7 +84,7 @@ async function searchQuarantine(q = {}) {
         data = await post('/quarantine/messages/search', body, 'recherche dans la quarantaine');
     } catch (e) {
         // Tri non accepté par l'API : relancer sans tri plutôt que d'échouer.
-        if (!/HTTP 400/.test(e.message)) throw e;
+        if (e.status !== 400) throw e;
         delete body.sort;
         data = await post('/quarantine/messages/search', body, 'recherche dans la quarantaine');
     }
@@ -160,11 +130,10 @@ async function deleteMessages(user, { items, blockSender = false }) {
     return { deleted: data?.items || [], errors: data?.errors || [] };
 }
 
-/** Test depuis Admin → API externes : authentification + recherche des dernières 24 h. */
+/** Test depuis Admin → API externes : recherche des dernières 24 h via l'APM. */
 async function testConnection() {
-    session = null;
     const r = await searchQuarantine({ days: 1 });
-    return { count: r.items.length, region: session?.region, sample: r.items.slice(0, 3).map((m) => ({ reason: m.reasonLabel, quarantinedAt: m.quarantinedAt })) };
+    return { count: r.items.length, total: r.total, sample: r.items.slice(0, 3).map((m) => ({ reason: m.reasonLabel, quarantinedAt: m.quarantinedAt })) };
 }
 
 module.exports = { searchQuarantine, releaseMessages, deleteMessages, testConnection, REASONS };

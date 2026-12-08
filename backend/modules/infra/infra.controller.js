@@ -87,7 +87,7 @@ module.exports = {
 
             if (key === 'sophos_central') {
                 const r = await require('../../shared/sophos_central').testConnection();
-                return res.json({ ok: true, count: r.count, sample: r.sample, message: `Connexion OK (région ${r.region}) — ${r.count} message(s) mis en quarantaine ces dernières 24 h.` });
+                return res.json({ ok: true, count: r.count, sample: r.sample, message: `Connexion OK via l'APM — ${r.total ?? r.count} message(s) mis en quarantaine ces dernières 24 h.` });
             }
 
             if (key === 'rh_studio_presence') {

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 
 // Action « Quarantaine mail Sophos » : recherche dans la quarantaine Sophos Central Email, puis délivre ou supprime
-// les messages (API Email v1, via backend/shared/sophos_central.js — config Admin → API externes).
+// les messages (API Email v1 relayée par l'APM, via backend/shared/sophos_central.js — config Admin → API externes).
 interface QMessage {
   id: string;
   forRecipient: string;
@@ -117,7 +117,7 @@ export default function SophosQuarantineAction() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 22px', borderBottom: '1px solid #f1f5f9' }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 16, color: '#0f172a' }}>📥 Quarantaine mail Sophos</div>
-                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Sophos Central Email — messages retenus par la passerelle</div>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Sophos Central Email (via l'APM) — messages retenus par la passerelle</div>
               </div>
               <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 20, color: '#94a3b8' }}>✕</button>
             </div>

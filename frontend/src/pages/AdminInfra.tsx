@@ -68,8 +68,8 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
   // Cartes dont les champs génériques portent un identifiant + secret (voir shared/studio_irs_remote.js, shared/sophos_central.js).
   const isIrsOperateur = form.key === 'studio_irs_operateur';
   const isSophos = form.key === 'sophos_central';
-  const loginLabel = isIrsOperateur ? 'Identifiant du compte Studio IRS' : isSophos ? 'Client ID' : 'Nom du header';
-  const secretLabel = isOnlyOffice ? 'Secret JWT' : isIrsOperateur ? 'Mot de passe' : isSophos ? 'Client secret' : 'Clé API';
+  const loginLabel = isIrsOperateur ? 'Identifiant du compte Studio IRS' : 'Nom du header';
+  const secretLabel = isOnlyOffice ? 'Secret JWT' : isIrsOperateur ? 'Mot de passe' : isSophos ? 'Clé API APM' : 'Clé API';
 
   return (
     <div style={card}>
@@ -94,7 +94,7 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <div>
           <label style={lbl}>{isOnlyOffice ? 'URL du moteur (backend → moteur)' : 'URL de base'}</label>
-          <input style={inp} value={form.base_url || ''} onChange={e => setForm({ ...form, base_url: e.target.value })} placeholder={isOnlyOffice ? 'http://documentserver' : isIrsOperateur ? 'Vide = URL de la carte « Studio IRS »' : 'https://exemple.ivry.local/api'} />
+          <input style={inp} value={form.base_url || ''} onChange={e => setForm({ ...form, base_url: e.target.value })} placeholder={isOnlyOffice ? 'http://documentserver' : isIrsOperateur ? 'Vide = URL de la carte « Studio IRS »' : isSophos ? 'Vide = URL de la carte APM' : 'https://exemple.ivry.local/api'} />
         </div>
         {!isIrsOperateur && <div>
           <label style={lbl}>{isOnlyOffice ? 'URL navigateur (moteur → navigateur)' : 'Endpoint'}</label>
@@ -103,7 +103,7 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
         {!isOnlyOffice && (
           <div>
             <label style={lbl}>{loginLabel}</label>
-            <input style={inp} value={form.header_name || ''} onChange={e => setForm({ ...form, header_name: e.target.value })} placeholder={isIrsOperateur ? 'compte de service' : isSophos ? 'identifiant client' : 'x-api-key'} />
+            <input style={inp} value={form.header_name || ''} onChange={e => setForm({ ...form, header_name: e.target.value })} placeholder={isIrsOperateur ? 'compte de service' : 'x-api-key'} />
           </div>
         )}
         <div>
@@ -135,10 +135,10 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
       )}
       {isSophos && (
         <p style={{ marginTop: 10, fontSize: 12, color: '#94a3b8' }}>
-          Identifiants d'API créés au niveau du tenant dans Sophos Central (Paramètres globaux → Gestion des identifiants
-          d'API), avec accès à Email Security. Utilisés par l'action « Quarantaine mail Sophos » de /tickets (recherche,
-          délivrance, suppression). L'URL de base est l'API globale (https://api.central.sophos.com) ; la région du tenant
-          est trouvée automatiquement.
+          La quarantaine Sophos passe obligatoirement par l'APM : c'est lui qui détient les identifiants Sophos Central
+          (console APM → Sophos) et relaie l'API Email sous <code>/api/v1/sophos/email</code>. Renseigner ici une clé
+          d'application APM ayant les permissions <code>sophos_read</code> (recherche) et <code>sophos_quarantine</code>{' '}
+          (délivrer, supprimer). URL et clé vides = celles de la carte « API IA Ville (APM) ».
         </p>
       )}
 
