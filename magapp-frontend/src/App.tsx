@@ -102,11 +102,36 @@ function normalizeReleaseNotesHtml(html: string): string {
   return html ? html.replace(/&nbsp;/gi, ' ') : html;
 }
 
+/** Identifiant Windows de l'agent connecté, renseigné par App, pour le suivi d'usage. */
+let toolUsageLogin = '';
+
+/** Session ouverte avec le mot de passe universel : ce n'est pas l'agent, rien n'est tracé. */
+function isUniversalSession(): boolean {
+  try {
+    const u = JSON.parse(sessionStorage.getItem('magapp_user') || localStorage.getItem('magapp_user') || 'null');
+    return !!u?.universal;
+  } catch { return false; }
+}
+
+/** En-tête d'authentification (le serveur ignore aussi les sessions universelles). */
+function trackingHeaders() {
+  const token = localStorage.getItem('token');
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
+/** Trace l'ouverture de « Mes outils DSI » ou d'un de ses outils (sans bloquer l'interface). */
+function trackToolUsage(tool: string) {
+  if (isUniversalSession()) return;
+  axios.post('/api/magapp/tool-usage', { tool, username: toolUsageLogin || undefined }, {
+    headers: trackingHeaders()
+  }).catch(() => { /* suivi best-effort */ });
+}
+
 /** Carte d'outil de la modale « Mes outils DSI ». */
 function ToolCard({ icon, bg, title, description, beta, onClick, wide }: { icon: React.ReactNode; bg: string; title: string; description: string; beta?: boolean; onClick: () => void; wide?: boolean }) {
   return (
     <button
-      onClick={onClick}
+      onClick={() => { trackToolUsage(title); onClick(); }}
       style={{ gridColumn: wide ? '1 / -1' : undefined, display: 'flex', alignItems: 'center', gap: '14px', textAlign: 'left', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px', cursor: 'pointer', transition: 'all 0.2s', position: 'relative' }}
       onMouseOver={(e) => { e.currentTarget.style.borderColor = '#0078a455'; e.currentTarget.style.boxShadow = '0 6px 16px -6px rgba(0,120,164,0.25)'; }}
       onMouseOut={(e) => { e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.boxShadow = 'none'; }}
@@ -145,6 +170,7 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [windowLogin, setWindowLogin] = useState<string>('');
+  toolUsageLogin = windowLogin;
   const [displayName, setDisplayName] = useState<string>('bel.le inconnu.e');
   const [userEmail, setUserEmail] = useState<string>('');
   const [showSubs, setShowSubs] = useState(false);
@@ -781,11 +807,12 @@ function App() {
   });
 
   const handleAppClick = async (app: AppItem) => {
+    if (isUniversalSession()) return;
     try {
       await axios.post(`${apiBase}/magapp/clicks`, {
         app_id: app.id,
         username: windowLogin || 'Anonyme'
-      });
+      }, { headers: trackingHeaders() });
     } catch (error) {
       console.error("Erreur de tracking", error);
     }
@@ -1688,7 +1715,7 @@ function App() {
             </div>
 
             <button
-              onClick={() => setShowTools(true)}
+              onClick={() => { trackToolUsage('Mes outils DSI'); setShowTools(true); }}
               style={{
                 display: 'flex',
                 alignItems: 'center',

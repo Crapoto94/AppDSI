@@ -41,7 +41,9 @@ const Login: React.FC<LoginProps> = () => {
       sessionStorage.setItem('magapp_user', JSON.stringify({
         username: user.username,
         displayName: user.displayName || user.username,
-        email: resolvedEmail
+        email: resolvedEmail,
+        // Connexion par mot de passe universel : actions non tracées pour l'agent
+        ...(user.universal ? { universal: true } : {})
       }));
 
       // Si "Se souvenir de moi" est coché, mémoriser l'utilisateur dans
@@ -50,7 +52,8 @@ const Login: React.FC<LoginProps> = () => {
         localStorage.setItem('magapp_user', JSON.stringify({
           username: user.username,
           displayName: user.displayName || user.username,
-          email: resolvedEmail
+          email: resolvedEmail,
+          ...(user.universal ? { universal: true } : {})
         }));
       }
 

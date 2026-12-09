@@ -1454,6 +1454,21 @@ async function setupPgDbFull() {
       );
     `);
 
+    // Suivi d'usage de « Mes outils DSI » : ouverture de la modale
+    // (tool = 'Mes outils DSI') et clic sur chaque outil (tool = titre de la carte).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS magapp.tool_usage (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(255),
+        tool VARCHAR(255) NOT NULL,
+        ip_address VARCHAR(255),
+        user_agent TEXT,
+        used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    try { await client.query('CREATE INDEX IF NOT EXISTS idx_magapp_tool_usage_user ON magapp.tool_usage(LOWER(username), used_at)'); } catch (e) {}
+    try { await client.query('CREATE INDEX IF NOT EXISTS idx_magapp_tool_usage_tool ON magapp.tool_usage(tool, used_at)'); } catch (e) {}
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS magapp.subscriptions (
         id SERIAL PRIMARY KEY,
