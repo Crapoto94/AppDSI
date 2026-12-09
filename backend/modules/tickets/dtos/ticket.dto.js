@@ -84,6 +84,13 @@ module.exports = {
             date_mod: ticket.date_mod,
             date_solved: ticket.date_solved,
             date_closed: ticket.date_closed,
+            // Auteur de la résolution / clôture, lu dans ticket_history (voir
+            // historyAuthorLateral). _by_system : événement sans utilisateur, donc
+            // action automatique à afficher comme « Système ».
+            resolved_by_name: ticket.resolved_by_name || null,
+            closed_by_name: ticket.closed_by_name || null,
+            resolved_by_system: !!ticket.resolved_by_system,
+            closed_by_system: !!ticket.closed_by_system,
             active_days: computeActiveDays(ticket),
             time_spent_seconds: ticket.time_spent_seconds ?? null,
             total_waiting_seconds: ticket.total_waiting_seconds || 0,
@@ -132,6 +139,15 @@ module.exports = {
             linked_tickets: ticket.problem_linked_tickets || [],
             date_creation: ticket.date_creation,
             date_mod: ticket.date_mod,
+            // Dates de fin de vie + auteur, affichés par les colonnes « Résolu » /
+            // « Fermé » de la liste. Sans ces champs le DTO les perdait, alors que la
+            // liste les attendait : les colonnes restaient vides.
+            date_solved: ticket.date_solved || null,
+            date_closed: ticket.date_closed || null,
+            resolved_by_name: ticket.resolved_by_name || null,
+            closed_by_name: ticket.closed_by_name || null,
+            resolved_by_system: !!ticket.resolved_by_system,
+            closed_by_system: !!ticket.closed_by_system,
             software_id: ticket.software_id || null,
             software_name: ticket.software_name || null,
             project_manager_name: ticket.project_manager_name || null,

@@ -741,12 +741,33 @@ export default function TicketList({
 
                     {/* Résolu le */}
                     <td style={{ ...tdStyle, fontSize: isChild ? 11 : 12, color: data.date_solved ? '#16a34a' : '#d1d5db' }}>
-                      {data.date_solved ? formatDateParis(data.date_solved) : '—'}
+                      {data.date_solved ? (
+                        <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1, alignItems: 'center' }}>
+                          <span>{formatDateParis(data.date_solved)}</span>
+                          {/* Auteur de la résolution (historique) : bien plus utile que la
+                              seule date quand plusieurs mains se sont succédé sur le ticket. */}
+                          {(data.resolved_by_name || data.resolved_by_system) && (
+                            <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 500 }}>
+                              {data.resolved_by_name || 'Système'}
+                            </span>
+                          )}
+                        </span>
+                      ) : '—'}
                     </td>
 
                     {/* Fermé le */}
                     <td style={{ ...tdStyle, fontSize: isChild ? 11 : 12, color: data.date_closed ? '#6366f1' : '#d1d5db' }}>
-                      {data.date_closed ? formatDateParis(data.date_closed) : '—'}
+                      {data.date_closed ? (
+                        <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1, alignItems: 'center' }}>
+                          <span>{formatDateParis(data.date_closed)}</span>
+                          {/* La clôture automatique n'a pas d'utilisateur : « Système ». */}
+                          {(data.closed_by_name || data.closed_by_system) && (
+                            <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 500 }}>
+                              {data.closed_by_name || 'Système'}
+                            </span>
+                          )}
+                        </span>
+                      ) : '—'}
                     </td>
                   </tr>
                   {/* Espacement après un groupe */}

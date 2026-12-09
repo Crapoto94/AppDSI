@@ -284,6 +284,28 @@ function tokenizeRequesterName(name) {
         .map(s => s.trim()).filter(s => s.length >= 3))];
 }
 
+// Auteur d'une étape du cycle de vie (résolution, clôture), lu dans ticket_history.
+//  • résolution : l'application trace l'action « solved » (formulaire Solution) ou un
+//    status_changed → 5 (changement de statut manuel) ;
+//  • clôture : status_changed → 6.
+// Une ligne sans user_id ni username est une action du système (clôture automatique) :
+// l'interface affiche alors « Système » au lieu de laisser la place vide.
+const historyAuthorLateral = (alias, condition) => `
+     LEFT JOIN LATERAL (
+         SELECT COALESCE(un.displayName, uid.displayName, h.username) AS ${alias}_by_name,
+                (h.user_id IS NULL AND h.username IS NULL) AS ${alias}_by_system
+         FROM hub_tickets.ticket_history h
+         LEFT JOIN hub.users un ON h.username IS NOT NULL AND LOWER(un.username) = LOWER(h.username)
+         LEFT JOIN hub.users uid ON h.username IS NULL AND h.user_id = uid.id
+         WHERE h.ticket_id = t.glpi_id AND ${condition}
+         ORDER BY h.created_at DESC
+         LIMIT 1
+     ) ${alias} ON true`;
+const RESOLVED_AUTHOR_JOIN = historyAuthorLateral('resolved',
+    "(h.action = 'solved' OR (h.action = 'status_changed' AND h.field_name = 'status' AND h.new_value = '5'))");
+const CLOSED_AUTHOR_JOIN = historyAuthorLateral('closed',
+    "(h.action = 'status_changed' AND h.field_name = 'status' AND h.new_value = '6')");
+
 // Version allégée : supprime les 2 agrégations JSON lourdes, history_count et waiting_reason.
 // Utilisée pour le 1er chargement afin d'afficher la liste immédiatement.
 const LITE_BASE_SELECT = `
@@ -318,7 +340,9 @@ SELECT t.*,
                  WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
                  GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
              ) utc) as tasks_count,
-           tsla.sla_status
+           tsla.sla_status,
+           resolved.resolved_by_name, resolved.resolved_by_system,
+           closed.closed_by_name, closed.closed_by_system
      FROM hub_tickets.tickets t
      LEFT JOIN LATERAL (
          SELECT technician_id FROM hub_tickets.ticket_assignments
@@ -357,7 +381,7 @@ SELECT t.*,
          JOIN hub_tickets.sla_definitions sd2 ON ts2.sla_definition_id = sd2.id AND sd2.is_active = true
          WHERE ts2.ticket_id = t.glpi_id
          LIMIT 1
-     ) tsla ON true
+     ) tsla ON true${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
 `;
 
 const BASE_SELECT = `
@@ -403,7 +427,9 @@ SELECT t.*,
              (SELECT h2.comment FROM hub_tickets.ticket_history h2
               WHERE h2.ticket_id = t.glpi_id AND h2.action = 'status_changed' AND h2.new_value = '4'
               ORDER BY h2.created_at DESC LIMIT 1) as waiting_reason,
-             tsla.sla_status
+             tsla.sla_status,
+             resolved.resolved_by_name, resolved.resolved_by_system,
+             closed.closed_by_name, closed.closed_by_system
      FROM hub_tickets.tickets t
 -- Technicien principal : une seule ligne par ticket (évite les doublons quand
      -- plusieurs techniciens/membres de groupe sont affectés au même ticket).
@@ -459,7 +485,7 @@ SELECT t.*,
           JOIN hub_tickets.sla_definitions sd2 ON ts2.sla_definition_id = sd2.id AND sd2.is_active = true
           WHERE ts2.ticket_id = t.glpi_id
           LIMIT 1
-      ) tsla ON true
+      ) tsla ON true${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
 `;
 
 module.exports = {
@@ -593,7 +619,7 @@ module.exports = {
 
         const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
-        const allowedSorts = ['priority', 'date_creation', 'date_mod', 'status', 'type', 'importance'];
+        const allowedSorts = ['priority', 'date_creation', 'date_mod', 'date_solved', 'date_closed', 'status', 'type', 'importance'];
         let sortCol = pagination.sort;
         let sortExpr;
         if (sortCol === 'importance') {
@@ -604,6 +630,13 @@ module.exports = {
             sortExpr = 't.date_creation';
         }
         const sortDir = pagination.order === 'asc' ? 'ASC' : 'DESC';
+        // « Résolu » / « Fermé » : on trie UNIQUEMENT sur cette date — aucun critère
+        // secondaire (le nom du technicien affiché sous la date ne doit pas peser).
+        // Ces colonnes sont vides pour les tickets encore ouverts : on les renvoie en
+        // fin de liste dans les deux sens (par défaut Postgres les mettrait en tête en DESC).
+        const sortClause = (sortCol === 'date_solved' || sortCol === 'date_closed')
+            ? `t.${sortCol} ${sortDir} NULLS LAST`
+            : `${sortExpr} ${sortDir}`;
 
         // COUNT : requête légère sur hub_tickets.tickets uniquement (indexes seuls).
         // Le LEFT JOIN tsla n'est plus nécessaire car sla_breached est désormais une sous-requête.
@@ -617,13 +650,13 @@ module.exports = {
         const cte = `WITH page_ids AS (
           SELECT t.glpi_id FROM hub_tickets.tickets t
           ${where}
-          ORDER BY ${sortExpr} ${sortDir}
+          ORDER BY ${sortClause}
           LIMIT $${idx++} OFFSET $${idx++}
         )`;
         params.push(pagination.limit, offset);
         const idWhere = `WHERE t.glpi_id IN (SELECT glpi_id FROM page_ids)`;
         const selectBlock = pagination.lite ? LITE_BASE_SELECT : BASE_SELECT;
-        const sql = `${cte} ${selectBlock} ${idWhere} ORDER BY ${sortExpr} ${sortDir}`;
+        const sql = `${cte} ${selectBlock} ${idWhere} ORDER BY ${sortClause}`;
 
         const rows = await pgDb.all(sql, params);
 
