@@ -459,9 +459,85 @@ const MagAppController = {
         }
     },
 
+    // Suivi d'usage de « Mes outils DSI » (ouverture de la modale + clic sur un outil).
+    recordToolUsage: async (req, res) => {
+        const tool = String(req.body?.tool || '').trim().slice(0, 255);
+        if (!tool) return res.status(400).json({ message: 'Outil manquant' });
+        // Session ouverte avec le mot de passe universel : ce n'est pas l'agent, on ne trace rien.
+        if (req.user?.universal) return res.status(204).end();
+        const username = String(req.body?.username || req.user?.username || 'Anonyme').trim().slice(0, 255);
+        const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+        try {
+            await pool.query(
+                'INSERT INTO magapp.tool_usage (username, tool, ip_address, user_agent) VALUES ($1, $2, $3, $4)',
+                [username, tool, ip_address, req.headers['user-agent'] || null]
+            );
+            res.status(204).end();
+        } catch (err) {
+            console.error('[MAGAPP] Error recording tool usage:', err.message);
+            res.status(500).json({ message: 'Erreur suivi outil' });
+        }
+    },
+
+    // Admin : recherche des agents ayant une activité tracée dans le MagApp.
+    searchActivityUsers: async (req, res) => {
+        const q = String(req.query.q || '').trim();
+        if (q.length < 2) return res.json([]);
+        try {
+            const r = await pool.query(`
+                WITH act AS (
+                    SELECT LOWER(username) AS username, clicked_at AS at FROM magapp.clicks
+                    UNION ALL
+                    SELECT LOWER(username), used_at FROM magapp.tool_usage
+                )
+                SELECT a.username, MAX(u.displayname) AS display_name, MAX(u.email) AS email,
+                       COUNT(*)::int AS actions, to_char(MAX(a.at), 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_at
+                FROM act a
+                LEFT JOIN magapp.users u ON LOWER(u.username) = a.username
+                WHERE a.username <> 'anonyme'
+                  AND (a.username ILIKE $1 OR u.displayname ILIKE $1 OR u.email ILIKE $1)
+                GROUP BY a.username
+                ORDER BY MAX(a.at) DESC
+                LIMIT 30`, [`%${q}%`]);
+            res.json(r.rows);
+        } catch (err) {
+            console.error('[MAGAPP] Error searching activity users:', err.message);
+            res.status(500).json({ message: 'Erreur recherche agents' });
+        }
+    },
+
+    // Admin : clics sur les applications et usage de « Mes outils DSI » d'un agent.
+    // Les sessions ouvertes avec le mot de passe universel ne sont jamais enregistrées.
+    getUserActivity: async (req, res) => {
+        const username = String(req.query.username || '').trim();
+        if (!username) return res.status(400).json({ message: 'Agent manquant' });
+        try {
+            const r = await pool.query(`
+                -- Horodatages stockés en UTC (TIMESTAMP sans fuseau) : renvoyés en ISO « Z ».
+                SELECT kind, label, ip_address, to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at FROM (
+                    SELECT 'app' AS kind, COALESCE(a.name, 'Application #' || c.app_id) AS label, c.clicked_at AS at, c.ip_address
+                    FROM magapp.clicks c LEFT JOIN magapp.apps a ON a.id = c.app_id
+                    WHERE LOWER(c.username) = LOWER($1)
+                    UNION ALL
+                    SELECT CASE WHEN t.tool = 'Mes outils DSI' THEN 'tools_menu' ELSE 'tool' END, t.tool, t.used_at, t.ip_address
+                    FROM magapp.tool_usage t
+                    WHERE LOWER(t.username) = LOWER($1)
+                ) x
+                ORDER BY x.at DESC
+                LIMIT 1000`, [username]);
+            res.json(r.rows);
+        } catch (err) {
+            console.error('[MAGAPP] Error fetching user activity:', err.message);
+            res.status(500).json({ message: 'Erreur activité agent' });
+        }
+    },
+
     // Tracking
     recordClick: async (req, res) => {
-        const { app_id, username } = req.body;
+        // Session ouverte avec le mot de passe universel : ce n'est pas l'agent, on ne trace rien.
+        if (req.user?.universal) return res.json({ message: 'Non tracé' });
+        const { app_id } = req.body;
+        const username = req.body.username || req.user?.username;
         const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
         const user_agent = req.headers['user-agent'];
 

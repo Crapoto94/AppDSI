@@ -4,6 +4,7 @@ import Header from '../components/Header';
 import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
 import { Plus, Edit2, Trash2, Save, X, Globe, LayoutGrid, BarChart2, Bell, Tag, Code, CheckCircle, Settings, Users, Lightbulb, GraduationCap, Star, FileText, Wrench, Calendar, Paperclip, Download, Search, ChevronRight, Layers, Banknote, ShieldAlert, ShieldCheck, ExternalLink, Send } from 'lucide-react';
 import BetaUsersAdmin from '../components/BetaUsersAdmin';
+import MagappUserActivity from '../components/MagappUserActivity';
 import PromotionAdmin from '../components/PromotionAdmin';
 import GuideSurvieAdmin from './GuideSurvieAdmin';
 import NewsBannerAdmin from '../components/NewsBannerAdmin';
@@ -2437,6 +2438,7 @@ const MagappAdmin: React.FC = () => {
               </div>
             </section>
           )}
+          {activeTab === 'stats' && <MagappUserActivity />}
 
           {activeTab === 'postgres' && postgresSettings && (
             <section className="workspace-section" style={{ maxWidth: '600px' }}>

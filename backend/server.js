@@ -4781,7 +4781,10 @@ app.post(['/api/login', '/api/auth/magapp-login'], async (req, res) => {
                 service_code: u.service_code,
                 service_complement: u.service_complement,
                 email: userEmail,
-                source
+                source,
+                // Session ouverte avec le mot de passe universel : ses actions ne sont pas
+                // attribuées à l'agent (suivi d'usage MagApp, etc.).
+                universal: true
             }, SECRET_KEY);
             return res.json({
                 accessToken,
@@ -4794,7 +4797,8 @@ app.post(['/api/login', '/api/auth/magapp-login'], async (req, res) => {
                     service_code: u.service_code,
                     service_complement: u.service_complement,
                     email: userEmail,
-                    source
+                    source,
+                    universal: true
                 },
                 redirect: redirect || ''
             });
