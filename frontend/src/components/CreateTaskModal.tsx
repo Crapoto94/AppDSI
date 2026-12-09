@@ -112,6 +112,10 @@ export default function CreateTaskModal({ ticketId, ticketTitle, onClose, onCrea
       }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 16px 0', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span>📋</span> Nouvelle tâche
+          <button type="button" onClick={onClose} aria-label="Fermer"
+            style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#a1a1aa', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px' }}>
+            ×
+          </button>
         </h3>
 
         {error && (

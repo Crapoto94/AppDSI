@@ -137,9 +137,15 @@ export function useClosureCheck() {
           }
         }}
       >
-        <h3 style={{ margin: '0 0 4px', fontSize: 17, color: '#18181b' }}>
-          {tasks.length > 1 ? `${tasks.length} tâches sont encore ouvertes` : 'Une tâche est encore ouverte'}
-        </h3>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
+          <h3 style={{ margin: 0, fontSize: 17, color: '#18181b' }}>
+            {tasks.length > 1 ? `${tasks.length} tâches sont encore ouvertes` : 'Une tâche est encore ouverte'}
+          </h3>
+          <button type="button" onClick={() => !saving && finish(false)} disabled={saving} aria-label="Fermer"
+            style={{ background: 'none', border: 'none', cursor: saving ? 'default' : 'pointer', color: '#a1a1aa', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px', flexShrink: 0 }}>
+            ×
+          </button>
+        </div>
         <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748b' }}>Si la tache a été <b style={{ color: 'rgb(22, 163, 74)' }}>accomplie</b>, vous pouvez la <b style={{ color: 'rgb(22, 163, 74)' }}>valider</b>.<br></br>Si elle n'est <b>plus d'actualité</b>, vous pouvez <b>"Abandonner cette tache"</b>.<br></br><b style={{ color: 'rgb(220, 38, 38)' }}>Dans le doute</b>, merci de contacter la personne/groupe responsable et <b>lui assigner le ticket</b>.</p>
 
         {tasks.map(t => {

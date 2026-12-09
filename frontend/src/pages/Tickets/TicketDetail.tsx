@@ -610,6 +610,55 @@ export default function TicketDetail() {
   const [callNote, setCallNote] = useState('');
   const [callSaving, setCallSaving] = useState(false);
 
+  // Raccourcis clavier des modales d'appel et de qualification. L'écoute est posée sur
+  // window : un onKeyDown sur la div ne voyait Échap que si le focus était déjà dedans
+  // (la modale de qualification s'ouvre sans qu'aucun champ ne prenne le focus). Les
+  // validateurs passent par une ref pour que l'écoute, posée à l'ouverture, appelle la
+  // version du rendu courant — sinon Ctrl+Entrée enverrait le texte tel qu'il était alors.
+  const submitCallRef = useRef<() => void>(() => {});
+  const submitQualifRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    submitCallRef.current = () => { void submitCall(); };
+    submitQualifRef.current = () => { void submitQualification(); };
+  });
+
+  useEffect(() => {
+    if (!showCallModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowCallModal(false);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.repeat && !callSaving) {
+        e.preventDefault();
+        submitCallRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCallModal, callSaving]);
+
+  useEffect(() => {
+    if (!showQualifModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowQualifModal(false);
+        return;
+      }
+      if (!((e.ctrlKey || e.metaKey) && e.key === 'Enter') || e.repeat) return;
+      e.preventDefault();
+      // Mêmes conditions que le bouton « Marquer comme qualifié » : rien à envoyer tant que
+      // le diagnostic est trop court ou qu'une information du ticket manque.
+      if (qualifSaving || !qualif || qualif.qualified) return;
+      if (qualif.missing.length > 0 || richTextLength(qualifNote) < 10) return;
+      submitQualifRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQualifModal, qualifSaving, qualif, qualifNote]);
+
   // Panels latéraux
   const [showJournalPanel, setShowJournalPanel] = useState(false);
 
@@ -4200,11 +4249,14 @@ export default function TicketDetail() {
       {showCallModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
           onClick={() => setShowCallModal(false)}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 440, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}
-            onKeyDown={e => { if (e.key === 'Escape') setShowCallModal(false); }}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 440, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <span style={{ fontSize: 20 }}>📞</span>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>Tracer un appel à l'utilisateur</h3>
+              <button type="button" onClick={() => setShowCallModal(false)} aria-label="Fermer"
+                style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#a1a1aa', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px', flexShrink: 0 }}>
+                ×
+              </button>
             </div>
             {(ticket?.requester_phone || ticket?.requester?.phone) && (
               <div style={{ fontSize: 12, color: '#52525b', marginBottom: 10 }}>
@@ -4255,13 +4307,16 @@ export default function TicketDetail() {
       {showQualifModal && qualif && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
           onClick={() => setShowQualifModal(false)}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 480, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}
-            onKeyDown={e => { if (e.key === 'Escape') setShowQualifModal(false); }}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 480, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 20 }}>{qualif.qualified ? '✅' : '🔍'}</span>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>
                 {qualif.qualified ? 'Ticket qualifié par SSD' : 'Qualifier le ticket'}
               </h3>
+              <button type="button" onClick={() => setShowQualifModal(false)} aria-label="Fermer"
+                style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#a1a1aa', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px', flexShrink: 0 }}>
+                ×
+              </button>
             </div>
             {qualif.qualified ? (
               <>
@@ -4436,7 +4491,13 @@ export default function TicketDetail() {
               }
             }}
           >
-            <h3 style={{ margin: '0 0 8px 0', fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px 0' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>Résoudre le ticket</h3>
+              <button type="button" onClick={() => setShowSolutionModal(false)} disabled={solutionSubmitting} aria-label="Fermer"
+                style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: solutionSubmitting ? 'default' : 'pointer', color: '#a1a1aa', fontSize: 20, lineHeight: 1, padding: '0 0 0 8px', flexShrink: 0 }}>
+                ×
+              </button>
+            </div>
             <p style={{ margin: '0 0 16px 0', fontSize: 14, color: '#64748b' }}>
               Décrivez la solution apportée : le message sera publié dans l'activité et envoyé au demandeur.
             </p>
