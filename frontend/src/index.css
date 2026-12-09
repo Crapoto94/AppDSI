@@ -186,7 +186,12 @@ button {
   margin-left: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  /* Le groupe « enregistrement + Valider » reste à droite : s'il manque de place, il se
+     replie sur lui-même au lieu de pousser la pastille de présence à la ligne. */
+  flex-wrap: wrap;
   gap: 8px;
+  row-gap: 4px;
   min-width: 0;
 }
 .quali-chevron {
@@ -430,7 +435,15 @@ button {
   color: #a1a1aa;
 }
 /* Présence : autres postes ouverts sur la feuille. Bleu, pour ne pas confondre avec
-   les pastilles verte (qualifié) et ambre (non qualifié) ni avec l'état d'enregistrement. */
+   les pastilles verte (qualifié) et ambre (non qualifié) ni avec l'état d'enregistrement.
+   C'est un bouton : il déplie la liste de qui consulte (ou écrit), comme la pastille
+   des contributeurs. Libellé volontairement court (« Anne », « 3 consultent ») pour tenir
+   sur la ligne de l'en-tête. */
+.quali-peers {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
 .quali-peer {
   font-size: 10px;
   font-weight: 600;
@@ -442,7 +455,14 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 45%;
+  max-width: 200px;
+}
+.quali-peer:hover {
+  background: #dbeafe;
+}
+.quali-peer[aria-expanded='true'] {
+  background: #dbeafe;
+  border-color: #93c5fd;
 }
 .quali-peer.is-typing {
   animation: quali-peer-pulse 1.6s ease-in-out infinite;

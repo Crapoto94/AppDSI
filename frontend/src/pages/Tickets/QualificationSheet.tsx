@@ -153,8 +153,11 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   // liste des contributeurs.
   const [qualifying, setQualifying] = useState(false);
   const [showContributors, setShowContributors] = useState(false);
+  // Liste « qui a la feuille ouverte », ouverte au clic sur la pastille de présence.
+  const [showPeers, setShowPeers] = useState(false);
   const qualifyingRef = useRef(false);
   const contribRef = useRef<HTMLSpanElement | null>(null);
+  const peersRef = useRef<HTMLSpanElement | null>(null);
   // Hauteur de la feuille, réglée à la poignée et mémorisée par agent.
   const [paperHeight, setPaperHeight] = useState<number | null>(null);
   const [resizing, setResizing] = useState(false);
@@ -216,6 +219,23 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
       document.removeEventListener('keydown', onKey);
     };
   }, [showContributors]);
+
+  // La liste « qui a la feuille ouverte » se ferme comme celle des contributeurs : clic
+  // ailleurs ou Échap. Et si plus personne ne suit la feuille, elle n'a plus lieu d'être.
+  useEffect(() => {
+    if (!showPeers) return;
+    const onDown = (ev: MouseEvent) => {
+      if (peersRef.current && !peersRef.current.contains(ev.target as Node)) setShowPeers(false);
+    };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setShowPeers(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showPeers]);
+  useEffect(() => { if (!peers.length) setShowPeers(false); }, [peers.length]);
 
   // Hauteur choisie par l'agent, retrouvée à chaque ouverture de ticket.
   useEffect(() => {
@@ -480,9 +500,18 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   const note = serverNote;
   const blank = plainText(model.note) === '';
   const typingNames = peers.filter(p => p.typing).map(p => p.displayName);
-  const peersLabel = typingNames.length
-    ? `✍️ ${typingNames.join(', ')} — en train d'écrire`
-    : `👁️ ${peers.slice(0, 3).map(p => p.displayName).join(', ')}${peers.length > 3 ? ` +${peers.length - 3}` : ''} — consulte${peers.length > 1 ? 'nt' : ''} la feuille`;
+  // Pastille de présence : courte par construction. Le nom complet quand une seule personne
+  // suit la feuille, un compteur au-delà — les noms sont dans la liste dépliée (clic) et
+  // dans l'infobulle (survol). L'ancienne version énumérait les trois premiers noms et
+  // débordait de l'en-tête dès que la colonne était étroite.
+  const typingPeers = peers.filter(p => p.typing);
+  const peersLabel = typingPeers.length
+    ? typingPeers.length === 1
+      ? `✍️ ${typingPeers[0].displayName}`
+      : `✍️ ${typingPeers.length} écrivent`
+    : peers.length === 1
+      ? `👁️ ${peers[0].displayName}`
+      : `👁️ ${peers.length} consultent`;
   const peersTitle = peers
     .map(p => `${p.displayName}${p.typing ? ' — rédige en ce moment' : ' — consulte la feuille'}`)
     .join('\n');
@@ -592,12 +621,34 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
             <span className="quali-title">Feuille de qualification</span>
           </button>
           {headStateJSX}
-          <span className="quali-head-right">
-            {peers.length > 0 && (
-              <span className={`quali-peer${typingNames.length ? ' is-typing' : ''}`} title={peersTitle}>
+          {peers.length > 0 && (
+            /* Pastille d'état (qui consulte), donc placée avec les autres pastilles et non
+               dans le groupe de droite (enregistrement + action) : là, dès que l'en-tête
+               manquait de place, ce groupe passait à la ligne et la pastille se retrouvait
+               seule sous « Plusieurs contributeur·ices ». */
+            <span className="quali-peers" ref={peersRef}>
+              <button type="button" className={`quali-peer${typingPeers.length ? ' is-typing' : ''}`}
+                aria-expanded={showPeers}
+                onClick={() => setShowPeers(v => !v)}
+                title={`${peersTitle}\n\nCliquer pour voir qui a la feuille ouverte`}>
                 {peersLabel}
-              </span>
-            )}
+              </button>
+              {showPeers && (
+                <span className="quali-contrib-list" role="dialog" aria-label="Qui a la feuille ouverte">
+                  <span className="quali-contrib-title">Qui a la feuille ouverte</span>
+                  {peers.map(p => (
+                    <span className="quali-contrib-row" key={p.username}>
+                      <span className="quali-contrib-name">{p.displayName}</span>
+                      <span className="quali-contrib-meta">
+                        {p.typing ? 'rédige en ce moment' : 'consulte la feuille'}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </span>
+          )}
+          <span className="quali-head-right">
             <span style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
               {saving
                 ? <span style={{ color: '#a16207' }}>Enregistrement…</span>
