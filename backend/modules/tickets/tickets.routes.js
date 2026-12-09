@@ -248,11 +248,20 @@ const qualificationRoute = (fn) => async (req, res) => {
 };
 router.get('/:id/qualification', authenticateJWT, qualificationRoute((s, id, req) => s.getStatus(id, req.user)));
 router.post('/:id/qualification', authenticateJWT, qualificationRoute(async (s, id, req) => {
-    await s.qualify(id, req.user, req.body?.diagnostic);
+    // `expected` n'est envoyé que par la feuille de qualification (verrou optimiste) ;
+    // la modale, elle, qualifie sans condition.
+    await s.qualify(id, req.user, req.body?.diagnostic, { expected: req.body?.expected });
     return s.getStatus(id, req.user);
 }));
 router.delete('/:id/qualification', authenticateJWT, qualificationRoute(async (s, id, req) => {
     await s.unqualify(id, req.user);
+    return s.getStatus(id, req.user);
+}));
+// Diagnostic seul (feuille de qualification) : modifiable sans requalifier le ticket.
+// `expected` = valeur de départ de la saisie (verrou optimiste) ; `force` = l'écran assume
+// d'écraser la modification d'un autre agent (bouton « Garder mon texte » après un 409).
+router.put('/:id/qualification/note', authenticateJWT, qualificationRoute(async (s, id, req) => {
+    await s.updateNote(id, req.user, req.body?.note, { expected: req.body?.expected, force: req.body?.force === true });
     return s.getStatus(id, req.user);
 }));
 // Appels à l'utilisateur (bouton « 📞 Appel ») : traçés dans l'historique du ticket

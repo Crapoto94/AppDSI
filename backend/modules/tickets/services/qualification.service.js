@@ -11,6 +11,9 @@
  *    Qui peut qualifier : un agent SSD, ou un détenteur de la permission ticket:escalate.
  *  - Dérogation : la permission ticket:escalate (superviseur, admin, superadmin) permet de
  *    forcer une escalade non qualifiée, avec un motif obligatoire inscrit dans l'historique.
+ *  - Le diagnostic se tient dans la « feuille de qualification » de l'écran ticket :
+ *    PUT /:id/qualification/note le modifie sans toucher à l'état « qualifié », et chaque
+ *    modification laisse une ligne dans le journal du ticket.
  *  - Exceptions : un technicien qui se prend lui-même le ticket, et les
  *    affectations automatiques (règles, formulaires) ne passent pas par ce contrôle.
  *
@@ -43,6 +46,28 @@ class EscalationError extends Error {
         this.code = 'ESCALATION_NOT_QUALIFIED';
         this.details = details;
     }
+}
+
+/** Texte simple d'un contenu riche : sert aux comparaisons et aux lignes de journal,
+ *  que l'écran affiche en toutes lettres (jamais en HTML). */
+function toPlainText(html) {
+    return String(html || '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(p|div|li|ul|ol|h[1-6]|blockquote|tr)>/gi, '\n')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+        .replace(/\u00a0/g, ' ')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n\s*\n\s*/g, '\n')
+        .trim();
+}
+
+/** Aperçu court et lisible pour le journal du ticket. */
+function preview(html, max = 300) {
+    const text = toPlainText(html);
+    return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /** Identifiant hub.users de l'utilisateur connecté (le JWT peut porter un autre id). */
@@ -91,11 +116,40 @@ async function loadTicket(ticketId) {
           FROM hub_tickets.tickets WHERE glpi_id = $1`, [ticketId]);
 }
 
+/**
+ * Auteurs du diagnostic : quiconque a qualifié le ticket ou modifié la feuille de
+ * qualification. On s'appuie sur le journal, pas sur un champ : c'est la seule trace des
+ * mains qui ont touché le texte. « Retirer la qualification » ne l'effaçant plus, les
+ * auteurs d'origine restent ceux du texte en cours, même après un aller-retour.
+ */
+async function getContributors(ticketId) {
+    const rows = await pgDb.all(`
+        SELECT h.username,
+               COALESCE(MAX(u.displayName), MAX(h.username)) AS name,
+               COUNT(*)          AS edits,
+               MAX(h.created_at) AS last_edit
+          FROM hub_tickets.ticket_history h
+          LEFT JOIN hub.users u ON LOWER(u.username) = LOWER(h.username)
+         WHERE h.ticket_id = $1
+           AND h.action IN ('qualified', 'qualification_note')
+           AND h.username IS NOT NULL
+         GROUP BY h.username
+         ORDER BY MAX(h.created_at) ASC`, [ticketId]);
+    return rows.map(r => ({
+        username: r.username,
+        name: r.name || r.username,
+        edits: Number(r.edits) || 0,
+        lastEdit: r.last_edit,
+    }));
+}
+
 /** État de qualification + droits de l'utilisateur, pour l'écran ticket. */
 async function getStatus(ticketId, user) {
     const ticket = await loadTicket(ticketId);
     if (!ticket) throw new EscalationError('Ticket non trouvé', 404);
-    const [isSsd, canForce] = await Promise.all([isSsdMember(user), hasPermission(user, 'ticket:escalate')]);
+    const [isSsd, canForce, contributors] = await Promise.all([
+        isSsdMember(user), hasPermission(user, 'ticket:escalate'), getContributors(ticketId),
+    ]);
     return {
         qualified: !!ticket.qualified_at,
         qualified_at: ticket.qualified_at,
@@ -106,32 +160,53 @@ async function getStatus(ticketId, user) {
         can_qualify: isSsd || canForce,
         can_force: canForce,
         is_ssd: isSsd,
+        contributors,
     };
 }
 
-async function qualify(ticketId, user, diagnostic) {
+async function qualify(ticketId, user, diagnostic, { expected } = {}) {
     const ticket = await loadTicket(ticketId);
     if (!ticket) throw new EscalationError('Ticket non trouvé', 404);
     const [isSsd, canForce] = await Promise.all([isSsdMember(user), hasPermission(user, 'ticket:escalate')]);
     if (!isSsd && !canForce) {
-        throw new EscalationError('Seul un agent du SSD (support) peut qualifier un ticket.', 403);
+        throw new EscalationError('Seul un agent SSD (support) peut qualifier un ticket.', 403);
     }
     const missing = missingFields(ticket);
     if (missing.length) {
         throw new EscalationError(`Qualification impossible : renseignez d'abord ${missing.join(' et ')}.`, 400, { missing });
     }
     const note = String(diagnostic || '').trim();
-    if (note.length < MIN_DIAGNOSTIC) {
+    if (toPlainText(note).length < MIN_DIAGNOSTIC) {
         throw new EscalationError(`Le diagnostic est obligatoire (au moins ${MIN_DIAGNOSTIC} caractères).`, 400);
     }
     const hubId = await resolveHubUserId(user);
     const name = user?.displayName || user?.displayname || user?.username || null;
-    await pgDb.run(`
-        UPDATE hub_tickets.tickets
-           SET qualified_at = CURRENT_TIMESTAMP, qualified_by = $2, qualified_by_name = $3, qualification_note = $4
-         WHERE glpi_id = $1`, [ticketId, hubId, name, note]);
+    if (expected === undefined) {
+        // Modale de qualification : écriture inconditionnelle (comportement historique).
+        await pgDb.run(`
+            UPDATE hub_tickets.tickets
+               SET qualified_at = CURRENT_TIMESTAMP, qualified_by = $2, qualified_by_name = $3, qualification_note = $4
+             WHERE glpi_id = $1`, [ticketId, hubId, name, note]);
+    } else {
+        // Feuille de qualification : on n'écrase pas la saisie d'un collègue (voir updateNote).
+        const base = String(expected ?? '').trim() === '' ? null : String(expected);
+        const res = await pgDb.run(`
+            UPDATE hub_tickets.tickets
+               SET qualified_at = CURRENT_TIMESTAMP, qualified_by = $2, qualified_by_name = $3, qualification_note = $5
+             WHERE glpi_id = $1 AND COALESCE(qualification_note, '') = COALESCE($4, '')`,
+            [ticketId, hubId, name, base, note]);
+        if (!res.changes) {
+            const fresh = await loadTicket(ticketId);
+            if (!fresh) throw new EscalationError('Ticket non trouvé', 404);
+            throw new EscalationError(
+                'Le diagnostic a été modifié pendant votre saisie : rechargez la feuille avant de valider la qualification.',
+                409,
+                { conflict: true, current_note: fresh.qualification_note || null },
+            );
+        }
+    }
     try {
-        await historyRepo.log(ticketId, hubId, 'qualified', 'qualified_at', '', 'oui', note, user?.username || null);
+        await historyRepo.log(ticketId, hubId, 'qualified', 'qualified_at', '', 'oui', preview(note), user?.username || null);
     } catch (e) { console.error('[QUALIF] history log failed:', e.message); }
 }
 
@@ -139,14 +214,86 @@ async function unqualify(ticketId, user) {
     const ticket = await loadTicket(ticketId);
     if (!ticket) throw new EscalationError('Ticket non trouvé', 404);
     const [isSsd, canForce] = await Promise.all([isSsdMember(user), hasPermission(user, 'ticket:escalate')]);
-    if (!isSsd && !canForce) throw new EscalationError('Action réservée au SSD ou à un superviseur.', 403);
+    if (!isSsd && !canForce) throw new EscalationError('Action réservée à un agent SSD ou à un superviseur.', 403);
+    // Le diagnostic (feuille de qualification) est volontairement conservé : on retire
+    // l'état « qualifié », pas le travail de rédaction déjà journalisé. L'agent qui
+    // requalifie ensuite reprend le texte tel quel.
     await pgDb.run(`
         UPDATE hub_tickets.tickets
-           SET qualified_at = NULL, qualified_by = NULL, qualified_by_name = NULL, qualification_note = NULL
+           SET qualified_at = NULL, qualified_by = NULL, qualified_by_name = NULL
          WHERE glpi_id = $1`, [ticketId]);
     const hubId = await resolveHubUserId(user);
     try {
         await historyRepo.log(ticketId, hubId, 'unqualified', 'qualified_at', 'oui', '', null, user?.username || null);
+    } catch (e) { console.error('[QUALIF] history log failed:', e.message); }
+}
+
+/**
+ * Met à jour seul le diagnostic — la « feuille de qualification » affichée sous la
+ * description — sans toucher à l'état « qualifié » : le SSD peut rédiger son
+ * diagnostic avant de qualifier. Le contenu est riche (même éditeur que la zone de
+ * réponse), donc en HTML.
+ *
+ * L'ancienne et la nouvelle valeur sont journalisées (action « qualification_note ») :
+ * le journal du ticket les affiche en texte simple. Le fil « Activité », lui, ne retient
+ * que les statuts, assignations et appels — cette action n'y apparaît donc pas.
+ *
+ * Concurrence : l'écran renvoie la valeur sur laquelle sa saisie a été faite (`expected`).
+ * L'écriture n'est acceptée que si cette base est toujours celle de la base — sinon elle
+ * est refusée (409) plutôt que d'écraser en silence le texte d'un collègue ou de l'autre
+ * onglet du même agent. `force: true` (bouton « Garder mon texte ») assume l'écrasement.
+ */
+async function updateNote(ticketId, user, note, { expected, force } = {}) {
+    const ticket = await loadTicket(ticketId);
+    if (!ticket) throw new EscalationError('Ticket non trouvé', 404);
+    const [isSsd, canForce] = await Promise.all([isSsdMember(user), hasPermission(user, 'ticket:escalate')]);
+    if (!isSsd && !canForce) {
+        throw new EscalationError('Modifier le diagnostic est réservé à un agent SSD (support) ou à un superviseur.', 403);
+    }
+    const previous = ticket.qualification_note || '';
+    const raw = String(note || '').trim();
+    // Une feuille vidée par Quill vaut « <p></p> » : on stocke NULL, sinon le ticket
+    // garderait un « diagnostic » fantôme que l'écran ne sait pas afficher.
+    const next = toPlainText(raw) ? raw : '';
+    // Aucun changement (à la mise en forme près) : rien à écrire ni à journaliser.
+    if (toPlainText(previous) === toPlainText(next)) return;
+
+    let writtenOver = previous;
+    if (force || expected === undefined) {
+        // Écrasement assumé (ou client qui n'envoie pas de base) : écriture inconditionnelle.
+        await pgDb.run(
+            `UPDATE hub_tickets.tickets SET qualification_note = $2 WHERE glpi_id = $1`,
+            [ticketId, next || null]
+        );
+    } else {
+        // Verrou optimiste : la colonne n'a pas bougé depuis la saisie. COALESCE met « vide »
+        // et NULL sur le même pied — les tickets passés traînent des '' là où le code écrit
+        // désormais NULL, et une feuille vidée par Quill vaut l'un ou l'autre. La base est
+        // comparée telle que reçue (le client renvoie la valeur exacte du serveur) : le « vide »
+        // est détecté en ignorant les espaces, mais non rogné, sinon rien ne correspondrait plus.
+        const base = String(expected ?? '').trim() === '' ? null : String(expected);
+        const res = await pgDb.run(
+            `UPDATE hub_tickets.tickets SET qualification_note = $2
+              WHERE glpi_id = $1 AND COALESCE(qualification_note, '') = COALESCE($3, '')`,
+            [ticketId, next || null, base]
+        );
+        if (!res.changes) {
+            const fresh = await loadTicket(ticketId);
+            if (!fresh) throw new EscalationError('Ticket non trouvé', 404);
+            throw new EscalationError(
+                'Le diagnostic a été modifié pendant votre saisie : gardez votre texte ou chargez la version actuelle.',
+                409,
+                { conflict: true, current_note: fresh.qualification_note || null },
+            );
+        }
+        // Le WHERE garantit que la valeur remplacée est bien la base envoyée : c'est elle
+        // qui doit figurer dans le journal, pas celle lue en début de requête.
+        writtenOver = base || '';
+    }
+    const hubId = await resolveHubUserId(user);
+    try {
+        await historyRepo.log(ticketId, hubId, 'qualification_note', 'qualification_note',
+            toPlainText(writtenOver), toPlainText(next), preview(next), user?.username || null);
     } catch (e) { console.error('[QUALIF] history log failed:', e.message); }
 }
 
@@ -204,7 +351,7 @@ async function assertCanEscalate(ticketId, target, user, forceReason) {
         return;
     }
     throw new EscalationError(
-        `Escalade refusée : le ticket n'a pas encore été qualifié par le SSD. Un agent du support doit d'abord le qualifier (catégorie, type, diagnostic).`,
+        `Escalade refusée : le ticket n'a pas encore été qualifié par SSD. Un agent du support doit d'abord le qualifier (catégorie, type, diagnostic).`,
         409,
         { target: targetLabel, missing: missingFields(ticket) }
     );
@@ -241,4 +388,4 @@ async function listCalls(ticketId) {
     return rows.map(r => ({ ...r, outcome_label: CALL_OUTCOMES[r.outcome] || r.outcome }));
 }
 
-module.exports = { logCall, listCalls, CALL_OUTCOMES, ensureSchema, getStatus, qualify, unqualify, assertCanEscalate, EscalationError, isSsdMember };
+module.exports = { logCall, listCalls, CALL_OUTCOMES, ensureSchema, getStatus, qualify, unqualify, updateNote, assertCanEscalate, EscalationError, isSsdMember };

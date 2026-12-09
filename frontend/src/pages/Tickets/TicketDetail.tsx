@@ -11,6 +11,7 @@ import AssociateProblemModal from './AssociateProblemModal';
 import ProblemModal from './ProblemModal';
 import ResponseSuggestions from './ResponseSuggestions';
 import ReplyEditor from './ReplyEditor';
+import QualificationSheet from './QualificationSheet';
 import ReplyRecipients from './ReplyRecipients';
 import DocumentSuggestions from './DocumentSuggestions';
 import type { AttachDoc } from './DocumentSuggestions';
@@ -25,11 +26,26 @@ import { useClosureCheck } from './ClosureTasks';
 import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
+import { stripDangerousHtmlTags } from '../../utils/sanitizeHtml';
 
 function decodeHtml(str: string) {
   const txt = document.createElement('textarea');
   txt.innerHTML = str;
   return txt.value;
+}
+
+// Diagnostic de qualification : riche depuis la feuille de qualification, mais les notes
+// antérieures sont du texte simple — on convertit leurs sauts de ligne pour qu'elles
+// restent lisibles. Passé par stripDangerousHtmlTags avant toute injection.
+function qualifNoteHtml(note: string | null | undefined) {
+  const html = stripDangerousHtmlTags(note || '');
+  return /<[a-z][^>]*>/i.test(html) ? html : html.replace(/\n/g, '<br>');
+}
+
+// Longueur du texte visible d'un contenu riche : <p><br></p> ne doit pas compter comme
+// un diagnostic saisi (contrôle d'ajout au bouton « Marquer comme qualifié »).
+function richTextLength(html: string | null | undefined) {
+  return (html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().length;
 }
 
 // Compare deux contenus de message (HTML ou texte brut, entités et espaces
@@ -1662,12 +1678,21 @@ export default function TicketDetail() {
 
   function loadQualification() {
     const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+    // Un échec de ces deux appels masque silencieusement le bouton « Qualifier » et vide
+    // la liste des appels : on journalise le statut HTTP pour que ce ne soit pas invisible
+    // (un 404 trahit en général un backend plus ancien que le front, routes absentes).
     axios.get(`/api/tickets/${id}/qualification`, { headers: h })
       .then(r => setQualif(r.data || null))
-      .catch(() => setQualif(null)); // en cas d'échec, le backend reste seul juge
+      .catch(e => {
+        console.warn('[QUALIFICATION] fetch error:', e?.response?.status, e?.message, '— bouton « Qualifier » masqué');
+        setQualif(null);
+      }); // en cas d'échec, le backend reste seul juge
     axios.get(`/api/tickets/${id}/calls`, { headers: h })
       .then(r => setCalls(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setCalls([]));
+      .catch(e => {
+        console.warn('[CALLS] fetch error:', e?.response?.status, e?.message, '— appels non chargés');
+        setCalls([]);
+      });
   }
 
   async function submitCall() {
@@ -1685,6 +1710,13 @@ export default function TicketDetail() {
     } finally {
       setCallSaving(false);
     }
+  }
+
+  // Ouvre la modale de qualification avec le diagnostic déjà saisi dans la feuille.
+  function openQualifModal() {
+    setQualifError(null);
+    setQualifNote(qualif?.qualification_note || '');
+    setShowQualifModal(true);
   }
 
   async function submitQualification() {
@@ -1705,7 +1737,7 @@ export default function TicketDetail() {
   }
 
   async function removeQualification() {
-    if (!window.confirm('Retirer la qualification SSD de ce ticket ? Il ne pourra plus être escaladé avant une nouvelle qualification.')) return;
+    if (!window.confirm('Retirer la qualification SSD de ce ticket ? Le diagnostic de la feuille est conservé, seul le statut « qualifié » saute. Le ticket ne pourra plus être escaladé avant une nouvelle qualification.')) return;
     try {
       const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
       const r = await axios.delete(`/api/tickets/${id}/qualification`, { headers: h });
@@ -1719,7 +1751,7 @@ export default function TicketDetail() {
 
   // Escalade d'un ticket non qualifié : dérogation (superviseur/admin) avec motif obligatoire
   async function forceEscalade(payload: { group_id?: number; technician_id?: number }) {
-    const reason = window.prompt("Ce ticket n'a pas été qualifié par le SSD.\nMotif de la dérogation (obligatoire, inscrit dans l'historique) :");
+    const reason = window.prompt("Ce ticket n'a pas été qualifié par SSD.\nMotif de la dérogation (obligatoire, inscrit dans l'historique) :");
     if (!reason || !reason.trim()) return;
     try {
       const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
@@ -2031,6 +2063,20 @@ export default function TicketDetail() {
   const splitRightScrollStyle: React.CSSProperties = activeSplitMode
     ? { flex: 1, overflowY: 'auto', padding: '0 20px 20px 16px' }
     : {};
+  // En mode fractionné, la colonne description devient une colonne flex : la zone qui défile
+  // (description, problème, solution) et, collée en bas, la feuille de qualification.
+  const splitLeftColStyle: React.CSSProperties = { width: `${splitRatio * 100}%`, flexShrink: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' };
+  const splitLeftScrollStyle: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 16px 20px 20px' };
+
+  // Feuille de qualification : panneau autonome, collé en bas de la colonne de gauche et hors
+  // de la zone qui défile — on garde ainsi le diagnostic sous les yeux pendant que l'on fait
+  // défiler la description. Placée sous la colonne description en mode fractionné, sous la
+  // colonne entière en mode empilé (au-dessus de la barre de réponse).
+  const qualiPanelJSX = id ? (
+    <div className="quali-panel">
+      <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
+    </div>
+  ) : null;
 
   const replyBarJSX = (
     <div ref={replyBarRef} style={{ flexShrink: 0, borderTop: '1px solid #f4f4f5', background: '#fff' }}>
@@ -2240,17 +2286,17 @@ export default function TicketDetail() {
             📞 Appel{calls.length > 0 ? ` (${calls.length})` : ''}
           </button>
           {qualif && (qualif.qualified ? (
-            <button onClick={() => { setQualifError(null); setShowQualifModal(true); }}
-              title={`Qualifié par ${qualif.qualified_by_name || 'le SSD'}${qualif.qualified_at ? ' le ' + new Date(qualif.qualified_at).toLocaleString('fr-FR') : ''} — escalade autorisée`}
+            <button onClick={openQualifModal}
+              title={`Qualifié par ${qualif.qualified_by_name || 'SSD'}${qualif.qualified_at ? ' le ' + new Date(qualif.qualified_at).toLocaleString('fr-FR') : ''} — escalade autorisée`}
               style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #86efac', background: '#dcfce7', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#166534' }}>
               ✅ Qualifié SSD
             </button>
           ) : (
-            <button onClick={() => { setQualifError(null); setShowQualifModal(true); }}
+            <button onClick={openQualifModal}
               disabled={!qualif.can_qualify}
               title={qualif.can_qualify
                 ? "Qualifier le ticket (catégorie, type, diagnostic) : préalable obligatoire à toute escalade"
-                : "Non qualifié : seul un agent du SSD (support) peut qualifier ce ticket. L'escalade est bloquée tant qu'il ne l'est pas."}
+                : "Non qualifié : seul un agent SSD (support) peut qualifier ce ticket. L'escalade est bloquée tant qu'il ne l'est pas."}
               style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #fcd34d', background: '#fef9c3', cursor: qualif.can_qualify ? 'pointer' : 'not-allowed', fontSize: 12, fontWeight: 600, color: '#854d0e', opacity: qualif.can_qualify ? 1 : 0.75 }}>
               🔍 {qualif.can_qualify ? 'Qualifier' : 'Non qualifié'}
             </button>
@@ -2357,7 +2403,8 @@ export default function TicketDetail() {
           {/* ── LEFT PANE ── */}
           <div style={{ flexDirection: 'column', overflow: 'hidden', width: isMobile ? '100%' : `${paneRatio * 100}%`, flexShrink: 0, background: '#fff', display: isMobile && mobileTab !== 'discussion' ? 'none' : 'flex' }}>
           <div ref={splitBoxRef} style={splitWrapStyle}>
-          <div style={splitLeftStyle}>
+          <div style={activeSplitMode ? splitLeftColStyle : undefined}>
+          <div style={activeSplitMode ? splitLeftScrollStyle : splitLeftStyle}>
 
             {/* DESCRIPTION */}
             <div style={{ borderBottom: '1px solid #f4f4f5', paddingBottom: 20 }}>
@@ -2408,6 +2455,10 @@ export default function TicketDetail() {
               </div>
             )}
 
+          </div>
+          {/* Feuille de qualification : collée en bas de la colonne description en mode
+              fractionné (elle ne rogne pas la colonne tâches/activité). */}
+          {activeSplitMode && qualiPanelJSX}
           </div>
           {activeSplitMode && (
             <PaneDivider onMouseDown={startSplitDrag} />
@@ -3159,6 +3210,9 @@ export default function TicketDetail() {
           </div>
           {/* end scrollable content */}
 
+          {/* Mode empilé : la feuille est collée au bas du panneau de gauche, au-dessus de
+              la barre de réponse. */}
+          {!activeSplitMode && qualiPanelJSX}
           {!activeSplitMode && replyBarJSX}
           </div>
           {/* end left pane */}
@@ -3818,11 +3872,12 @@ export default function TicketDetail() {
                       {h.action === 'arbitrage_decision' && (h.new_value === 'positif' ? '✅ Arbitrage favorable' : '❌ Arbitrage défavorable')}
                       {h.action === 'onboarding_rhstudio' && '📧 Email envoyé au manager (RH Studio)'}
                       {h.action === 'onboarding_rhstudio_failed' && '⚠️ Échec envoi onboarding RH Studio'}
-                      {h.action === 'qualified' && '🔍 Qualifié par le SSD'}
+                      {h.action === 'qualified' && '🔍 Qualifié par SSD'}
                       {h.action === 'unqualified' && '↩️ Qualification SSD retirée'}
                       {h.action === 'escalation_forced' && `⚠️ Escalade forcée sans qualification${h.new_value ? ' → ' + h.new_value : ''}`}
                       {h.action === 'call_logged' && `📞 Appel : ${(CALL_OUTCOME_LABELS[h.new_value] || h.new_value).toLowerCase()}`}
-                      {!['call_logged','created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed','qualified','unqualified','escalation_forced'].includes(h.action) && h.action}
+                      {h.action === 'qualification_note' && (h.new_value ? `📝 Diagnostic de qualification${h.old_value ? ' mis à jour' : ' rédigé'}` : '📝 Diagnostic de qualification effacé')}
+                      {!['call_logged','created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed','qualified','unqualified','escalation_forced','qualification_note'].includes(h.action) && h.action}
                     </div>
                     {h.created_at && (
                       <div style={{ fontSize: 11, color: '#a1a1aa', marginTop: 2 }}>
@@ -4019,8 +4074,8 @@ export default function TicketDetail() {
                     const escLocked = !!qualif && !qualif.qualified;
                     const canForce = !!qualif?.can_force;
                     const escLockedReason = canForce
-                      ? "Ticket non qualifié par le SSD : escalade possible uniquement par dérogation (motif obligatoire, historisé)"
-                      : "Ticket non qualifié par le SSD : un agent du support doit d'abord le qualifier (catégorie, type, diagnostic)";
+                      ? "Ticket non qualifié par SSD : escalade possible uniquement par dérogation (motif obligatoire, historisé)"
+                      : "Ticket non qualifié par SSD : un agent du support doit d'abord le qualifier (catégorie, type, diagnostic)";
                     const agents = escaladeTargets.filter((t: any) => t.target_type === 'agent');
                     const supervisors = escaladeTargets.filter((t: any) => t.target_type === 'supervisor');
                     const groups = escaladeTargets.filter((t: any) => t.target_type === 'group');
@@ -4064,7 +4119,7 @@ export default function TicketDetail() {
                         </div>
                         {escLocked && (
                           <div style={{ background: '#fef9c3', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: '#854d0e', lineHeight: 1.5 }}>
-                            <div style={{ fontWeight: 700, marginBottom: 2 }}>🔒 Escalade bloquée : ticket non qualifié par le SSD</div>
+                            <div style={{ fontWeight: 700, marginBottom: 2 }}>🔒 Escalade bloquée : ticket non qualifié par SSD</div>
                             <div>
                               Un agent du support doit d'abord qualifier le ticket (catégorie, type et diagnostic).
                               {qualif && qualif.missing.length > 0 && <> Il manque encore : <b>{qualif.missing.join(', ')}</b>.</>}
@@ -4203,7 +4258,7 @@ export default function TicketDetail() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 20 }}>{qualif.qualified ? '✅' : '🔍'}</span>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>
-                {qualif.qualified ? 'Ticket qualifié par le SSD' : 'Qualifier le ticket'}
+                {qualif.qualified ? 'Ticket qualifié par SSD' : 'Qualifier le ticket'}
               </h3>
             </div>
             {qualif.qualified ? (
@@ -4211,10 +4266,9 @@ export default function TicketDetail() {
                 <p style={{ margin: '0 0 8px', fontSize: 13, color: '#3f3f46' }}>
                   Par <b>{qualif.qualified_by_name || '—'}</b>{qualif.qualified_at ? ` le ${new Date(qualif.qualified_at).toLocaleString('fr-FR')}` : ''}. L'escalade est autorisée.
                 </p>
-                {qualif.qualification_note && (
-                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#334155', whiteSpace: 'pre-wrap', marginBottom: 14 }}>
-                    {qualif.qualification_note}
-                  </div>
+                {richTextLength(qualif.qualification_note) > 0 && (
+                  <div className="quill-html" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#334155', marginBottom: 14 }}
+                    dangerouslySetInnerHTML={{ __html: qualifNoteHtml(qualif.qualification_note) }} />
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                   {qualif.can_qualify && (
@@ -4232,7 +4286,7 @@ export default function TicketDetail() {
             ) : (
               <>
                 <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#52525b', lineHeight: 1.5 }}>
-                  Avant toute escalade, le SSD qualifie le ticket : <b>catégorie</b> et <b>type</b> renseignés, et <b>diagnostic</b> de ce qui a été vérifié ou tenté (appel à l'utilisateur, tests…).
+                  Avant toute escalade, SSD qualifie le ticket : <b>catégorie</b> et <b>type</b> renseignés, et <b>diagnostic</b> de ce qui a été vérifié ou tenté (appel à l'utilisateur, tests…).
                 </p>
                 <div style={{ fontSize: 12, marginBottom: 10, color: calls.length > 0 ? '#1e40af' : '#854d0e' }}>
                   {calls.length > 0
@@ -4244,9 +4298,11 @@ export default function TicketDetail() {
                     À renseigner d'abord dans les informations du ticket : <b>{qualif.missing.join(', ')}</b>.
                   </div>
                 )}
-                <textarea value={qualifNote} onChange={e => setQualifNote(e.target.value)} autoFocus rows={5}
-                  placeholder="Diagnostic SSD : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade…"
-                  style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #d4d4d8', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }} />
+                <ReplyEditor value={qualifNote} onChange={setQualifNote}
+                  placeholder="Diagnostic SSD : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade…" />
+                <div style={{ fontSize: 10, color: '#a1a1aa', margin: '4px 0 0' }}>
+                  Ce diagnostic est celui de la feuille de qualification, affichée sous la description.
+                </div>
                 {qualifError && <div style={{ color: '#b91c1c', fontSize: 12, marginTop: 6 }}>{qualifError}</div>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
                   <button onClick={() => setShowQualifModal(false)}
@@ -4254,9 +4310,9 @@ export default function TicketDetail() {
                     Annuler
                   </button>
                   <button onClick={submitQualification}
-                    disabled={qualifSaving || qualif.missing.length > 0 || qualifNote.trim().length < 10}
-                    title={qualif.missing.length > 0 ? `Renseignez d'abord : ${qualif.missing.join(', ')}` : qualifNote.trim().length < 10 ? 'Diagnostic : 10 caractères minimum' : undefined}
-                    style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: (qualifSaving || qualif.missing.length > 0 || qualifNote.trim().length < 10) ? 0.5 : 1 }}>
+                    disabled={qualifSaving || qualif.missing.length > 0 || richTextLength(qualifNote) < 10}
+                    title={qualif.missing.length > 0 ? `Renseignez d'abord : ${qualif.missing.join(', ')}` : richTextLength(qualifNote) < 10 ? 'Diagnostic : 10 caractères minimum' : undefined}
+                    style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: (qualifSaving || qualif.missing.length > 0 || richTextLength(qualifNote) < 10) ? 0.5 : 1 }}>
                     {qualifSaving ? 'Enregistrement…' : '✅ Marquer comme qualifié'}
                   </button>
                 </div>
