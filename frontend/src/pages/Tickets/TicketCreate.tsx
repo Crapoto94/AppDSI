@@ -31,6 +31,12 @@ const TIME_OPTIONS = [
   { value: '240', label: '4 h' }, { value: '480', label: '8 h' },
 ];
 
+// Comparaison de libellés de catégories : « Métier » peut être saisi avec ou sans accent,
+// avec une casse différente, donc on compare sans accents ni casse.
+function normalizeLabel(s: string | null | undefined) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
 export default function TicketCreate() {
   const { user } = useAuth();
   const [form, setForm] = useState({
@@ -73,6 +79,10 @@ export default function TicketCreate() {
   const [observerActiveIndex, setObserverActiveIndex] = useState(-1);
   const softwareListRef = useRef<HTMLDivElement>(null);
   const observerListRef = useRef<HTMLDivElement>(null);
+  const subcategoryRef = useRef<HTMLSelectElement>(null);
+  // Après le choix de la catégorie, on enchaîne sur la sous-catégorie : focus + menu ouvert.
+  // Le drapeau passe par un état car le <select> n'est activé qu'au rendu suivant.
+  const [pendingSubcatOpen, setPendingSubcatOpen] = useState(false);
 
   function addFiles(list: FileList | null) {
     if (!list) return;
@@ -196,6 +206,21 @@ export default function TicketCreate() {
       setSoftwareActiveIndex(results.length ? 0 : -1);
     }
   }, [softwareSearch, apps]);
+
+  // Ouverture automatique du menu « Sous-catégorie » après le choix de la catégorie.
+  // showPicker() n'est pas disponible partout : le focus reste le repli utile.
+  useEffect(() => {
+    if (!pendingSubcatOpen) return;
+    const el = subcategoryRef.current;
+    if (!el || el.disabled) return;
+    setPendingSubcatOpen(false);
+    el.focus();
+    try {
+      (el as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
+    } catch {
+      /* navigateur sans showPicker() ou refus hors geste utilisateur : le focus suffit */
+    }
+  }, [pendingSubcatOpen, form.category_id, loadingData]);
 
   useEffect(() => {
     if (softwareActiveIndex >= 0 && softwareListRef.current) {
@@ -348,6 +373,11 @@ export default function TicketCreate() {
     }
   }
 
+  // Le champ « Logiciel / Métier » ne concerne que la sous-catégorie « Métier » : il
+  // n'apparaît ni sur la seule catégorie « Logiciels », ni sur les autres sous-catégories.
+  const selectedSubcategory = categories.find(c => c.id === parseInt(form.subcategory_id || '0'));
+  const isMetierSubcategory = !!selectedSubcategory && normalizeLabel(selectedSubcategory.name).includes('metier');
+
   return (
     <>
       <Header />
@@ -492,7 +522,15 @@ export default function TicketCreate() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Catégorie</label>
-              <select value={form.category_id} onChange={e => setForm(f => ({ ...f, category_id: e.target.value, subcategory_id: '' }))}
+              <select value={form.category_id} onChange={e => {
+                const categoryId = e.target.value;
+                setForm(f => ({ ...f, category_id: categoryId, subcategory_id: '' }));
+                // Le logiciel choisi appartenait à la sous-catégorie « Métier » qui vient
+                // d'être vidée : on l'oublie pour ne pas envoyer un software_id invisible.
+                if (form.software_id) clearSoftware();
+                // Enchaîne sur la sous-catégorie : le menu s'ouvre directement.
+                if (categoryId) setPendingSubcatOpen(true);
+              }}
                 disabled={loadingData}
                 style={{ width: '100%', padding: '10px 14px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, outline: 'none', background: '#fff', cursor: loadingData ? 'not-allowed' : 'pointer' }}>
                 <option value="">— Sélectionnez une catégorie —</option>
@@ -503,7 +541,13 @@ export default function TicketCreate() {
             </div>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Sous-catégorie</label>
-              <select value={form.subcategory_id} onChange={e => setForm(f => ({ ...f, subcategory_id: e.target.value }))}
+              <select ref={subcategoryRef} value={form.subcategory_id} onChange={e => {
+                const subcategoryId = e.target.value;
+                setForm(f => ({ ...f, subcategory_id: subcategoryId }));
+                // Sortie de « Métier » : le champ logiciel disparaît, on vide la sélection.
+                const sub = categories.find(c => c.id === parseInt(subcategoryId || '0'));
+                if (!normalizeLabel(sub?.name).includes('metier') && form.software_id) clearSoftware();
+              }}
                 disabled={!form.category_id || loadingData}
                 style={{ width: '100%', padding: '10px 14px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 14, outline: 'none', background: '#fff', cursor: !form.category_id || loadingData ? 'not-allowed' : 'pointer', opacity: !form.category_id ? 0.6 : 1 }}>
                 <option value="">— Sélectionnez une sous-catégorie —</option>
@@ -514,7 +558,7 @@ export default function TicketCreate() {
             </div>
           </div>
 
-          {form.category_id && categories.find(c => c.id === parseInt(form.category_id))?.name.toLowerCase().includes('logiciel') && (
+          {isMetierSubcategory && (
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Logiciel / Métier</label>
               <div style={{ position: 'relative' }}>
