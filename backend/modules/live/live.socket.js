@@ -3,6 +3,7 @@ const { SECRET_KEY } = require('../../shared/config');
 const { pgDb } = require('../../shared/database');
 const { toParisSql } = require('../../shared/utils');
 const reunionServiceSocket = require('../reunions-service/reunions-service.socket');
+const qualificationPresence = require('../tickets/qualification.presence');
 
 let ioInstance = null;
 
@@ -37,6 +38,9 @@ function setupSocket(server) {
 
         // ── Réunions de service : pilotage synchronisé (maître du temps) ──
         reunionServiceSocket.handleConnection(io, socket);
+
+        // ── Feuille de qualification : qui la consulte, qui y écrit ──
+        qualificationPresence.handleConnection(io, socket);
 
         // ── Tech: watch for new sessions ────────────────────────────
         socket.on('tech_watch', () => {
