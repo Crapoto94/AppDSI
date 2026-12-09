@@ -77,6 +77,19 @@ module.exports = {
                 });
             }
 
+            if (key === 'studio_irs_operateur') {
+                const pol = await require('../../shared/studio_irs_remote').testConnection();
+                return res.json({
+                    ok: true, count: 1, sample: [pol],
+                    message: `Connexion OK — le compte peut prendre la main.${pol?.consent_timeout_s ? ` Consentement de l'utilisateur demandé (délai ${pol.consent_timeout_s} s).` : ''}`,
+                });
+            }
+
+            if (key === 'sophos_central') {
+                const r = await require('../../shared/sophos_central').testConnection();
+                return res.json({ ok: true, count: r.count, sample: r.sample, message: `Connexion OK via l'APM — ${r.total ?? r.count} message(s) mis en quarantaine ces dernières 24 h.` });
+            }
+
             if (key === 'rh_studio_presence') {
                 const result = await fetchAgentPresence(cfg, { q: 'test' });
                 return res.json({ ok: true, count: result.found ? 1 : 0, sample: [result] });

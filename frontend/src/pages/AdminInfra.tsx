@@ -65,6 +65,11 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
 
   const Icon = form.key === 'reseau_links' ? Network : Globe;
   const isOnlyOffice = form.key === 'onlyoffice';
+  // Cartes dont les champs génériques portent un identifiant + secret (voir shared/studio_irs_remote.js, shared/sophos_central.js).
+  const isIrsOperateur = form.key === 'studio_irs_operateur';
+  const isSophos = form.key === 'sophos_central';
+  const loginLabel = isIrsOperateur ? 'Identifiant du compte Studio IRS' : 'Nom du header';
+  const secretLabel = isOnlyOffice ? 'Secret JWT' : isIrsOperateur ? 'Mot de passe' : isSophos ? 'Clé API APM' : 'Clé API';
 
   return (
     <div style={card}>
@@ -89,20 +94,20 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <div>
           <label style={lbl}>{isOnlyOffice ? 'URL du moteur (backend → moteur)' : 'URL de base'}</label>
-          <input style={inp} value={form.base_url || ''} onChange={e => setForm({ ...form, base_url: e.target.value })} placeholder={isOnlyOffice ? 'http://documentserver' : 'https://exemple.ivry.local/api'} />
+          <input style={inp} value={form.base_url || ''} onChange={e => setForm({ ...form, base_url: e.target.value })} placeholder={isOnlyOffice ? 'http://documentserver' : isIrsOperateur ? 'Vide = URL de la carte « Studio IRS »' : isSophos ? 'Vide = URL de la carte APM' : 'https://exemple.ivry.local/api'} />
         </div>
-        <div>
+        {!isIrsOperateur && <div>
           <label style={lbl}>{isOnlyOffice ? 'URL navigateur (moteur → navigateur)' : 'Endpoint'}</label>
           <input style={inp} value={form.endpoint || ''} onChange={e => setForm({ ...form, endpoint: e.target.value })} placeholder={isOnlyOffice ? 'https://dsihub.ivry.local/onlyoffice' : '/agents/presence'} />
-        </div>
+        </div>}
         {!isOnlyOffice && (
           <div>
-            <label style={lbl}>Nom du header</label>
-            <input style={inp} value={form.header_name || ''} onChange={e => setForm({ ...form, header_name: e.target.value })} placeholder="x-api-key" />
+            <label style={lbl}>{loginLabel}</label>
+            <input style={inp} value={form.header_name || ''} onChange={e => setForm({ ...form, header_name: e.target.value })} placeholder={isIrsOperateur ? 'compte de service' : 'x-api-key'} />
           </div>
         )}
         <div>
-          <label style={lbl}>{isOnlyOffice ? 'Secret JWT' : 'Clé API'} {form.api_key_set && <span style={{ color: '#94a3b8', fontWeight: 400 }}>(définie : {form.api_key})</span>}</label>
+          <label style={lbl}>{secretLabel} {form.api_key_set && <span style={{ color: '#94a3b8', fontWeight: 400 }}>(définie : {form.api_key})</span>}</label>
           <input style={inp} type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder={form.api_key_set ? 'Laisser vide pour conserver' : (isOnlyOffice ? 'Secret partagé avec le moteur' : 'Saisir la clé')} />
         </div>
       </div>
@@ -117,6 +122,23 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
           dans frontend/nginx.conf) : le moteur n'a aucun port exposé aux postes clients. Le secret JWT doit être exactement
           celui défini dans la variable d'environnement <code>ONLYOFFICE_JWT_SECRET</code> (fichier .env du serveur Docker,
           non versionné) utilisée par le service <code>documentserver</code>.
+        </p>
+      )}
+
+      {isIrsOperateur && (
+        <p style={{ marginTop: 10, fontSize: 12, color: '#94a3b8' }}>
+          Compte local Studio IRS utilisé par l'action « Prise en main à distance » de /tickets (l'API externe par clé ne
+          permet pas d'ouvrir une session). Il doit avoir la permission « Prise en main à distance » en écriture, sans
+          double authentification. Le consentement de l'utilisateur du poste reste demandé par Studio IRS ; le nom de
+          l'agent DSI figure dans le motif de chaque session du journal Studio IRS.
+        </p>
+      )}
+      {isSophos && (
+        <p style={{ marginTop: 10, fontSize: 12, color: '#94a3b8' }}>
+          La quarantaine Sophos passe obligatoirement par l'APM : c'est lui qui détient les identifiants Sophos Central
+          (console APM → Sophos) et relaie l'API Email sous <code>/api/v1/sophos/email</code>. Renseigner ici une clé
+          d'application APM ayant les permissions <code>sophos_read</code> (recherche) et <code>sophos_quarantine</code>{' '}
+          (délivrer, supprimer). URL et clé vides = celles de la carte « API IA Ville (APM) ».
         </p>
       )}
 

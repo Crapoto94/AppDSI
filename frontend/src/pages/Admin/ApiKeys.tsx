@@ -48,6 +48,7 @@ const MODULES: { value: string; label: string }[] = [
   { value: 'dxf', label: 'Plans / DXF' },
   { value: 'oracle', label: 'Oracle' },
   { value: 'dataquery', label: 'Interrogation SQL lecture seule (tous modules, IA) — expiration obligatoire' },
+  { value: 'supext', label: 'Supervision externe (feux de santé du SI, DMZ chat.ivry94.fr/supext)' },
 ];
 
 export default function ApiKeysAdmin() {

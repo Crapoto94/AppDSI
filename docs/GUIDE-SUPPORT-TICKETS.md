@@ -221,7 +221,7 @@ Source : note de service 05.26 du 28/05/2026 et ses deux fiches (responsable, ag
 ### Fiche 3 — Mot de passe, compte verrouillé, double authentification
 - Incident courant, à traiter au premier niveau quand c'est possible.
 - **Vérifiez l'identité avant toute réinitialisation** [D] :
-  - élu ou encadrant : « Actions automatiques > Renouveler mot de passe par SMS ». Le nouveau mot de passe part par SMS au numéro enregistré ; [D] [A]
+  - élu ou encadrant : « Actions > Renouveler mot de passe par SMS ». Le nouveau mot de passe part par SMS au numéro enregistré ; [D] [A]
   - autre agent : questions posées par le technicien (voir A6).
 - Ne transmettez jamais un mot de passe à un tiers. [?]
 - Hors réseau Ville : tutoriel « Changement de mot de passe hors réseau ville ». [A]

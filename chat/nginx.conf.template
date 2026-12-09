@@ -8,6 +8,14 @@ limit_req_zone  $binary_remote_addr zone=ch_general:10m rate=30r/s;
 limit_req_zone  $binary_remote_addr zone=ch_auth:10m    rate=5r/m;
 limit_req_zone  $binary_remote_addr zone=ch_mcp:10m      rate=10r/s;
 limit_req_zone  $binary_remote_addr zone=ch_mcp_reg:10m  rate=10r/m;
+# Supervision externe : le reverse proxy DMZ amont est le seul client TCP vu ici ; compter par
+# $remote_addr ferait partager UN quota à tout Internet. On prend la dernière IP de X-Forwarded-For,
+# celle ajoutée par ce reverse proxy (le client ne peut pas la forger) ; à défaut, $remote_addr.
+map $http_x_forwarded_for $supext_client {
+    default                   $remote_addr;
+    "~(?<last>[^,\s]+)\s*$" $last;
+}
+limit_req_zone  $supext_client zone=ch_supext:10m rate=5r/s;
 limit_conn_zone $binary_remote_addr zone=ch_conn:10m;
 
 # WAF — motifs d'attaque dans l'URI (traversée de chemin, injection, scanners).
@@ -179,6 +187,22 @@ server {
         proxy_pass http://127.0.0.1:5176;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # ── Supervision externe (feux de santé du SI) — processus Node local, port 5177 ──
+    # Lecture seule, clé API du tableau de bord, cache 30 s, traçage (cf. supext/).
+    # Pour couper l'accès Internet à la supervision : commenter ce bloc.
+    location /supext {
+        limit_except GET OPTIONS { deny all; }   # lecture seule ; OPTIONS = pré-vol CORS, refusé par supext hors SUPEXT_CORS_ORIGINS
+        limit_req zone=ch_supext burst=20 nodelay;
+        client_max_body_size 1k;
+        proxy_pass http://127.0.0.1:5177;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 40s;
     }
 
     # Pièces jointes du chat (servies par shared/storage.js sous /api/storage/...)

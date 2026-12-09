@@ -27,6 +27,7 @@ import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
 import { stripDangerousHtmlTags } from '../../utils/sanitizeHtml';
+import RemoteControlIcon from '../../components/RemoteControlIcon';
 
 function decodeHtml(str: string) {
   const txt = document.createElement('textarea');
@@ -3543,6 +3544,7 @@ export default function TicketDetail() {
                           onMouseLeave={e => (e.currentTarget.style.background = '')}>
                           <span style={{ fontSize: 10, background: '#dbeafe', color: '#1d4ed8', padding: '1px 5px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{eq.itemtype_label || 'PC'}</span>
                           <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#18181b' }}>{eq.name || `#${eq.id}`}</span>
+                          {(eq.type_key || 'ordinateurs') === 'ordinateurs' && <RemoteControlIcon name={eq.name} size={13} />}
                           {eq.location && <span style={{ color: '#64748b', fontSize: 10, flexShrink: 0 }}>📍{eq.location}</span>}
                         </div>
                       ))}
@@ -4703,6 +4705,7 @@ export default function TicketDetail() {
                 </span>
                 <span style={{ fontSize: 14, fontWeight: 700, color: '#18181b', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {s.name || '…'}
+                  {/ordinateur/i.test(String(equipDetail.item?.label || '')) && <RemoteControlIcon name={s.name} />}
                 </span>
                 {s.state && (
                   <span style={{ fontSize: 10, fontWeight: 600, color: '#16a34a', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '2px 8px', borderRadius: 4, flexShrink: 0 }}>

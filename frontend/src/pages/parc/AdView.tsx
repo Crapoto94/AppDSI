@@ -5,6 +5,7 @@ import {
   Server, X, RefreshCw, ChevronDown, ChevronRight, TrendingUp, Eye, Laptop,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import RemoteControlIcon from '../../components/RemoteControlIcon';
 
 const C = { blue: '#2563eb', slate: '#64748b', green: '#059669', amber: '#d97706', red: '#dc2626', bg: '#f1f5f9', card: '#fff', border: '#e2e8f0', text: '#0f172a' };
 
@@ -675,7 +676,7 @@ const AdView: React.FC<AdViewProps> = ({ onOpenDevice, source, reloadKey = 0 }) 
                     style={{ borderTop: `1px solid ${C.border}`, background: i % 2 === 0 ? '#fff' : '#fafbfc', cursor: onOpenDevice ? 'pointer' : 'default' }}
                     onMouseEnter={e => onOpenDevice && (e.currentTarget.style.background = '#eff6ff')}
                     onMouseLeave={e => onOpenDevice && (e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#fafbfc')}>
-                    <td style={{ padding: '8px 10px', fontWeight: 600, color: onOpenDevice ? C.blue : C.text }}>{row.name || row.cn || '—'}</td>
+                    <td style={{ padding: '8px 10px', fontWeight: 600, color: onOpenDevice ? C.blue : C.text }}>{row.name || row.cn || '—'}<RemoteControlIcon name={row.name || row.cn} /></td>
                     <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: '.79rem' }}>{row.samaccountname || '—'}</td>
                     <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: '.79rem' }}>{row.ipaddress || '—'}</td>
                     <td style={{ padding: '8px 10px', fontSize: '.79rem' }}>
