@@ -147,6 +147,16 @@ router.get('/stats/escalations-sans-qualification', authenticateJWT, async (req,
     res.status(500).json({ message: 'Erreur lors du calcul des escalades sans qualification' });
   }
 });
+// Nombre de tickets résolus à une date (tuile « Résolus auj. » → sélecteur de date)
+router.get('/stats/resolved-on', authenticateJWT, async (req, res) => {
+    const date = String(req.query.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: 'Date invalide (YYYY-MM-DD attendu)' });
+    try {
+        res.json(await require('./repositories/ticket.repository').countResolvedOn(date));
+    } catch (e) {
+        res.status(500).json({ message: e.message });
+    }
+});
 router.get('/stats/sources', authenticateJWT, (req, res) => controller.getSourceEvolution(req, res));
 router.get('/stats', authenticateJWT, (req, res) => controller.getTicketsStats(req, res));
 router.get('/dashboard/stats', authenticateJWT, (req, res) => controller.getDashboardStats(req, res));

@@ -23,7 +23,14 @@ const KPI_FILTERS: Record<string, { label: string; params?: Record<string, strin
   closed:    { label: 'Clos',       params: { status_in: '6' } },
   problems:  { label: 'Problèmes',  params: { type: '3', status_in: '1,2,3,4,5,6' } },
   sla_breached: { label: 'SLA dépassées', params: { sla_breached: '1' } },
+  // Tuile « Résolus auj. » : la date (solved_on) est ajoutée au chargement,
+  // aujourd'hui par défaut ou celle choisie dans le sélecteur de la tuile.
+  resolved_on: { label: 'Résolus du jour', params: {} },
 };
+
+/** Date du jour à Paris (YYYY-MM-DD) : date_solved est stocké en heure de Paris. */
+const parisToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+const frDate = (d: string) => d.split('-').reverse().join('/');
 
 const USER_FILTERS: Record<string, { label: string; icon?: string; getParams: () => Record<string, string> }> = {
   my:       { label: 'Mes tickets assignés', getParams: () => { const u = JSON.parse(localStorage.getItem('user') || '{}'); return { my_username: u.username }; } },
@@ -166,6 +173,11 @@ export default function TicketsDashboard() {
   const [dailyMetrics, setDailyMetrics] = useState<any>(null);
   const [durationBuckets, setDurationBuckets] = useState<{ age: number[]; waiting: number[] } | null>(null);
   const [activeFilter, setActiveFilter] = useState<string | null>(_initSnap?.activeFilter ?? null);
+  // Tuile « Résolus auj. » : date consultée (null = aujourd'hui) et compte associé.
+  const [resolvedOnDate, setResolvedOnDate] = useState<string | null>(null);
+  const resolvedOnDateRef = useRef<string | null>(null);
+  const [resolvedOnStats, setResolvedOnStats] = useState<{ date: string; count: number; incidents: number; requests: number; ssd?: number; other?: number } | null>(null);
+  const [showResolvedDatePicker, setShowResolvedDatePicker] = useState(false);
   const [activeUserFilter, setActiveUserFilter] = useState<string | null>(_initSnap?.activeUserFilter ?? null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -231,7 +243,7 @@ export default function TicketsDashboard() {
   const [liveTickerMsg, setLiveTickerMsg] = useState<string | null>(null);
   const [activeLiveFilter, setActiveLiveFilter] = useState(_initSnap?.activeLiveFilter ?? false);
   const [liveStats, setLiveStats] = useState<any>(null);
-  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat'];
+  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','resolved_today','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat'];
   const [selectedKpis, setSelectedKpis] = useState<string[]>(ALL_KPI_KEYS);
   const [showKpiConfig, setShowKpiConfig] = useState(false);
 
@@ -337,6 +349,7 @@ export default function TicketsDashboard() {
     const params: Record<string, string> = {};
     if (activeFilter && KPI_FILTERS[activeFilter]?.params) {
       Object.assign(params, KPI_FILTERS[activeFilter].params);
+      if (activeFilter === 'resolved_on') params.solved_on = resolvedOnDate || parisToday();
     } else if (!showRejected && !showResolved) {
       params.status_in = '1,2,3,4';
     } else if (!showRejected && showResolved) {
@@ -374,7 +387,7 @@ export default function TicketsDashboard() {
     params.sort = sortKeyRef.current;
     params.order = sortDirRef.current;
     return params;
-  }, [activeFilter, activeUserFilter, search, activeRequester, activeCategory, activeSubcategory, activeSoftware, activeGroup, activeTechnician, typeFilter, activeLiveFilter, showRejected, showResolved, sortKey, sortDir]);
+  }, [activeFilter, resolvedOnDate, activeUserFilter, search, activeRequester, activeCategory, activeSubcategory, activeSoftware, activeGroup, activeTechnician, typeFilter, activeLiveFilter, showRejected, showResolved, sortKey, sortDir]);
 
   // ── Cache mémoire : évite un round-trip réseau si le même filtre a été chargé < 45 s ──
   const resultCache = useRef<Map<string, { tickets: any[]; total: number; totalPages: number; stats: any; ts: number }>>(new Map());
@@ -405,6 +418,7 @@ export default function TicketsDashboard() {
       const params: Record<string, string> = { limit: String(limit), page: String(pageNum || page) };
       if (filter && KPI_FILTERS[filter]?.params) {
         Object.assign(params, KPI_FILTERS[filter].params);
+        if (filter === 'resolved_on') params.solved_on = resolvedOnDateRef.current || parisToday();
       } else if (!showRejectedRef.current && !showResolvedRef.current) {
         params.status_in = '1,2,3,4';
       } else if (!showRejectedRef.current && showResolvedRef.current) {
@@ -565,9 +579,13 @@ export default function TicketsDashboard() {
       .then(r => {
         const saved = r.data || [];
         if (saved.length > 0) {
-          const savedKeys = saved.filter((w: any) => w.is_visible !== false).map((w: any) => w.widget_type);
-          const missingKeys = ALL_KPI_KEYS.filter(k => !savedKeys.includes(k));
-          setSelectedKpis([...missingKeys, ...savedKeys]);
+          // Les KPI masqués sont enregistrés (is_visible = false) : seuls les KPI
+          // absents de la configuration — ajoutés depuis — s'affichent d'office.
+          const knownKeys = saved.map((w: any) => w.widget_type);
+          const visibleKeys = saved.filter((w: any) => w.is_visible !== false)
+            .map((w: any) => w.widget_type).filter((k: string) => ALL_KPI_KEYS.includes(k));
+          const newKeys = ALL_KPI_KEYS.filter(k => !knownKeys.includes(k));
+          setSelectedKpis([...visibleKeys, ...newKeys]);
         }
       })
       .catch(() => {});
@@ -843,6 +861,37 @@ export default function TicketsDashboard() {
     const t = setTimeout(() => setLiveTickerMsg(null), 6000);
     return () => clearTimeout(t);
   }, [liveTickerMsg]);
+
+  /** Tuile « Résolus auj. » : change la date consultée (null = aujourd'hui). */
+  async function changeResolvedOnDate(value: string | null) {
+    const today = parisToday();
+    const valid = !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const next = valid && (value as string) < today ? (value as string) : null;
+    setResolvedOnDate(next);
+    resolvedOnDateRef.current = next;
+    if (activeFilter === 'resolved_on') {
+      setPage(1);
+      loadData('resolved_on', activeUserFilter, 1, search, activeCategory, activeSubcategory, activeSoftware, null, false);
+    }
+    fetchResolvedOn(next || today);
+  }
+
+  /** Compte (et répartition SSD / Autre) des résolus d'une date, pour la tuile « Résolus auj. ». */
+  async function fetchResolvedOn(date: string) {
+    try {
+      const token = localStorage.getItem('token');
+      const r = await axios.get('/api/tickets/stats/resolved-on', { params: { date }, headers: { Authorization: `Bearer ${token}` } });
+      if ((resolvedOnDateRef.current || parisToday()) === date) setResolvedOnStats(r.data);
+    } catch {
+      if ((resolvedOnDateRef.current || parisToday()) === date) setResolvedOnStats({ date, count: 0, incidents: 0, requests: 0 });
+    }
+  }
+
+  // Répartition SSD / Autre du jour : rafraîchie avec les indicateurs du tableau de bord.
+  useEffect(() => {
+    if (!resolvedOnDateRef.current) fetchResolvedOn(parisToday());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dailyMetrics]);
 
   function handleFilterClick(key: string) {
     setActiveLiveFilter(false);
@@ -1411,7 +1460,7 @@ export default function TicketsDashboard() {
       {activeFilter && (
         <div style={{marginBottom:12,fontSize:13,display:'flex',alignItems:'center',gap:8}}>
           <span style={{color:'#64748b'}}>Filtre :</span>
-          <span style={{fontWeight:600,color:'#1e293b'}}>{KPI_FILTERS[activeFilter]?.label || activeFilter}</span>
+          <span style={{fontWeight:600,color:'#1e293b'}}>{activeFilter === 'resolved_on' ? (resolvedOnDate ? `Résolus le ${frDate(resolvedOnDate)}` : 'Résolus aujourd\u2019hui') : (KPI_FILTERS[activeFilter]?.label || activeFilter)}</span>
           <span style={{color:'#94a3b8',fontSize:12}}>({total} tickets)</span>
           <button onClick={() => handleFilterClick(activeFilter)} style={{padding:'2px 10px',border:'1px solid #e2e8f0',borderRadius:6,background:'#fff',cursor:'pointer',fontSize:12,color:'#ef4444'}}>✕ Effacer</button>
         </div>
@@ -1424,10 +1473,18 @@ export default function TicketsDashboard() {
           setSelectedKpis(keys);
           try {
             const token = localStorage.getItem('token');
+            // Tous les KPI sont enregistrés, masqués compris : sans cela, un KPI
+            // masqué était pris pour un KPI nouveau au rechargement et réaffiché.
+            const hidden = ALL_KPI_KEYS.filter(k => !keys.includes(k));
             await axios.post('/api/tickets/dashboard/widgets', {
-              widgets: keys.map((k, i) => ({ widget_type: k, config: {}, position: i, is_visible: true }))
+              widgets: [
+                ...keys.map((k, i) => ({ widget_type: k, config: {}, position: i, is_visible: true })),
+                ...hidden.map((k, i) => ({ widget_type: k, config: {}, position: keys.length + i, is_visible: false })),
+              ]
             }, { headers: { Authorization: `Bearer ${token}` } });
-          } catch {}
+          } catch (e: any) {
+            console.error('[KPI] configuration non enregistrée :', e?.response?.data?.message || e?.message);
+          }
         };
 
         const toggleKpi = (key: string) => {
@@ -1471,6 +1528,23 @@ export default function TicketsDashboard() {
           { key: 'resolved',     label: 'Résolus',          color: '#22c55e', filterKey: 'resolved',
             value: stats?.resolved || 0, histKey: 'resolved', fKey: 'resolved', flowKey: 'resolved_day', flowLabel: 'Résolutions par jour ouvré',
             sub: `${getTypeCounts('resolved').incident} inc · ${getTypeCounts('resolved').request} dem`,
+            goodDown: false },
+          // Résolutions de la journée en cours (date_solved = aujourd'hui) :
+          // même source que « X auj. » de la tuile Résolus, qui, elle, affiche
+          // le stock de tickets au statut Résolu.
+          { key: 'resolved_today', label: resolvedOnDate ? `Résolus le ${frDate(resolvedOnDate).slice(0, 5)}` : 'Résolus auj.',
+            color: '#16a34a', filterKey: 'resolved_on',
+            value: resolvedOnDate ? (resolvedOnStats?.date === resolvedOnDate ? resolvedOnStats.count : '…') : (dailyMetrics?.today_resolved ?? 0),
+            histKey: null, flowKey: 'resolved_day', flowLabel: 'Résolutions par jour ouvré',
+            sub: resolvedOnDate
+              ? (resolvedOnStats?.date === resolvedOnDate ? `${resolvedOnStats.incidents} inc · ${resolvedOnStats.requests} dem` : 'chargement…')
+              : 'résolutions du jour',
+            // Répartition support (SSD, hors chef de service et agent hors N1) / autres.
+            split: (() => {
+              const d = resolvedOnDate || parisToday();
+              return resolvedOnStats?.date === d && resolvedOnStats.ssd != null
+                ? `(SSD : ${resolvedOnStats.ssd} / Autre : ${resolvedOnStats.other ?? 0})` : '';
+            })(),
             goodDown: false },
           { key: 'closed',       label: 'Clos',             color: '#64748b', filterKey: 'closed',
             value: stats?.closed || 0, histKey: 'closed', fKey: 'closed', flowKey: 'closed_day', flowLabel: 'Clôtures par jour ouvré',
@@ -1678,13 +1752,36 @@ export default function TicketsDashboard() {
                     <div style={{ position: 'relative', zIndex: 1 }}>
                       {/* En-tête label + trend */}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{card.label}</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{card.label}</span>
+                          {card.key === 'resolved_today' && (
+                            <button type="button" title="Voir les résolus à une autre date"
+                              onClick={e => { e.stopPropagation(); setShowResolvedDatePicker(v => !v); }}
+                              style={{ border: 'none', background: resolvedOnDate ? '#dcfce7' : 'transparent', borderRadius: 4, padding: 2, cursor: 'pointer', color: resolvedOnDate ? '#16a34a' : '#94a3b8', display: 'flex' }}>
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                            </button>
+                          )}
+                        </span>
                         {sparkData.length > 1 && (
                           <span title={trendTitle || undefined} style={{ fontSize: 10, fontWeight: 700, color: trendColor }}>
                             {trendIcon}{deltaPct > 0 ? ` ${deltaPct}%` : ''}
                           </span>
                         )}
                       </div>
+                      {card.key === 'resolved_today' && showResolvedDatePicker && (
+                        <div onClick={e => e.stopPropagation()}
+                          style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '2px 0 4px', flexWrap: 'wrap' }}>
+                          <input type="date" value={resolvedOnDate || parisToday()} max={parisToday()}
+                            onChange={e => changeResolvedOnDate(e.target.value)}
+                            style={{ fontSize: 11, padding: '1px 4px', border: '1px solid #cbd5e1', borderRadius: 4, maxWidth: 120 }} />
+                          {resolvedOnDate && (
+                            <button type="button" onClick={() => changeResolvedOnDate(null)} title="Revenir à aujourd'hui"
+                              style={{ fontSize: 10, border: '1px solid #e2e8f0', background: '#fff', borderRadius: 4, padding: '1px 5px', cursor: 'pointer', color: '#475569' }}>
+                              Auj.
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {/* Valeur principale (filtrée en gros + global en repère si filtre actif) */}
                       {(() => {
                         const hasFiltered = hasActiveListFilters && stats?.filtered && (card as any).fKey;
@@ -1700,21 +1797,28 @@ export default function TicketsDashboard() {
                         return <span style={{ fontSize: 24, fontWeight: 800, color: card.color, lineHeight: 1.1 }}>{card.value}</span>;
                       })()}
                       {card.sub && <div style={{ fontSize: 10, color: '#a1a1aa', marginTop: 2 }}>{card.sub}</div>}
-                      {dailyMetrics && (card.key === 'open' || card.key === 'in_progress' || card.key === 'waiting' || card.key === 'resolved' || card.key === 'closed') && (() => {
+                      {(card as any).split && (
+                        <div title="Auteur de la résolution — SSD : groupe Support et Déploiement, hors F. Plichart et M. Badoud ; Autre : tous les autres (auteur inconnu compris)"
+                          style={{ fontSize: 10, color: '#475569', fontWeight: 600, marginTop: 1 }}>{(card as any).split}</div>
+                      )}
+                      {dailyMetrics && (card.key === 'open' || card.key === 'in_progress' || card.key === 'waiting' || card.key === 'resolved' || card.key === 'resolved_today' || card.key === 'closed') && (() => {
                         // « X auj. » et « moy. » portent toujours sur le même flux :
                         // créations (Ouverts), passages en En cours, passages en
                         // En attente, résolutions (Résolus), clôtures (Clos).
                         const dayKey = card.key === 'open' ? 'today_created'
                                      : card.key === 'in_progress' ? 'today_in_progress'
                                      : card.key === 'waiting' ? 'today_waiting'
-                                     : card.key === 'resolved' ? 'today_resolved'
+                                     : (card.key === 'resolved' || card.key === 'resolved_today') ? 'today_resolved'
                                      : card.key === 'closed' ? 'today_closed' : null;
                         const avgKey = card.key === 'open' ? 'avg_created_60d'
                                      : card.key === 'in_progress' ? 'avg_in_progress_60d'
                                      : card.key === 'waiting' ? 'avg_waiting_60d'
-                                     : card.key === 'resolved' ? 'avg_resolved_60d'
+                                     : (card.key === 'resolved' || card.key === 'resolved_today') ? 'avg_resolved_60d'
                                      : card.key === 'closed' ? 'avg_closed_60d' : null;
-                        const todayVal = dayKey ? dailyMetrics[dayKey] || 0 : 0;
+                        // « Résolus auj. » sur une autre date : on compare le compte de cette date.
+                        const todayVal = card.key === 'resolved_today' && resolvedOnDate
+                          ? (resolvedOnStats?.date === resolvedOnDate ? resolvedOnStats.count : 0)
+                          : (dayKey ? dailyMetrics[dayKey] || 0 : 0);
                         const avgVal = avgKey ? dailyMetrics[avgKey] || 0 : 0;
                         // La moyenne porte sur les jours ouvrés de la fenêtre de
                         // référence (les week-ends n'ont pas de flux, les inclure
@@ -1732,7 +1836,7 @@ export default function TicketsDashboard() {
                           // écart de 0 (0 %) qui ferait croire à une mesure.
                           return (
                             <div title={avgTitle} style={{ fontSize: 9, color: '#94a3b8', marginTop: 2, paddingTop: 2, borderTop: '1px solid #f1f5f9' }}>
-                              <div>{todayVal} auj. | {avgLabel}: –/jour</div>
+                              <div>{card.key === 'resolved_today' ? `${avgLabel}: –/jour` : <>{todayVal} auj. | {avgLabel}: –/jour</>}</div>
                             </div>
                           );
                         }
@@ -1741,7 +1845,7 @@ export default function TicketsDashboard() {
                         const diffColor = diff === 0 ? '#94a3b8' : (card.goodDown ? (diff < 0 ? '#22c55e' : '#ef4444') : (diff > 0 ? '#22c55e' : '#ef4444'));
                         return (
                           <div title={avgTitle} style={{ fontSize: 9, color: '#94a3b8', marginTop: 2, paddingTop: 2, borderTop: '1px solid #f1f5f9' }}>
-                            <div>{todayVal} auj. | {avgLabel}: {avgVal}/jour</div>
+                            <div>{card.key === 'resolved_today' ? `${avgLabel}: ${avgVal}/jour` : <>{todayVal} auj. | {avgLabel}: {avgVal}/jour</>}</div>
                             <div style={{ color: diffColor, fontWeight: 600 }}>{diff > 0 ? '+' : ''}{diff} ({diffPct > 0 ? '+' : ''}{diffPct}%)</div>
                           </div>
                         );
@@ -2177,7 +2281,7 @@ export default function TicketsDashboard() {
                   </div>
                 </button>
 
-                <RemoteControlAction />
+                <RemoteControlAction everyone />
 
                 <SophosQuarantineAction />
 

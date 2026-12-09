@@ -62,9 +62,11 @@ import BpmnEditor from './pages/BpmnEditor';
 import Notes from './pages/Notes';
 import TicketsDashboard from './pages/Tickets/TicketsDashboard';
 import TicketDetail from './pages/Tickets/TicketDetail';
+import RemoteSessionPage from './pages/Tickets/RemoteSessionPage';
 import TicketCreate from './pages/Tickets/TicketCreate';
 import TicketAdmin from './pages/Tickets/TicketAdmin';
 import TicketAdminPage from './pages/Tickets/TicketAdminPage';
+import TicketSatisfactionPage from './pages/Tickets/TicketSatisfactionPage';
 import TicketsStats from './pages/Tickets/TicketsStats';
 import TicketGuide from './pages/Tickets/TicketGuide';
 import ProjetGuide from './pages/ProjetGuide';
@@ -181,6 +183,8 @@ function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/request-access" element={<AccessRequestPage />} />
+        {/* Enquête de satisfaction du mail de résolution : publique (jeton), sans connexion */}
+        <Route path="/satisfaction/:token" element={<TicketSatisfactionPage />} />
         <Route path="/repondre/:token" element={<PublicTicketReply />} />
         <Route path="/reouvrir/:token" element={<PublicReopenTicket />} />
         <Route path="/service-fait-verifier/:token" element={<ServiceFaitVerifier />} />
@@ -268,6 +272,7 @@ function App() {
         <Route path="/tickets/guide/arbitrages" element={<PrivateRoute path="/tickets"><TicketGuide /></PrivateRoute>} />
         <Route path="/tickets/guide/itil" element={<PrivateRoute path="/tickets"><TicketGuide /></PrivateRoute>} />
         <Route path="/tickets/new" element={<PrivateRoute path="/tickets"><TicketCreate /></PrivateRoute>} />
+        <Route path="/tickets/prise-en-main" element={<PrivateRoute path="/tickets"><RemoteSessionPage /></PrivateRoute>} />
         <Route path="/tickets/:id" element={<PrivateRoute path="/tickets"><TicketDetail /></PrivateRoute>} />
         <Route path="/chatecole" element={<PrivateRoute path="/tickets"><ChatEcole /></PrivateRoute>} />
         {/* Admin Routes with Sidebar Layout */}

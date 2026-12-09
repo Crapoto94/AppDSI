@@ -776,6 +776,42 @@ async function setupPgDbFull() {
         UNIQUE(event, recipient_type)
       );
     `);
+    // Enquête de satisfaction du mail de résolution (cf. modules/tickets/services/satisfaction.service.js)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS hub_tickets.ticket_satisfaction (
+        id SERIAL PRIMARY KEY,
+        ticket_id INTEGER NOT NULL,
+        token VARCHAR(64) NOT NULL UNIQUE,
+        requester_email VARCHAR(255),
+        sent_at TIMESTAMPTZ DEFAULT NOW(),
+        satisfied BOOLEAN,
+        comment TEXT,
+        responded_at TIMESTAMPTZ
+      );
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_ticket_satisfaction_ticket ON hub_tickets.ticket_satisfaction(ticket_id)`);
+    // Concordance des directions (cf. modules/tickets/services/direction-concordance.service.js)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS hub_tickets.direction_concordance (
+        raw_value TEXT PRIMARY KEY,
+        direction TEXT NOT NULL,
+        updated_by VARCHAR(255),
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    // Récapitulatifs quotidiens des tickets (cf. modules/tickets/services/daily-recap.service.js)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS hub_tickets.daily_recaps (
+        key VARCHAR(50) PRIMARY KEY,
+        is_active BOOLEAN NOT NULL DEFAULT FALSE,
+        send_time VARCHAR(5) NOT NULL DEFAULT '18:00',
+        recipients JSONB NOT NULL DEFAULT '[]'::jsonb,
+        last_sent_on DATE,
+        last_sent_count INTEGER,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_by VARCHAR(255)
+      );
+    `);
     try {
         await client.query(`UPDATE hub_tickets.notification_templates SET is_active = true WHERE is_active IS NULL`);
         await client.query(`UPDATE hub_tickets.notification_triggers SET is_active = true WHERE is_active IS NULL`);
@@ -6832,14 +6868,10 @@ async function setupPgDbFull() {
         VALUES ('studio_irs', 'Studio IRS', '', '/api/external/v1/hosts', '', 'X-API-Key')
         ON CONFLICT (key) DO NOTHING
       `);
-      // Compte de service Studio IRS pour la prise en main à distance (action /tickets) : l'API externe par clé
-      // ne sait pas ouvrir de session. header_name = identifiant du compte, api_key = mot de passe,
-      // base_url vide = URL de la carte « Studio IRS ». Voir shared/studio_irs_remote.js.
-      await client.query(`
-        INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name, enabled)
-        VALUES ('studio_irs_operateur', 'Studio IRS — compte de prise en main', '', '', '', '', FALSE)
-        ON CONFLICT (key) DO NOTHING
-      `);
+      // L'ancienne carte « Studio IRS — compte de prise en main » (compte de service + API interne) n'est plus utilisée :
+      // la prise en main passe par une clé API IRS dédiée, paramétrée dans hub_tickets.module_config
+      // (irs_remote_api_key / irs_remote_url). Voir shared/studio_irs_remote.js.
+      await client.query(`UPDATE hub.infra_apis SET enabled = FALSE, label = 'Studio IRS — compte de prise en main (obsolète)' WHERE key = 'studio_irs_operateur'`);
       // Registre des prises en main à distance (action /tickets, shared/studio_irs_remote.js) : une ligne par demande.
       await client.query(`
         CREATE TABLE IF NOT EXISTS hub.remote_control_log (
@@ -6861,6 +6893,10 @@ async function setupPgDbFull() {
         )
       `);
       await client.query(`CREATE INDEX IF NOT EXISTS idx_remote_control_log_started ON hub.remote_control_log (started_at DESC)`);
+      // Ticket à l'origine de la prise en main et commentaire posté à la fin de la session (durée).
+      await client.query(`ALTER TABLE hub.remote_control_log ADD COLUMN IF NOT EXISTS ticket_id INTEGER`);
+      await client.query(`ALTER TABLE hub.remote_control_log ADD COLUMN IF NOT EXISTS comment_id INTEGER`);
+      await client.query(`ALTER TABLE hub.remote_control_log ADD COLUMN IF NOT EXISTS operator_email TEXT`);
       // Quarantaine Sophos (action /tickets) : TOUJOURS via l'APM, qui détient les identifiants Sophos Central et relaie
       // l'API Email v1 sous /api/v1/sophos/email. base_url / api_key vides = ceux de la carte APM (apm_ai) ; la clé doit
       // avoir les permissions sophos_read et sophos_quarantine. Voir shared/sophos_central.js.

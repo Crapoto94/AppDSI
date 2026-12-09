@@ -78,11 +78,7 @@ module.exports = {
             }
 
             if (key === 'studio_irs_operateur') {
-                const pol = await require('../../shared/studio_irs_remote').testConnection();
-                return res.json({
-                    ok: true, count: 1, sample: [pol],
-                    message: `Connexion OK — le compte peut prendre la main.${pol?.consent_timeout_s ? ` Consentement de l'utilisateur demandé (délai ${pol.consent_timeout_s} s).` : ''}`,
-                });
+                return res.status(400).json({ message: 'Carte obsolète : la prise en main utilise désormais une clé API IRS dédiée, à saisir dans Tickets → Administration → ⚙️ Paramètres.' });
             }
 
             if (key === 'sophos_central') {

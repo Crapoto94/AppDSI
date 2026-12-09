@@ -26,21 +26,12 @@ import { useClosureCheck } from './ClosureTasks';
 import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
-import { stripDangerousHtmlTags } from '../../utils/sanitizeHtml';
 import RemoteControlIcon from '../../components/RemoteControlIcon';
 
 function decodeHtml(str: string) {
   const txt = document.createElement('textarea');
   txt.innerHTML = str;
   return txt.value;
-}
-
-// Diagnostic de qualification : riche depuis la feuille de qualification, mais les notes
-// antérieures sont du texte simple — on convertit leurs sauts de ligne pour qu'elles
-// restent lisibles. Passé par stripDangerousHtmlTags avant toute injection.
-function qualifNoteHtml(note: string | null | undefined) {
-  const html = stripDangerousHtmlTags(note || '');
-  return /<[a-z][^>]*>/i.test(html) ? html : html.replace(/\n/g, '<br>');
 }
 
 // Longueur du texte visible d'un contenu riche : <p><br></p> ne doit pas compter comme
@@ -516,7 +507,6 @@ export default function TicketDetail() {
   const [requesterTickets, setRequesterTickets] = useState<any>(null);
   const [showRequesterTickets, setShowRequesterTickets] = useState(false);
   const [requesterEquip, setRequesterEquip] = useState<{ total: number; contact: string | null; rows: any[] } | null>(null);
-  const [showRequesterEquip, setShowRequesterEquip] = useState(false);
   const [equipDetail, setEquipDetail] = useState<{ item: any; loading: boolean } | null>(null);
   const [glpiTicketUrl, setGlpiTicketUrl] = useState<string | null>(null);
   const [cidDocs, setCidDocs] = useState<Record<string, number>>({});
@@ -2118,16 +2108,6 @@ export default function TicketDetail() {
   const splitLeftColStyle: React.CSSProperties = { width: `${splitRatio * 100}%`, flexShrink: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' };
   const splitLeftScrollStyle: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 16px 20px 20px' };
 
-  // Feuille de qualification : panneau autonome, collé en bas de la colonne de gauche et hors
-  // de la zone qui défile — on garde ainsi le diagnostic sous les yeux pendant que l'on fait
-  // défiler la description. Placée sous la colonne description en mode fractionné, sous la
-  // colonne entière en mode empilé (au-dessus de la barre de réponse).
-  const qualiPanelJSX = id ? (
-    <div className="quali-panel">
-      <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
-    </div>
-  ) : null;
-
   const replyBarJSX = (
     <div ref={replyBarRef} style={{ flexShrink: 0, borderTop: '1px solid #f4f4f5', background: '#fff' }}>
       <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -2506,9 +2486,6 @@ export default function TicketDetail() {
             )}
 
           </div>
-          {/* Feuille de qualification : collée en bas de la colonne description en mode
-              fractionné (elle ne rogne pas la colonne tâches/activité). */}
-          {activeSplitMode && qualiPanelJSX}
           </div>
           {activeSplitMode && (
             <PaneDivider onMouseDown={startSplitDrag} />
@@ -3262,7 +3239,6 @@ export default function TicketDetail() {
 
           {/* Mode empilé : la feuille est collée au bas du panneau de gauche, au-dessus de
               la barre de réponse. */}
-          {!activeSplitMode && qualiPanelJSX}
           {!activeSplitMode && replyBarJSX}
           </div>
           {/* end left pane */}
@@ -3575,33 +3551,47 @@ export default function TicketDetail() {
                   )}
                 </div>
               )}
-              {/* Équipements du demandeur (hub_parc) */}
-              {requesterEquip !== null && requesterEquip.total >= 0 && (
-                <div style={{ marginTop: 5 }}>
-                  <span onClick={() => setShowRequesterEquip(v => !v)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: requesterEquip.total > 0 ? 'pointer' : 'default', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: requesterEquip.total > 0 ? '#eff6ff' : '#f0fdf4', color: requesterEquip.total > 0 ? '#2563eb' : '#16a34a', userSelect: 'none' }}>
-                    🖥️ {requesterEquip.total} équipement{requesterEquip.total > 1 ? 's' : ''} parc
-                    {requesterEquip.total > 0 && <span style={{ fontSize: 10 }}>{showRequesterEquip ? ' ▲' : ' ▼'}</span>}
-                  </span>
-                  {showRequesterEquip && requesterEquip.rows.length > 0 && (
-                    <div style={{ marginTop: 5, border: '1px solid #e0f2fe', borderRadius: 6, overflow: 'hidden' }}>
-                      {requesterEquip.rows.map((eq: any) => (
-                        <div key={`${eq.type_key}-${eq.id}`}
-                          onClick={() => loadEquipDetail(eq.type_key || 'ordinateurs', eq.id)}
-                          style={{ padding: '5px 8px', cursor: 'pointer', borderBottom: '1px solid #f0f9ff', fontSize: 11, display: 'flex', alignItems: 'center', gap: 5 }}
-                          onMouseEnter={e => (e.currentTarget.style.background = '#f0f9ff')}
-                          onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                          <span style={{ fontSize: 10, background: '#dbeafe', color: '#1d4ed8', padding: '1px 5px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{eq.itemtype_label || 'PC'}</span>
-                          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#18181b' }}>{eq.name || `#${eq.id}`}</span>
-                          {(eq.type_key || 'ordinateurs') === 'ordinateurs' && <RemoteControlIcon name={eq.name} size={13} />}
-                          {eq.location && <span style={{ color: '#64748b', fontSize: 10, flexShrink: 0 }}>📍{eq.location}</span>}
+            </div>
+
+            {/* ÉQUIPEMENTS du demandeur (hub_parc) — rubrique déroulée, une ligne par type d’équipement */}
+            {requesterEquip !== null && requesterEquip.total >= 0 && (
+              <div style={{ ...SF, alignItems: 'flex-start' }}>
+                <span style={{ ...SL, paddingTop: 2 }}>Équipements{requesterEquip.total > 0 ? ` (${requesterEquip.total})` : ''}</span>
+                {requesterEquip.rows.length === 0 ? (
+                  <span style={{ fontSize: 12, color: '#94a3b8' }}>Aucun équipement au parc</span>
+                ) : (
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {/* Classés par type (ordinateurs d'abord), un clic ouvre le détail. */}
+                    {Object.entries(requesterEquip.rows.reduce((acc: Record<string, any[]>, eq: any) => {
+                      const k = eq.itemtype_label || 'PC';
+                      (acc[k] = acc[k] || []).push(eq);
+                      return acc;
+                    }, {} as Record<string, any[]>))
+                      .sort(([a], [b]) => (a === 'Ordinateurs' ? -1 : b === 'Ordinateurs' ? 1 : a.localeCompare(b, 'fr')))
+                      .map(([type, list]) => (
+                        <div key={type} style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+                          <span style={{ fontSize: 10, background: '#dbeafe', color: '#1d4ed8', padding: '1px 6px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>
+                            {type}{list.length > 1 ? ` (${list.length})` : ''}
+                          </span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 4px', minWidth: 0 }}>
+                            {list.map((eq: any) => (
+                              <span key={`${eq.type_key}-${eq.id}`}
+                                onClick={() => loadEquipDetail(eq.type_key || 'ordinateurs', eq.id)}
+                                title="Voir le détail de l'équipement"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 3, padding: '0 5px', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#18181b' }}
+                                onMouseEnter={e => (e.currentTarget.style.background = '#f0f9ff')}
+                                onMouseLeave={e => (e.currentTarget.style.background = '')}>
+                                {eq.name || `#${eq.id}`}
+                                {(eq.type_key || 'ordinateurs') === 'ordinateurs' && <RemoteControlIcon name={eq.name} size={13} ticketId={id} />}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* SOURCE */}
             <div style={SF}>
@@ -4307,7 +4297,7 @@ export default function TicketDetail() {
       {showQualifModal && qualif && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
           onClick={() => setShowQualifModal(false)}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 480, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: qualif.qualified ? 600 : 480, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 20 }}>{qualif.qualified ? '✅' : '🔍'}</span>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>
@@ -4323,9 +4313,12 @@ export default function TicketDetail() {
                 <p style={{ margin: '0 0 8px', fontSize: 13, color: '#3f3f46' }}>
                   Par <b>{qualif.qualified_by_name || '—'}</b>{qualif.qualified_at ? ` le ${new Date(qualif.qualified_at).toLocaleString('fr-FR')}` : ''}. L'escalade est autorisée.
                 </p>
-                {richTextLength(qualif.qualification_note) > 0 && (
-                  <div className="quill-html" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#334155', marginBottom: 14 }}
-                    dangerouslySetInnerHTML={{ __html: qualifNoteHtml(qualif.qualification_note) }} />
+                {/* Feuille de qualification : affichée à la demande (menu « Qualifié SSD »), plus en permanence
+                    sous la description. Le diagnostic reste modifiable, avec la présence des autres agents. */}
+                {id && (
+                  <div className="quali-panel" style={{ marginBottom: 14, padding: 0, borderTop: 'none', boxShadow: 'none' }}>
+                    <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
+                  </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                   {qualif.can_qualify && (
@@ -4358,7 +4351,7 @@ export default function TicketDetail() {
                 <ReplyEditor value={qualifNote} onChange={setQualifNote}
                   placeholder="Diagnostic SSD : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade…" />
                 <div style={{ fontSize: 10, color: '#a1a1aa', margin: '4px 0 0' }}>
-                  Ce diagnostic est celui de la feuille de qualification, affichée sous la description.
+                  Ce diagnostic est celui de la feuille de qualification, consultable ensuite depuis le bouton « Qualifié SSD ».
                 </div>
                 {qualifError && <div style={{ color: '#b91c1c', fontSize: 12, marginTop: 6 }}>{qualifError}</div>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
@@ -4766,7 +4759,7 @@ export default function TicketDetail() {
                 </span>
                 <span style={{ fontSize: 14, fontWeight: 700, color: '#18181b', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {s.name || '…'}
-                  {/ordinateur/i.test(String(equipDetail.item?.label || '')) && <RemoteControlIcon name={s.name} />}
+                  {/ordinateur/i.test(String(equipDetail.item?.label || '')) && <RemoteControlIcon name={s.name} ticketId={id} />}
                 </span>
                 {s.state && (
                   <span style={{ fontSize: 10, fontWeight: 600, color: '#16a34a', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '2px 8px', borderRadius: 4, flexShrink: 0 }}>

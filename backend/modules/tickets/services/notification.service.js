@@ -70,7 +70,7 @@ module.exports = {
                     if (!recipient.email) continue;
                     if (skipRequester && requesterEmails.has(String(recipient.email).toLowerCase())) continue;
 
-                    const bodyHtml = this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
+                    let bodyHtml = this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
                     const subject = this.fillTemplate(trigger.subject, { ...context, ticket, recipient, app_url });
 
                     const dup = await pgDb.get(`
@@ -78,6 +78,13 @@ module.exports = {
                         WHERE ticket_id = $1 AND recipient_email = $2 AND subject = $3 AND status IN ('pending', 'sent') AND created_at > NOW() - INTERVAL '1 hour'
                     `, [context.ticket_id, recipient.email, subject]);
                     if (dup) continue;
+                    // Mail de résolution au demandeur : enquête de satisfaction (oui / non + commentaire).
+                    if (event === 'ticket.resolved' && trigger.recipient_type === 'requester') {
+                        try {
+                            const block = await require('./satisfaction.service').createSurveyBlock(context.ticket_id, recipient.email, app_url);
+                            bodyHtml = /<\/body>/i.test(bodyHtml) ? bodyHtml.replace(/<\/body>/i, `${block}</body>`) : bodyHtml + block;
+                        } catch (e) { console.error('[NOTIFICATION] enquête de satisfaction :', e.message); }
+                    }
                     await pgDb.run(`
                         INSERT INTO hub_tickets.notification_queue
                             (ticket_id, recipient_email, recipient_name, subject, body_html, status)

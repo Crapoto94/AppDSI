@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { ScreenShare, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { RemoteViewer } from '../pages/Tickets/RemoteControlAction';
-import { isHubAdmin, startRemoteSession, type Session } from '../pages/Tickets/remoteControl';
+import { isHubAdmin, openRemoteWindow } from '../pages/Tickets/remoteControl';
 
-// Icône de prise en main à distance, à placer juste après un nom de PC (/parc, /tickets). Réservée aux administrateurs.
+// Icône de prise en main à distance, à placer juste après un nom de PC (/parc, /tickets).
+// Dans un ticket (`ticketId` fourni), elle est proposée à tous ; ailleurs (/parc), aux administrateurs seulement.
+// La prise en main s'ouvre dans une nouvelle fenêtre ; à la fin, un commentaire avec sa durée est posté dans le ticket.
 //   écran coloré, cliquable       → poste connu de Studio IRS et en ligne : prise en main possible
 //   écran gris                    → poste connu de Studio IRS mais éteint
 //   écran coloré + croix rouge    → poste inconnu de Studio IRS (pas d'agent) mais qui répond au ping
@@ -54,13 +55,12 @@ function etatDe(nom: string): Promise<Etat | null> {
   return p;
 }
 
-export default function RemoteControlIcon({ name, size = 15 }: { name?: string | null; size?: number }) {
+export default function RemoteControlIcon({ name, size = 15, ticketId }: { name?: string | null; size?: number; ticketId?: string | number | null }) {
   const { user } = useAuth();
-  const admin = isHubAdmin(user);
+  const admin = isHubAdmin(user) || !!ticketId;
   const nom = String(name || '').trim();
   const [etat, setEtat] = useState<Etat | null | undefined>(undefined);
   const [demande, setDemande] = useState(false);
-  const [live, setLive] = useState<Session | null>(null);
 
   useEffect(() => {
     if (!admin || !nom) return;
@@ -93,22 +93,21 @@ export default function RemoteControlIcon({ name, size = 15 }: { name?: string |
       </span>
       {demande && etat.hostId && createPortal(
         <Demande poste={{ id: etat.hostId, name: etat.name || nom, os: etat.os }}
-          onCancel={() => setDemande(false)} onStarted={s => { setDemande(false); setLive(s); }} />, document.body)}
-      {live && createPortal(<RemoteViewer s={live} onClose={() => setLive(null)} />, document.body)}
+          ticketId={ticketId} onCancel={() => setDemande(false)} onStarted={() => setDemande(false)} />, document.body)}
     </>
   );
 }
 
 /** Confirmation avant la prise en main : mode (contrôle / observation) et motif inscrit au registre. */
-function Demande({ poste, onCancel, onStarted }: { poste: { id: string; name: string; os?: string }; onCancel: () => void; onStarted: (s: Session) => void }) {
+function Demande({ poste, ticketId, onCancel, onStarted }: { poste: { id: string; name: string; os?: string }; ticketId?: string | number | null; onCancel: () => void; onStarted: () => void }) {
   const [observe, setObserve] = useState(false);
   const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const go = async () => {
-    setBusy(true); setError('');
-    try { onStarted(await startRemoteSession(poste, !observe, reason)); }
-    catch (e: unknown) { setError((axios.isAxiosError(e) && e.response?.data?.message) || 'Impossible de démarrer la prise en main.'); setBusy(false); }
+  // Fenêtre ouverte pendant le clic (sinon le navigateur la bloque) : elle demande elle-même la session à IRS.
+  const go = () => {
+    setError('');
+    try { openRemoteWindow(poste, !observe, reason, ticketId); onStarted(); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : 'Impossible d’ouvrir la fenêtre de prise en main.'); }
   };
   return (
     <div onClick={e => { e.stopPropagation(); onCancel(); }}
@@ -116,18 +115,21 @@ function Demande({ poste, onCancel, onStarted }: { poste: { id: string; name: st
       <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: 440, maxWidth: '100%', padding: '20px 22px', boxShadow: '0 12px 40px rgba(0,0,0,0.18)' }}>
         <div style={{ fontWeight: 700, fontSize: 16, color: '#0f172a' }}>🖥️ Prendre la main sur {poste.name}</div>
         {poste.os && <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{poste.os}</div>}
-        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !busy) void go(); }}
-          placeholder="Motif (ex. n° de ticket) — inscrit au registre"
+        <input autoFocus value={reason} onChange={e => setReason(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }}
+          placeholder={ticketId ? `Motif (facultatif) — repris dans le commentaire du ticket ${ticketId}` : 'Motif (ex. n° de ticket) — inscrit au registre'}
           style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, margin: '14px 0 10px', outline: 'none' }} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#475569', cursor: 'pointer' }}>
           <input type="checkbox" checked={observe} onChange={e => setObserve(e.target.checked)} /> Observation seule (sans clavier ni souris)
         </label>
-        <div style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>L'utilisateur du poste devra accepter la demande affichée sur son écran.</div>
+        <div style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>
+          La prise en main s'ouvre dans une nouvelle fenêtre, à votre nom ; l'utilisateur du poste devra l'accepter.
+          {ticketId ? ' À la fin, un commentaire interne avec sa durée est ajouté au ticket.' : ''}
+        </div>
         {error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px', color: '#dc2626', fontSize: 12, marginTop: 10 }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
           <button onClick={onCancel} style={{ padding: '7px 14px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#fff', cursor: 'pointer', fontSize: 13, color: '#64748b' }}>Annuler</button>
-          <button onClick={go} disabled={busy} style={{ padding: '7px 14px', borderRadius: 6, border: 'none', background: '#0f172a', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700, opacity: busy ? 0.6 : 1 }}>
-            {busy ? 'Connexion…' : observe ? 'Observer' : 'Prendre la main'}
+          <button onClick={go} style={{ padding: '7px 14px', borderRadius: 6, border: 'none', background: '#0f172a', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+            {observe ? 'Observer' : 'Prendre la main'}
           </button>
         </div>
       </div>

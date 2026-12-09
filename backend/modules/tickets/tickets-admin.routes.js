@@ -816,6 +816,71 @@ router.delete('/notification-triggers/:id', authenticateTicketAdmin, async (req,
     } catch (e) { res.status(400).json({ message: e.message }); }
 });
 
+// ─── Concordance des directions (export statistique, stats par direction) ─
+async function requireTicketsAdminOnly(req, res, next) {
+    authenticateJWT(req, res, async () => {
+        try {
+            const { resolveTicketRole } = require('./middleware/ticket-permissions');
+            const role = await resolveTicketRole(req.user);
+            if (['admin', 'superadmin'].includes(role)) return next();
+            res.status(403).json({ message: 'Réservé aux administrateurs' });
+        } catch (e) { res.status(500).json({ message: e.message }); }
+    });
+}
+router.get('/directions', requireTicketsAdminOnly, async (req, res) => {
+    try { res.json(await require('./services/direction-concordance.service').listForAdmin()); }
+    catch (e) { res.status(500).json({ message: e.message }); }
+});
+router.put('/directions', requireTicketsAdminOnly, async (req, res) => {
+    try {
+        const svc = require('./services/direction-concordance.service');
+        await svc.saveMappings(req.body?.mappings, req.user?.username);
+        res.json(await svc.listForAdmin());
+    } catch (e) { res.status(400).json({ message: e.message }); }
+});
+
+// ─── Export statistique (Markdown) — administrateurs uniquement ─
+// Superviseurs exclus : seuls les rôles tickets admin / superadmin (les admins
+// globaux sont résolus en admin/superadmin par resolveTicketRole).
+router.get('/export/stats.md', authenticateJWT, async (req, res) => {
+    try {
+        const { resolveTicketRole } = require('./middleware/ticket-permissions');
+        const role = await resolveTicketRole(req.user);
+        if (!['admin', 'superadmin'].includes(role)) return res.status(403).json({ message: 'Export réservé aux administrateurs' });
+        const { buildMarkdown } = require('./services/stats-export.service');
+        const { filename, markdown } = await buildMarkdown({ generatedBy: req.user?.username });
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.send(markdown);
+    } catch (e) {
+        console.error('[TICKETS EXPORT]', e);
+        res.status(500).json({ message: e.message });
+    }
+});
+
+// ─── Récapitulatifs quotidiens (mail une fois par jour) ─────────
+const dailyRecap = require('./services/daily-recap.service');
+router.get('/daily-recaps', authenticateTicketAdmin, async (req, res) => {
+    try { res.json(await dailyRecap.list()); }
+    catch (e) { res.status(500).json({ message: e.message }); }
+});
+router.put('/daily-recaps/:key', authenticateTicketAdmin, async (req, res) => {
+    try {
+        const { is_active, send_time, recipients } = req.body || {};
+        res.json(await dailyRecap.update(req.params.key, { is_active, send_time, recipients }, req.user?.username));
+    } catch (e) { res.status(e.status || 400).json({ message: e.message }); }
+});
+// Envoi immédiat (test) aux destinataires enregistrés, sans toucher au suivi d'envoi quotidien.
+router.post('/daily-recaps/:key/send-now', authenticateTicketAdmin, async (req, res) => {
+    try {
+        if (!dailyRecap.RECAPS[req.params.key]) return res.status(404).json({ message: 'Récapitulatif inconnu' });
+        const sendMail = req.app.get('sendMail');
+        if (typeof sendMail !== 'function') return res.status(500).json({ message: "Service d'envoi de mail indisponible" });
+        const r = await dailyRecap.sendRecap(req.params.key, sendMail);
+        res.json({ message: `Envoyé à ${r.recipients} destinataire(s) — ${r.count} ticket(s)`, ...r });
+    } catch (e) { res.status(e.status || 500).json({ message: e.message }); }
+});
+
 // ─── Escalation Rules ──────────────────────────────────────────
 router.get('/sla/escalations', authenticateJWT, async (req, res) => {
     try {
@@ -1120,7 +1185,8 @@ router.get('/config-all', authenticateTicketAdmin, async (req, res) => {
     try {
         const rows = await pgDb.all('SELECT key, value FROM hub_tickets.module_config');
         const config = {};
-        for (const r of rows) config[r.key] = r.value;
+        // La prise en main IRS a ses propres routes (/remote-control-config) : sa clé API ne quitte jamais le serveur.
+        for (const r of rows) if (!CLES_PRISE_EN_MAIN.includes(r.key)) config[r.key] = r.value;
         res.json(config);
     } catch (e) { res.status(500).json({ message: e.message }); }
 });
@@ -1130,10 +1196,31 @@ router.put('/config-bulk', authenticateTicketAdmin, async (req, res) => {
         const updates = req.body;
         if (typeof updates !== 'object' || Array.isArray(updates)) return res.status(400).json({ message: 'Object key/value expected' });
         for (const [key, value] of Object.entries(updates)) {
+            if (CLES_PRISE_EN_MAIN.includes(key)) continue;
             await technicianRepo.setConfig(key, String(value));
         }
         res.json({ message: 'Configuration mise à jour' });
     } catch (e) { res.status(400).json({ message: e.message }); }
+});
+
+// ─── Prise en main à distance IRS : adresse de la plateforme et clé API dédiée ───────────────────────────
+// La clé n'est jamais renvoyée (seulement sa présence et ses 4 derniers caractères). Voir shared/studio_irs_remote.js.
+const CLES_PRISE_EN_MAIN = ['irs_remote_api_key', 'irs_remote_url'];
+const studioIrsRemote = require('../../shared/studio_irs_remote');
+
+router.get('/remote-control-config', authenticateTicketAdmin, async (req, res) => {
+    try { res.json(await studioIrsRemote.lireParametres()); }
+    catch (e) { res.status(500).json({ message: e.message }); }
+});
+router.put('/remote-control-config', authenticateTicketAdmin, async (req, res) => {
+    try {
+        const { url, apiKey, clearKey } = req.body || {};
+        res.json(await studioIrsRemote.enregistrerParametres({ url, apiKey, clearKey: !!clearKey }));
+    } catch (e) { res.status(e.status || 500).json({ message: e.message }); }
+});
+router.post('/remote-control-config/test', authenticateTicketAdmin, async (req, res) => {
+    try { res.json(await studioIrsRemote.testConnection()); }
+    catch (e) { res.status(e.status && e.status < 500 ? 400 : 502).json({ message: e.message }); }
 });
 
 // ─── Synchro direction/service depuis l'AD ─────────────────────────────────

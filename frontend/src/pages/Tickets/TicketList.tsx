@@ -560,6 +560,13 @@ export default function TicketList({
                           <span style={{ fontSize: 11, opacity: 0.75 }}>💬</span>
                         )}
                       </span>
+                      {[5, 6, 7].includes(sId) && (data.resolved_by_name || data.resolved_by_system) && (
+                        <div title={`Résolu par ${data.resolved_by_name || 'le système (action automatique)'}`}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, marginTop: 3, fontSize: 10.5, color: '#64748b' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>par {data.resolved_by_name || 'Système'}</span>
+                          {data.resolved_by_name && <DsiPresenceBadge name={data.resolved_by_name} size={10} />}
+                        </div>
+                      )}
                     </td>
 
                     {/* Priorité */}

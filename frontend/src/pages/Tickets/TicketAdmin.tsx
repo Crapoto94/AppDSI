@@ -11,7 +11,9 @@ import RequestFormFieldRenderer from '../../components/RequestFormFieldRenderer'
 import { FIELD_TYPE_LABELS, REQUEST_FORM_ICON_PRESETS } from '../../components/requestFormTypes';
 import type { FormFieldDef, FormFieldType, ServiceDirectionDef } from '../../components/requestFormTypes';
 import DynamicIcon from '../../components/DynamicIcon';
-type Tab = 'categories' | 'category_mapping' | 'sla' | 'rules' | 'vip' | 'journal' | 'templates' | 'triggers' | 'technicians' | 'groups' | 'group_mapping' | 'escalade' | 'roles' | 'params' | 'closure' | 'live_config' | 'satisfaction' | 'auto_resolution' | 'response_auto' | 'knowledge_base' | 'teams' | 'form_requests' | 'guide';
+import AgentSearch from '../../components/AgentSearch';
+import type { AgentOption } from '../../components/AgentSearch';
+type Tab = 'categories' | 'category_mapping' | 'sla' | 'rules' | 'vip' | 'journal' | 'templates' | 'triggers' | 'technicians' | 'groups' | 'group_mapping' | 'escalade' | 'roles' | 'params' | 'closure' | 'live_config' | 'satisfaction' | 'auto_resolution' | 'response_auto' | 'knowledge_base' | 'teams' | 'form_requests' | 'guide' | 'directions';
 
 const btn = (active: boolean): React.CSSProperties => ({
   padding: '8px 16px', border: 'none', borderRadius: 8, cursor: 'pointer',
@@ -156,6 +158,32 @@ export default function TicketAdmin() {
     }
   }, [tab]);
 
+  // Export statistique : réservé aux rôles tickets admin / superadmin (contrôlé aussi côté serveur).
+  const [adminRole, setAdminRole] = useState('');
+  const [exporting, setExporting] = useState(false);
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    axios.get('/api/tickets/my-role', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => setAdminRole(String(r.data?.role || '').toLowerCase()))
+      .catch(() => {});
+  }, []);
+  async function exportStats() {
+    setExporting(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get('/api/tickets/admin/export/stats.md', { headers: { Authorization: `Bearer ${token}` }, responseType: 'blob' });
+      const name = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')?.[1] || 'statistiques-tickets.md';
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e: any) {
+      let msg = e.message;
+      try { msg = JSON.parse(await e.response?.data?.text?.())?.message || msg; } catch {}
+      alert('Export impossible : ' + msg);
+    } finally { setExporting(false); }
+  }
+
   async function loadData(url: string, setter: Function) {
     try {
       const token = localStorage.getItem('token');
@@ -188,11 +216,21 @@ export default function TicketAdmin() {
     { key: 'guide',          label: '📘 Guide du support' },
     { key: 'teams',          label: '🔄 Teams' },
     { key: 'form_requests',  label: '📋 Formulaires de demande' },
+    ...(['admin', 'superadmin'].includes(adminRole) ? [{ key: 'directions' as Tab, label: '🏢 Directions' }] : []),
   ];
 
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: 24, fontFamily: 'system-ui, sans-serif' }}>
-      <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 24 }}>Administration des tickets</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 24 }}>
+        <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Administration des tickets</h1>
+        {['admin', 'superadmin'].includes(adminRole) && (
+          <button onClick={exportStats} disabled={exporting}
+            title="Nombres clés sur 3 ans glissants, avec la moyenne annuelle (fichier Markdown)"
+            style={{ padding: '7px 14px', border: '1px solid #c7d2fe', borderRadius: 8, background: '#eef2ff', color: '#4338ca', fontWeight: 600, fontSize: 13, cursor: exporting ? 'wait' : 'pointer' }}>
+            {exporting ? 'Export en cours…' : '📊 Export statistiques (.md)'}
+          </button>
+        )}
+      </div>
       <div style={{ display: 'flex', gap: 4, marginBottom: 24, flexWrap: 'wrap' }}>
         {tabs.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)} style={btn(tab === t.key)}>
@@ -218,6 +256,7 @@ export default function TicketAdmin() {
         {tab === 'params'       && <TicketParamsManager />}
         {tab === 'closure'      && <ClosureManager />}
         {tab === 'satisfaction' && <SatisfactionTab />}
+        {tab === 'directions' && <DirectionsTab />}
         {tab === 'auto_resolution' && <div style={{ margin: -24 }}><AutoResolution /></div>}
         {tab === 'response_auto' && <ResponseTemplatesAdmin />}
         {tab === 'knowledge_base' && <KnowledgeBaseAdmin />}
@@ -2638,6 +2677,276 @@ function TemplateManager({ data, onUpdate }: { data: any[], onUpdate: () => void
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// RÉCAPITULATIFS QUOTIDIENS (mail une fois par jour, cf. daily-recap.service.js)
+// ─────────────────────────────────────────────────────────────────────────────
+type RecapRecipient = { username: string; displayName: string; email: string };
+type DailyRecap = {
+  key: string; label: string; description: string; is_active: boolean; send_time: string;
+  recipients: RecapRecipient[]; last_sent_on: string | null; last_sent_count: number | null;
+};
+
+function DailyRecapsSection() {
+  const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+  const [recaps, setRecaps] = useState<DailyRecap[]>([]);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [draftTime, setDraftTime] = useState('18:00');
+  const [draftRecipients, setDraftRecipients] = useState<RecapRecipient[]>([]);
+  const [searchKey, setSearchKey] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
+
+  const load = () => axios.get('/api/tickets/admin/daily-recaps', { headers: h })
+    .then(r => setRecaps(r.data || [])).catch(() => setRecaps([]));
+  useEffect(() => { load(); }, []);
+
+  function openSettings(r: DailyRecap) {
+    if (openKey === r.key) { setOpenKey(null); return; }
+    setOpenKey(r.key);
+    setDraftTime(r.send_time || '18:00');
+    setDraftRecipients(r.recipients || []);
+  }
+
+  async function toggleActive(r: DailyRecap) {
+    if (!r.is_active && !(r.recipients || []).length) {
+      alert('Ajoutez au moins un destinataire (roue dentée) avant d’activer ce récapitulatif.');
+      openSettings(r);
+      return;
+    }
+    try {
+      await axios.put(`/api/tickets/admin/daily-recaps/${r.key}`, { is_active: !r.is_active }, { headers: h });
+      load();
+    } catch (e: any) { alert(e.response?.data?.message || 'Erreur'); }
+  }
+
+  async function save(key: string) {
+    setSaving(true);
+    try {
+      await axios.put(`/api/tickets/admin/daily-recaps/${key}`, { send_time: draftTime, recipients: draftRecipients }, { headers: h });
+      await load();
+      setOpenKey(null);
+    } catch (e: any) { alert(e.response?.data?.message || 'Erreur'); }
+    finally { setSaving(false); }
+  }
+
+  async function sendNow(r: DailyRecap) {
+    if (!(r.recipients || []).length) { alert('Aucun destinataire enregistré.'); return; }
+    if (!confirm(`Envoyer maintenant « ${r.label} » à ${r.recipients.length} destinataire(s) ?`)) return;
+    setSending(r.key);
+    try {
+      const res = await axios.post(`/api/tickets/admin/daily-recaps/${r.key}/send-now`, {}, { headers: h });
+      alert(res.data?.message || 'Envoyé');
+    } catch (e: any) { alert(e.response?.data?.message || 'Erreur'); }
+    finally { setSending(null); }
+  }
+
+  function addRecipient(a: AgentOption) {
+    if (!a.email) { alert('Cet agent n’a pas d’adresse mail.'); return; }
+    setDraftRecipients(list => list.some(x => x.email.toLowerCase() === a.email.toLowerCase())
+      ? list
+      : [...list, { username: a.username, displayName: a.displayName || a.username, email: a.email }]);
+    setSearchKey(k => k + 1); // remet le champ de recherche à zéro
+  }
+
+  const fmtDate = (d: string | null) => d ? d.split('-').reverse().join('/') : '';
+
+  return (
+    <div style={{ marginBottom: 28 }}>
+      <h3 style={{ margin: '0 0 4px 0', fontSize: 16 }}>Récapitulatifs quotidiens</h3>
+      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+        Un mail par jour, à l'heure choisie, qui compte et liste les tickets concernés.
+      </div>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {recaps.map(r => {
+          const isOpen = openKey === r.key;
+          return (
+            <div key={r.key} style={{ border: `1px solid ${isOpen ? '#a5b4fc' : '#e2e8f0'}`, borderRadius: 8, fontSize: 13 }}>
+              <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <button onClick={() => toggleActive(r)} title={r.is_active ? 'Désactiver' : 'Activer'}
+                    style={{ flexShrink: 0, width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer', position: 'relative', background: r.is_active ? '#22c55e' : '#cbd5e1', transition: 'background 0.2s' }}>
+                    <span style={{ position: 'absolute', top: 2, width: 16, height: 16, borderRadius: '50%', background: '#fff', transition: 'left 0.2s', left: r.is_active ? 18 : 2 }} />
+                  </button>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{r.label}</div>
+                    <div style={{ color: '#94a3b8', fontSize: 11 }}>{r.description}</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                  <span style={{ color: '#64748b', fontSize: 12 }}>
+                    {r.send_time} · {(r.recipients || []).length} destinataire{(r.recipients || []).length > 1 ? 's' : ''}
+                    {r.last_sent_on && <span style={{ color: '#94a3b8' }}> · dernier envoi {fmtDate(r.last_sent_on)}{r.last_sent_count != null ? ` (${r.last_sent_count})` : ''}</span>}
+                  </span>
+                  <button onClick={() => sendNow(r)} disabled={sending === r.key} title="Envoyer maintenant (test)"
+                    style={{ padding: '3px 8px', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 11, color: '#475569' }}>
+                    {sending === r.key ? 'Envoi…' : 'Envoyer'}
+                  </button>
+                  <button onClick={() => openSettings(r)} title="Paramètres"
+                    style={{ width: 28, height: 28, border: '1px solid #e2e8f0', borderRadius: 6, background: isOpen ? '#eef2ff' : '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6366f1' }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </button>
+                </div>
+              </div>
+              {isOpen && (
+                <div style={{ borderTop: '1px solid #e2e8f0', padding: '12px 14px', background: '#f8fafc', borderRadius: '0 0 8px 8px', display: 'grid', gap: 12 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 600, color: '#475569' }}>
+                    Heure d'envoi
+                    <input type="time" value={draftTime} onChange={e => setDraftTime(e.target.value)}
+                      style={{ padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }} />
+                    <span style={{ fontWeight: 400, color: '#94a3b8' }}>(heure de Paris, tous les jours)</span>
+                  </label>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Destinataires</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {draftRecipients.length === 0 && <span style={{ fontSize: 12, color: '#94a3b8' }}>Aucun destinataire.</span>}
+                      {draftRecipients.map(d => (
+                        <span key={d.email} title={d.email}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 14, background: '#eef2ff', color: '#3730a3', fontSize: 12 }}>
+                          {d.displayName}
+                          <button onClick={() => setDraftRecipients(list => list.filter(x => x.email !== d.email))} title="Retirer"
+                            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#6366f1', fontSize: 13, lineHeight: 1, padding: 0 }}>✕</button>
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ maxWidth: 420 }}>
+                      <AgentSearch key={searchKey} onSelect={addRecipient} placeholder="Rechercher un agent à ajouter…" hidePresence />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                    <button onClick={() => setOpenKey(null)}
+                      style={{ padding: '5px 12px', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 12 }}>Annuler</button>
+                    <button onClick={() => save(r.key)} disabled={saving}
+                      style={{ padding: '5px 12px', border: 'none', borderRadius: 6, background: '#6366f1', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                      {saving ? 'Enregistrement…' : 'Enregistrer'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DIRECTIONS — concordance des libellés (cf. direction-concordance.service.js)
+// ─────────────────────────────────────────────────────────────────────────────
+type DirRow = { raw: string; tickets: number; users: number; direction: string; mapped: string | null; suggestion: string | null };
+
+function DirectionsTab() {
+  const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+  const [rows, setRows] = useState<DirRow[]>([]);
+  const [unassigned, setUnassigned] = useState<{ tickets: number; users: number }>({ tickets: 0, users: 0 });
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState('');
+  const [onlySuggest, setOnlySuggest] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const apply = (d: any) => { setRows(d?.rows || []); setUnassigned(d?.unassigned || { tickets: 0, users: 0 }); setDraft({}); };
+  useEffect(() => {
+    axios.get('/api/tickets/admin/directions', { headers: h })
+      .then(r => apply(r.data))
+      .catch(e => alert(e.response?.data?.message || 'Erreur de chargement'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const directions = [...new Set(rows.map(r => r.direction))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const changed = Object.keys(draft).filter(raw => (draft[raw] || '') !== (rows.find(r => r.raw === raw)?.mapped || ''));
+
+  async function save(mappings: { raw: string; direction: string }[]) {
+    if (!mappings.length) return;
+    setSaving(true);
+    try {
+      const r = await axios.put('/api/tickets/admin/directions', { mappings }, { headers: h });
+      apply(r.data);
+    } catch (e: any) { alert(e.response?.data?.message || 'Erreur'); }
+    finally { setSaving(false); }
+  }
+
+  const q = filter.trim().toLowerCase();
+  const shown = rows.filter(r => (!q || r.raw.toLowerCase().includes(q) || r.direction.toLowerCase().includes(q))
+    && (!onlySuggest || r.suggestion));
+  // Regroupement visuel par direction retenue
+  const groups = new Map<string, DirRow[]>();
+  for (const r of shown) { if (!groups.has(r.direction)) groups.set(r.direction, []); groups.get(r.direction)!.push(r); }
+  const suggestions = rows.filter(r => r.suggestion);
+  const cell: React.CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #f1f5f9', fontSize: 12, verticalAlign: 'middle' };
+
+  if (loading) return <div style={{ color: '#94a3b8' }}>Chargement…</div>;
+  return (
+    <div>
+      <h3 style={{ margin: '0 0 6px 0', fontSize: 16 }}>Concordance des directions</h3>
+      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12, lineHeight: 1.5 }}>
+        La direction d'un ticket est celle du demandeur. Elle est écrite par deux sources aux libellés différents :
+        l'AD à chaque connexion (liste interne) et le référentiel RH Sedit chaque matin (liste externe).
+        Les libellés identiques à la casse et aux accents près sont regroupés automatiquement ; pour le reste,
+        indiquez ici la direction retenue. Utilisé par l'export statistique.
+        {unassigned.tickets > 0 && <> <strong>{unassigned.tickets}</strong> tickets sur 3 ans n'ont pas de direction connue (demandeur absent de l'annuaire MagApp).</>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filtrer…"
+          style={{ padding: '5px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13, width: 240 }} />
+        <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input type="checkbox" checked={onlySuggest} onChange={e => setOnlySuggest(e.target.checked)} /> Seulement les quasi-doublons ({suggestions.length})
+        </label>
+        <div style={{ flex: 1 }} />
+        {suggestions.length > 0 && (
+          <button disabled={saving} onClick={() => { if (confirm(`Appliquer les ${suggestions.length} suggestions ?`)) save(suggestions.map(r => ({ raw: r.raw, direction: r.suggestion! }))); }}
+            style={{ padding: '5px 12px', border: '1px solid #bbf7d0', borderRadius: 6, background: '#f0fdf4', color: '#15803d', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            Appliquer toutes les suggestions
+          </button>
+        )}
+        <button disabled={saving || !changed.length} onClick={() => save(changed.map(raw => ({ raw, direction: draft[raw] || '' })))}
+          style={{ padding: '5px 12px', border: 'none', borderRadius: 6, background: changed.length ? '#6366f1' : '#cbd5e1', color: '#fff', fontSize: 12, fontWeight: 600, cursor: changed.length ? 'pointer' : 'default' }}>
+          {saving ? 'Enregistrement…' : `Enregistrer${changed.length ? ` (${changed.length})` : ''}`}
+        </button>
+      </div>
+      <datalist id="dir-concordance-list">{directions.map(d => <option key={d} value={d} />)}</datalist>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr style={{ textAlign: 'left', color: '#475569', fontSize: 11 }}>
+            <th style={cell}>Libellé brut</th><th style={{ ...cell, textAlign: 'right' }}>Tickets (3 ans)</th>
+            <th style={{ ...cell, textAlign: 'right' }}>Agents</th><th style={cell}>Direction retenue</th><th style={cell}>Suggestion</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...groups.entries()].map(([dir, list]) => (
+            <React.Fragment key={dir}>
+              <tr><td colSpan={5} style={{ ...cell, background: '#f8fafc', fontWeight: 700, color: '#1e293b' }}>
+                {dir} <span style={{ fontWeight: 400, color: '#94a3b8' }}>— {list.reduce((x, r) => x + r.tickets, 0)} tickets · {list.length} libellé{list.length > 1 ? 's' : ''}</span>
+              </td></tr>
+              {list.map(r => (
+                <tr key={r.raw}>
+                  <td style={cell}>{r.raw}</td>
+                  <td style={{ ...cell, textAlign: 'right' }}>{r.tickets}</td>
+                  <td style={{ ...cell, textAlign: 'right' }}>{r.users}</td>
+                  <td style={cell}>
+                    <input list="dir-concordance-list" value={draft[r.raw] ?? r.mapped ?? ''} placeholder={r.direction}
+                      onChange={e => setDraft(d => ({ ...d, [r.raw]: e.target.value }))}
+                      title="Vide = regroupement automatique"
+                      style={{ width: '100%', padding: '3px 6px', border: `1px solid ${r.mapped ? '#a5b4fc' : '#e2e8f0'}`, borderRadius: 4, fontSize: 12 }} />
+                  </td>
+                  <td style={cell}>
+                    {r.suggestion && (
+                      <button onClick={() => setDraft(d => ({ ...d, [r.raw]: r.suggestion! }))} title="Utiliser cette suggestion"
+                        style={{ border: '1px dashed #86efac', background: '#f0fdf4', color: '#15803d', borderRadius: 4, padding: '2px 6px', fontSize: 11, cursor: 'pointer' }}>
+                        → {r.suggestion}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </React.Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function TriggerManager({ data, onUpdate }: { data: any[], onUpdate?: () => void }) {
   const token = localStorage.getItem('token');
   const h = { Authorization: `Bearer ${token}` };
@@ -2651,6 +2960,7 @@ function TriggerManager({ data, onUpdate }: { data: any[], onUpdate?: () => void
 
   return (
     <div>
+      <DailyRecapsSection />
       <h3 style={{ margin: '0 0 16px 0', fontSize: 16 }}>Déclencheurs de notifications</h3>
       <div style={{ display: 'grid', gap: 8 }}>
         {data.map(t => (
@@ -3594,6 +3904,74 @@ function EscaladeManager() {
 // ─────────────────────────────────────────────────────────────────────────────
 // TICKET PARAMS MANAGER
 // ─────────────────────────────────────────────────────────────────────────────
+// Prise en main à distance IRS : adresse de la plateforme et clé API dédiée (portées hosts:read + remotecontrol:write).
+// Enregistrée à part (routes /remote-control-config) : la clé n'est jamais renvoyée au navigateur, seulement sa fin.
+function RemoteControlSettings({ sectionStyle, sectionTitleStyle, rowStyle, lblStyle }: {
+  sectionStyle: React.CSSProperties; sectionTitleStyle: React.CSSProperties; rowStyle: React.CSSProperties; lblStyle: React.CSSProperties;
+}) {
+  const [cfg, setCfg] = useState<{ url: string; defaultUrl: string; hasKey: boolean; keyHint: string } | null>(null);
+  const [url, setUrl] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const headers = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+
+  useEffect(() => {
+    axios.get('/api/tickets/admin/remote-control-config', { headers })
+      .then(r => { setCfg(r.data); setUrl(r.data?.url || ''); })
+      .catch(() => setMsg({ ok: false, text: 'Paramétrage de la prise en main indisponible.' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = async (clearKey = false) => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await axios.put('/api/tickets/admin/remote-control-config', { url, apiKey: apiKey.trim() || undefined, clearKey }, { headers });
+      setCfg(r.data); setApiKey('');
+      setMsg({ ok: true, text: clearKey ? 'Clé effacée.' : 'Enregistré.' });
+    } catch (e: any) { setMsg({ ok: false, text: e.response?.data?.message || 'Erreur' }); }
+    setBusy(false);
+  };
+  const test = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await axios.post('/api/tickets/admin/remote-control-config/test', {}, { headers }); setMsg({ ok: true, text: r.data?.message || 'Connexion OK' }); }
+    catch (e: any) { setMsg({ ok: false, text: e.response?.data?.message || 'Échec du test' }); }
+    setBusy(false);
+  };
+
+  const btn = (bg: string): React.CSSProperties => ({ padding: '8px 16px', background: busy ? '#94a3b8' : bg, color: '#fff', border: 'none', borderRadius: 8, cursor: busy ? 'default' : 'pointer', fontWeight: 600, fontSize: 13, flexShrink: 0 });
+
+  return (
+    <div style={sectionStyle}>
+      <div style={sectionTitleStyle}>🖥️ Prise en main à distance (IRS)</div>
+      {!cfg ? <div style={{ fontSize: 12, color: msg ? '#dc2626' : '#94a3b8' }}>{msg?.text || 'Chargement...'}</div> : <>
+        <div style={rowStyle}>
+          <label style={lblStyle}>Adresse de la plateforme IRS</label>
+          <input value={url} onChange={e => setUrl(e.target.value)} style={{ ...inputStyle, flex: 1 }}
+            placeholder={cfg.defaultUrl ? `Vide = ${cfg.defaultUrl} (carte « Studio IRS »)` : 'https://plateforme-irs'} />
+        </div>
+        <div style={rowStyle}>
+          <label style={lblStyle}>Clé API de prise en main</label>
+          <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} style={{ ...inputStyle, flex: 1 }}
+            placeholder={cfg.hasKey ? `Clé enregistrée (${cfg.keyHint}) — saisir pour la remplacer` : 'Aucune clé enregistrée'} />
+        </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginBottom: 10 }}>
+          {cfg.hasKey && <button onClick={() => { if (confirm('Effacer la clé API de prise en main ? La prise en main sera indisponible.')) void save(true); }} disabled={busy} style={btn('#dc2626')}>Effacer la clé</button>}
+          <button onClick={test} disabled={busy || !cfg.hasKey} style={{ ...btn('#0f172a'), opacity: cfg.hasKey ? 1 : 0.5 }}>Tester</button>
+          <button onClick={() => save()} disabled={busy} style={btn('#6366f1')}>{busy ? '…' : 'Enregistrer'}</button>
+        </div>
+        {msg && <div style={{ fontSize: 12, fontWeight: 600, color: msg.ok ? '#16a34a' : '#dc2626', marginBottom: 8 }}>{msg.ok ? '✓ ' : ''}{msg.text}</div>}
+        <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
+          Clé créée dans IRS › Administration › Clés API, rattachée au tenant des postes, avec les portées <code>hosts:read</code> et <code>remotecontrol:write</code>.
+          Elle reste sur le serveur du DSIHub. Chaque prise en main est ouverte au nom de l'agent connecté au DSIHub, affiché sur le poste et journalisé dans IRS.
+          L'administrateur IRS doit déclarer l'adresse du DSIHub (<code>{window.location.origin}</code>) pour que la visionneuse puisse s'afficher dans la page,
+          et le navigateur des agents doit joindre la plateforme en HTTPS.
+        </div>
+      </>}
+    </div>
+  );
+}
+
 function TicketParamsManager() {
   const [config, setConfig] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -3752,6 +4130,8 @@ function TicketParamsManager() {
           </>
         )}
       </div>
+
+      <RemoteControlSettings sectionStyle={sectionStyle} sectionTitleStyle={sectionTitleStyle} rowStyle={rowStyle} lblStyle={lblStyle} />
 
       {/* Fonctionnalités */}
       <div style={sectionStyle}>

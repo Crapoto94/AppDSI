@@ -383,8 +383,6 @@ setupSocket(httpServer);
 // Lobby WebSocket du jeu de pause Mario Kart 64 (même serveur HTTP que Socket.IO).
 const mariokartLobby = require('./modules/reunions-service/mariokart-lobby');
 mariokartLobby.attach(httpServer);
-// Prise en main à distance (action /tickets) : relais websocket navigateur ↔ Studio IRS.
-require('./shared/studio_irs_remote').attach(httpServer);
 // PORT and SECRET_KEY moved to shared/config.js
 
 // Logger global : enregistre TOUTES les requêtes dans mouchard.log
@@ -6403,6 +6401,15 @@ cron.schedule('0 20 * * *', async () => {
     catch (e) { console.error('[MENTIONS] digest 20h:', e.message); }
 }, { timezone: 'Europe/Paris' });
 
+// Tickets : récapitulatifs quotidiens (ouverts / restés ouverts / résolus du jour).
+// Vérification chaque minute ; l'heure d'envoi et les destinataires se règlent
+// dans /tickets/admin → Déclencheurs. sendMail est exposé aux routes pour l'envoi de test.
+app.set('sendMail', sendMail);
+cron.schedule('* * * * *', async () => {
+    try { await require('./modules/tickets/services/daily-recap.service').runDue(sendMail); }
+    catch (e) { console.error('[DAILY RECAP]', e.message); }
+}, { timezone: 'Europe/Paris' });
+
 // KPI daily snapshot — refreshed every hour (the table is a cache, the
 // upsert is idempotent). Hourly rather than once a night: a nightly cron was
 // systematically missed, the server being restarted more often than that.
@@ -6847,6 +6854,8 @@ app.use('/api/tickets/admin', ticketsAdminRouter);
 app.use('/api/tickets/auto-actions', ticketsAutoActionsRouter);
 app.use('/api/request-forms', requestFormsRouter);
 app.use('/api/mailboxes', mailboxesRouter);
+// Enquête de satisfaction du mail de résolution : publique (accès par jeton, sans connexion).
+app.use('/api/tickets-satisfaction', require('./modules/tickets/satisfaction.routes'));
 app.use('/api/tickets', ticketsRouter);
 
 // ── Auto Resolution ──────────────────────────────────────────────────

@@ -125,7 +125,14 @@ async function loadAgents() {
   throw lastErr;
 }
 
-async function loadData(from, to) {
+/**
+ * @param extraAgents anciens agents à compter en plus dans le support (agents partis,
+ *   retrouvés par leurs commentaires de tickets et associés à leur matricule RH) :
+ *   [{ u, nom, matricule, arrivee, depart }]. Leur présence suit leur période
+ *   d'emploi et leurs demandes d'absence RH (rh_tps_demabs, par matricule).
+ */
+async function loadData(from, to, extraAgents = []) {
+  const extraMatricules = extraAgents.map((a) => String(a.matricule || '').trim()).filter(Boolean);
   const [agentsRes, supportRes, closuresRes, eventsRes, permRes, rhRes, holRes] = await Promise.all([
     // Période d'emploi : dates saisies dans la liste des agents DSI, sinon Studio RH (par matricule).
     loadAgents(),
@@ -156,12 +163,32 @@ async function loadData(from, to) {
                        d."TPS_DMDA_TYPJOUR_DEB", d."TPS_DMDA_TYPJOUR_FIN",
                        d."TPS_DMDA_HR_DEBUT", d."TPS_DMDA_HR_FIN"
                   FROM oracle.rh_tps_demabs d
-                  JOIN hub_calendrier.agents_dsi a ON TRIM(a.matricule) = TRIM(d."RH_AGENT_MATRICULE")
-                 WHERE d."TPS_DMDA_DT_DEBUT" IS NOT NULL
-                   AND (d."TPS_DMDA_SUPPR" IS NULL OR TRIM(d."TPS_DMDA_SUPPR") = '0')`).catch(() => ({ rows: [] })),
+                 WHERE (TRIM(d."RH_AGENT_MATRICULE") IN (SELECT TRIM(a.matricule) FROM hub_calendrier.agents_dsi a WHERE a.matricule IS NOT NULL)
+                        OR TRIM(d."RH_AGENT_MATRICULE") = ANY($1::text[]))
+                   AND d."TPS_DMDA_DT_DEBUT" IS NOT NULL
+                   AND (d."TPS_DMDA_SUPPR" IS NULL OR TRIM(d."TPS_DMDA_SUPPR") = '0')`, [extraMatricules]).catch(() => ({ rows: [] })),
     pool.query(`SELECT to_char(holiday_date, 'YYYY-MM-DD') AS d FROM hub_tickets.sla_holidays`).catch(() => ({ rows: [] })),
   ]);
-  return { agents: agentsRes.rows, support: supportRes.rows, closures: closuresRes.rows, events: eventsRes.rows, perm: permRes.rows, rh: rhRes.rows, holidays: holRes.rows };
+  // Anciens agents ajoutés au support (s'ils ne sont pas déjà connus, on les ajoute ;
+  // s'ils le sont, on complète seulement les dates manquantes).
+  const agents = [...agentsRes.rows];
+  const byU = new Map(agents.map((a) => [a.u, a]));
+  const support = [...supportRes.rows];
+  const supportU = new Set(support.map((r) => r.u));
+  for (const x of extraAgents) {
+    if (!x?.u) continue;
+    const cur = byU.get(x.u);
+    if (cur) {
+      if (!cur.matricule && x.matricule) cur.matricule = x.matricule;
+      if (!cur.arrivee && x.arrivee) cur.arrivee = x.arrivee;
+      if (!cur.depart && x.depart) cur.depart = x.depart;
+    } else {
+      const row = { u: x.u, nom: x.nom || x.u, matricule: x.matricule || null, arrivee: x.arrivee || null, depart: x.depart || null };
+      agents.push(row); byU.set(x.u, row);
+    }
+    if (!supportU.has(x.u)) { support.push({ u: x.u }); supportU.add(x.u); }
+  }
+  return { agents, support, closures: closuresRes.rows, events: eventsRes.rows, perm: permRes.rows, rh: rhRes.rows, holidays: holRes.rows };
 }
 
 function buildSeries(data, from, to, today, historyStart) {
@@ -262,16 +289,21 @@ function buildSeries(data, from, to, today, historyStart) {
 const cache = new Map();
 
 /** Calcule les deux séries sur les `weeks` dernières semaines (jusqu'à `to`, défaut aujourd'hui). */
-async function getClosuresPerAgent({ to, weeks = WEEKS } = {}) {
+/**
+ * @param fullPresence mesure la présence aussi avant le début de l'historique des
+ *   fermetures (les fermetures de ces jours-là restent alors à 0, non mesurées :
+ *   à l'appelant de les écarter, cf. historyStart dans la réponse).
+ */
+async function getClosuresPerAgent({ to, weeks = WEEKS, extraAgents = [], fullPresence = false } = {}) {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(to || '')) ? to : ymd(new Date());
   const nWeeks = Math.min(Math.max(Number(weeks) || WEEKS, 2), 104);
   const from = addDays(mondayOf(today), -7 * (nWeeks - 1));
-  const key = `${from}|${today}`;
+  const key = `${from}|${today}|${fullPresence ? 1 : 0}|${extraAgents.map((a) => a.u).sort().join(',')}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
   const [data, firstHistory] = await Promise.all([
-    loadData(from, today),
+    loadData(from, today, extraAgents),
     pool.query(`SELECT to_char(MIN(created_at AT TIME ZONE 'Europe/Paris')::date, 'YYYY-MM-DD') AS d
                   FROM hub_tickets.ticket_history WHERE action = 'solved'`),
   ]);
@@ -282,10 +314,10 @@ async function getClosuresPerAgent({ to, weeks = WEEKS } = {}) {
     supportGroup: SUPPORT_GROUP_NAME,
     excludedAgents: [...EXCLUDED_AGENTS],
     definition: "Tickets fermés par une action réelle (solution ou passage manuel à Résolu/Clos), hors tickets supprimés, divisés par le nombre d'agents présents (équivalent journée) d'après le calendrier DSI.",
-    ...buildSeries(data, from, today, today, historyStart),
+    ...buildSeries(data, from, today, today, fullPresence ? null : historyStart),
   };
   cache.set(key, { at: Date.now(), value });
   return value;
 }
 
-module.exports = { getClosuresPerAgent, SUPPORT_GROUP_NAME };
+module.exports = { getClosuresPerAgent, loadAgents, SUPPORT_GROUP_NAME, EXCLUDED_AGENTS };

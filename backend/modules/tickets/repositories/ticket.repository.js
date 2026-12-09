@@ -603,6 +603,12 @@ module.exports = {
             // Sous-requête autonome : le CTE n'a pas besoin du LEFT JOIN tsla complexe.
             conditions.push(`t.glpi_id IN (SELECT ts2.ticket_id FROM hub_tickets.ticket_sla ts2 JOIN hub_tickets.sla_definitions sd2 ON ts2.sla_definition_id = sd2.id AND sd2.is_active = true WHERE ts2.sla_status IN ('warning', 'breached'))`);
         }
+        // Tickets résolus un jour donné (YYYY-MM-DD, heure de Paris : date_solved
+        // est un timestamp naïf en heure de Paris). Rejetés (8) exclus.
+        if (filters.solved_on && /^\d{4}-\d{2}-\d{2}$/.test(String(filters.solved_on))) {
+            conditions.push(`t.date_solved::date = $${idx++}::date AND COALESCE(t.status, 0) <> 8`);
+            params.push(String(filters.solved_on));
+        }
         if (filters.date_from) {
             conditions.push(`t.date_creation >= $${idx++}`);
             params.push(filters.date_from);
@@ -1329,6 +1335,62 @@ module.exports = {
         const categories = CATS.filter(c => totals[c.key]).map(c => ({ ...c, total: totals[c.key] }));
         const data = [...byMonth.values()].map(m => { for (const c of categories) m[c.key] = m[c.key] || 0; return m; });
         return { months: n, categories, data };
+    },
+
+    /**
+     * Nombre de tickets résolus un jour donné (même définition que « Résolus auj. »),
+     * réparti entre le support (SSD) et les autres agents.
+     *
+     * Auteur de la résolution : dernière action « solved » ou passage manuel à
+     * Résolu/Clos tracé dans ticket_history ; à défaut (ticket sans historique),
+     * le technicien attribué. SSD = membres actifs du groupe « Support et
+     * Déploiement », hors agents écartés du KPI par agent présent (chef de
+     * service…). Tout le reste, auteur inconnu compris, est compté en « Autre » :
+     * SSD + Autre = total.
+     */
+    async countResolvedOn(date) {
+        const { SUPPORT_GROUP_NAME, EXCLUDED_AGENTS } = require('../services/closures-per-agent.service');
+        const { rows } = await pool.query(`
+            WITH sup AS (
+                SELECT DISTINCT LOWER(p.username) AS u
+                  FROM hub_tickets.technician_groups g
+                  JOIN hub_tickets.technician_group_members m ON m.group_id = g.id
+                  JOIN hub_tickets.technician_profiles p ON p.user_id = m.user_id
+                 WHERE g.name = $2 AND g.is_active AND p.username IS NOT NULL
+                   AND LOWER(p.username) <> ALL($3::text[])
+            ),
+            tk AS (
+                SELECT t.glpi_id, t.type
+                  FROM hub_tickets.tickets t
+                 WHERE t.date_solved::date = $1::date AND COALESCE(t.status, 0) <> 8
+            ),
+            res AS (
+                SELECT DISTINCT ON (h.ticket_id) h.ticket_id, LOWER(h.username) AS u
+                  FROM hub_tickets.ticket_history h
+                  JOIN tk ON tk.glpi_id = h.ticket_id
+                 WHERE h.username IS NOT NULL
+                   AND (h.action = 'solved' OR (h.action = 'status_changed' AND h.new_value IN ('5', '6')))
+                 ORDER BY h.ticket_id, h.created_at DESC
+            ),
+            tech AS (
+                SELECT DISTINCT ON (a.ticket_id) a.ticket_id, LOWER(u.username) AS u
+                  FROM hub_tickets.ticket_assignments a
+                  JOIN tk ON tk.glpi_id = a.ticket_id
+                  JOIN hub.users u ON u.id = a.technician_id
+                 ORDER BY a.ticket_id, a.assigned_at DESC NULLS LAST
+            )
+            SELECT COUNT(*)::int AS count,
+                   COUNT(*) FILTER (WHERE tk.type::text = '1')::int AS incidents,
+                   COUNT(*) FILTER (WHERE tk.type::text = '2')::int AS requests,
+                   COUNT(*) FILTER (WHERE COALESCE(res.u, tech.u) IN (SELECT u FROM sup))::int AS ssd
+              FROM tk
+              LEFT JOIN res  ON res.ticket_id  = tk.glpi_id
+              LEFT JOIN tech ON tech.ticket_id = tk.glpi_id`,
+            [date, SUPPORT_GROUP_NAME, [...EXCLUDED_AGENTS]]);
+        const row = rows[0] || {};
+        const count = row.count || 0;
+        const ssd = row.ssd || 0;
+        return { date, count, incidents: row.incidents || 0, requests: row.requests || 0, ssd, other: count - ssd };
     },
 
     async getDurationBuckets() {

@@ -147,3 +147,6 @@ backend/modules/securisation/seed.local.js
 
 # Pièces jointes : données, jamais dans le dépôt
 backend/file_*/
+
+# Certificat HTTPS du serveur de développement (frontend/.cert, généré localement)
+frontend/.cert/

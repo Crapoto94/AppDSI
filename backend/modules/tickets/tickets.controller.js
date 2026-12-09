@@ -1117,26 +1117,45 @@ async assign(req, res) {
         }
     },
 
+    // Configuration des KPI de /tickets, par utilisateur. La table référence
+    // hub.users(id) (PostgreSQL) : on résout l'utilisateur par son username,
+    // jamais par req.user.id (id SQLite du JWT, qui ne correspond pas).
+    async _widgetsUserId(req) {
+        const u = await pgDb.get('SELECT id FROM hub.users WHERE LOWER(username) = LOWER($1)', [req.user?.username || '']);
+        return u?.id || null;
+    },
+
     async saveWidgets(req, res) {
+        const userId = await this._widgetsUserId(req).catch(() => null);
+        if (!userId) return res.status(404).json({ message: 'Utilisateur introuvable dans hub.users' });
+        const widgets = Array.isArray(req.body.widgets) ? req.body.widgets : [];
+        const client = await pool.connect();
         try {
-            await pgDb.run(
-                'DELETE FROM hub_tickets.dashboard_widgets WHERE user_id = $1', [req.user.id]);
-            for (const w of req.body.widgets || []) {
-                await pgDb.run(
-                    'INSERT INTO hub_tickets.dashboard_widgets (user_id, widget_type, config, position) VALUES ($1, $2, $3, $4)',
-                    [req.user.id, w.widget_type, JSON.stringify(w.config || {}), w.position || 0]);
+            await client.query('BEGIN');
+            await client.query('DELETE FROM hub_tickets.dashboard_widgets WHERE user_id = $1', [userId]);
+            for (const [i, w] of widgets.entries()) {
+                if (!w?.widget_type) continue;
+                await client.query(
+                    'INSERT INTO hub_tickets.dashboard_widgets (user_id, widget_type, config, position, is_visible) VALUES ($1, $2, $3, $4, $5)',
+                    [userId, String(w.widget_type), JSON.stringify(w.config || {}), Number.isInteger(w.position) ? w.position : i, w.is_visible !== false]);
             }
+            await client.query('COMMIT');
             res.json({ message: 'Widgets sauvegardés' });
         } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
             res.status(400).json({ message: error.message });
+        } finally {
+            client.release();
         }
     },
 
     async getWidgets(req, res) {
         try {
+            const userId = await this._widgetsUserId(req);
+            if (!userId) return res.json([]);
             const widgets = await pgDb.all(
                 'SELECT * FROM hub_tickets.dashboard_widgets WHERE user_id = $1 ORDER BY position',
-                [req.user.id]);
+                [userId]);
             res.json(widgets);
         } catch (error) {
             res.status(500).json({ message: error.message });
