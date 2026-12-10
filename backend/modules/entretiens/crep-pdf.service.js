@@ -115,7 +115,7 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
         if (formMode && opts.field) {
             // Mode formulaire : le cadre reste dessiné, le texte devient un champ saisissable (multiligne sauf indication contraire)
             const inset = opts.fieldInset || 0;
-            formFields.push({ kind: 'text', page, name: opts.field, value: String(text ?? ''), x: x + inset, top, w: w - inset, h, multiline: opts.single ? false : true, size: opts.maxSize || 9 });
+            formFields.push({ kind: 'text', page, name: opts.field, value: String(text ?? ''), x: x + inset, top, w: w - inset, h, multiline: opts.single ? false : true, size: opts.maxSize || L.MAX_SIZE });
             return;
         }
         fitText(page, text, x, top, w, h, opts);

@@ -19,8 +19,8 @@ const MX = 30;
 const CW = W - 2 * MX;
 const K = 0.92;             // Helvetica est un peu plus large que Calibri : les tailles nominales sont réduites d'autant
 const LINE = 1.18;          // interligne (multiple de la taille nominale)
-const MAX_SIZE = 9;         // taille nominale de départ des textes libres
-const MIN_SIZE = 6;         // taille nominale minimale (au-delà, le texte ne tient plus)
+const MAX_SIZE = 10;        // taille nominale de départ des textes libres (≈ 9,2 pt imprimés)
+const MIN_SIZE = 7;         // taille nominale minimale, ≈ 6,4 pt imprimés (au-delà, le texte ne tient plus)
 const STEP = 0.5;
 const PADDING = 4;
 
