@@ -617,7 +617,7 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
         <div className="quali-sheet-head">
           <button type="button" className="quali-head-toggle" onClick={toggleOpen} aria-expanded={open}
             title={open ? 'Replier la feuille de qualification' : 'Déplier la feuille de qualification'}>
-            <span className={`quali-chevron${open ? ' is-open' : ''}`} aria-hidden>▸</span>
+            <span className={`quali-chevron${open ? ' is-open' : ''}`} aria-hidden />
             <span className="quali-title">Feuille de qualification</span>
           </button>
           {headStateJSX}

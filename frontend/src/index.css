@@ -111,6 +111,10 @@ button {
   overflow-y: auto;
 }
 .quali-sheet-wrap {
+  /* Le bandeau n'a pas de padding en haut : c'est ici que l'on respire sous le filet
+     supérieur. La poignée de redimensionnement (12 px) s'ajoute à ce padding — cumuler
+     deux grands espaces aurait vidé la moitié du panneau au-dessus du titre. */
+  padding-top: 4px;
   padding-bottom: 4px;
 }
 /* Poignée de redimensionnement : on tire le bord supérieur du panneau vers le haut.
@@ -158,18 +162,39 @@ button {
   row-gap: 4px;
   flex-wrap: wrap;
   width: 100%;
-  padding: 16px 2px 8px;
+  /* Peu de jeu au-dessus du titre : la poignée de redimensionnement (12 px) assure déjà
+     l'espace sous le filet supérieur, et l'espace vide entre le titre et ce filet ne
+     signifiait rien — il faisait flotter le bandeau au lieu de l'ancrer. */
+  padding: 3px 2px 8px;
 }
 .quali-head-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0;
-  margin: 0;
+  gap: 5px;
+  /* Toute la largeur libre du bandeau devient la zone de repli : cliquer n'importe où
+     sur la ligne (sauf pastilles et boutons, qui restent indépendants) replie ou déplie
+     la feuille. Le titre est donc traité comme l'en-tête d'un accordéon, pas comme une
+     étiquette. */
+  flex: 1 1 auto;
+  min-width: 150px;
+  min-height: 30px;
+  padding: 2px 8px 2px 1px;
+  /* La cible de 22 px de la flèche décale optiquement le titre vers la droite ; on le
+     rattrape pour qu'il reste aligné sur le bord du panneau. */
+  margin: 0 0 0 -3px;
   border: none;
+  border-radius: 8px;
   background: none;
   font-family: inherit;
   cursor: pointer;
+  transition: background 0.12s ease;
+}
+.quali-head-toggle:hover {
+  background: #fafafa;
+}
+.quali-head-toggle:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 1px;
 }
 .quali-title {
   font-size: 11px;
@@ -178,6 +203,11 @@ button {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   white-space: nowrap;
+  /* Le bandeau est maintenant occupé en largeur par la zone de repli : dans une colonne
+     étroite, le titre s'élide plutôt qu'il ne pousse les pastilles hors du panneau. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .quali-head-toggle:hover .quali-title {
   color: #71717a;
@@ -194,14 +224,45 @@ button {
   row-gap: 4px;
   min-width: 0;
 }
+/* Replier / déplier : la flèche est le seul repère qui dit « ce panneau se ferme ».
+   Un caractère « ▸ » de 11 px était invisible à côté du titre, et — span non remplacé
+   laissé en inline — il ne tournait pas du tout : le panneau ne donnait aucun retour
+   sur son état. Elle est donc dessinée en CSS (deux bordures, indépendante de la police
+   du poste) dans une vraie cible de 22 px, avec états survol et clavier. */
 .quali-chevron {
-  color: #a1a1aa;
-  font-size: 11px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: #71717a;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.quali-chevron::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  border-radius: 1px;
+  transform: rotate(-45deg);
   transition: transform 0.15s ease;
 }
-.quali-chevron.is-open {
-  transform: rotate(90deg);
+.quali-chevron.is-open::before {
+  transform: rotate(45deg);
+}
+.quali-head-toggle:hover .quali-chevron,
+.quali-head-toggle:focus-visible .quali-chevron {
+  color: #18181b;
+  background: #f4f4f5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quali-chevron,
+  .quali-chevron::before {
+    transition: none;
+  }
 }
 /* « Valider la qualification initiale » : le diagnostic est écrit, le ticket n'est pas
    qualifié. Même galbe que les boutons du haut de page (Qualifier / Assigner / Appel) :
@@ -252,9 +313,12 @@ button {
   position: absolute;
   z-index: 40;
   /* Le panneau est collé en bas de la colonne, qui rogne (overflow: hidden) : la liste
-     s'ouvre donc AU-DESSUS de sa pastille, sinon elle serait coupée par le bas. */
+     s'ouvre donc AU-DESSUS de sa pastille, sinon elle serait coupée par le bas.
+     Et elle s'ancre à droite (right: 0) : les pastilles d'état sont alignées à droite du
+     bandeau, une liste ouverte sur la gauche déborderait hors de la colonne. */
   bottom: calc(100% + 6px);
-  left: 0;
+  right: 0;
+  left: auto;
   display: flex;
   flex-direction: column;
   min-width: 220px;
