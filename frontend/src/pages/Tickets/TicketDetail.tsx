@@ -208,6 +208,20 @@ const CALL_OUTCOME_COLORS: Record<string, string> = {
   message: '#b45309',
 };
 
+// Bascules d'affichage de la section « Activité ». Tâches et appels sont montrés d'office à
+// tout le monde : ce sont eux qui racontent le travail réellement fait sur le ticket, et les
+// laisser cachés faisait croire à un ticket sans suivi. Changements de statut et assignations
+// restent masqués — trop bavards pour un affichage par défaut. Ces valeurs ne s'appliquent
+// qu'à l'agent qui n'a jamais cliqué le filtre ; dès qu'il l'a fait, son choix premier est
+// conservé (voir activityTogglesKey dans le composant).
+const ACTIVITY_DEFAULTS = { tasks: true, status: false, assignments: false, calls: true } as const;
+type ActivityFilter = keyof typeof ACTIVITY_DEFAULTS;
+// Ce que l'on met en réserve sous ticket_activity_toggles_<agent>. « touched » distingue
+// l'absence de choix d'un choix explicite « masquer ».
+type ActivityStored = Partial<Record<ActivityFilter, boolean>> & {
+  touched?: Partial<Record<ActivityFilter, boolean>>;
+};
+
 const VALID_TRANSITIONS: Record<number, { to: number; label: string; color: string }[]> = {
   1: [{ to: 3, label: 'Prendre en charge', color: '#f59e0b' }],
   2: [{ to: 3, label: 'Prendre en charge', color: '#f59e0b' }, { to: 1, label: 'Réinitialiser', color: '#64748b' }],
@@ -319,44 +333,49 @@ export default function TicketDetail() {
   const [ticketTasks, setTicketTasks] = useState<any[]>([]);
   const taskPendingRef = React.useRef<Set<number>>(new Set());
   const taskMutationRef = React.useRef(0);
-  // Bascule d'affichage de la section "Activité" : tâches, changements de statut,
-  // assignations et appels. Désactivées par défaut ; l'état est mémorisé par utilisateur.
+  // Bascules d'affichage de la section "Activité" : tâches, changements de statut,
+  // assignations et appels. Défauts : ACTIVITY_DEFAULTS (tâches et appels visibles) ; seul
+  // le clic de l'agent est mémorisé, par utilisateur.
   const activityTogglesKey = `ticket_activity_toggles_${user?.username || 'anon'}`;
-  const [showActivityTasks, setShowActivityTasks] = useState(false);
-  const [showActivityStatus, setShowActivityStatus] = useState(false);
-  const [showActivityAssignments, setShowActivityAssignments] = useState(false);
-  const [showActivityCalls, setShowActivityCalls] = useState(false);
+  const [showActivityTasks, setShowActivityTasks] = useState<boolean>(ACTIVITY_DEFAULTS.tasks);
+  const [showActivityStatus, setShowActivityStatus] = useState<boolean>(ACTIVITY_DEFAULTS.status);
+  const [showActivityAssignments, setShowActivityAssignments] = useState<boolean>(ACTIVITY_DEFAULTS.assignments);
+  const [showActivityCalls, setShowActivityCalls] = useState<boolean>(ACTIVITY_DEFAULTS.calls);
   const togglesLoadedRef = useRef<string | null>(null);
   const togglesSkipSaveRef = useRef(false);
+  // Filtres sur lesquels l'agent est réellement intervenu : un filtre jamais touché
+  // reprend le défaut à chaque ouverture, un filtre touché garde le choix de l'agent —
+  // y compris « masqué », qui doit être respecté durablement.
+  const togglesTouchedRef = useRef<Record<ActivityFilter, boolean>>({ tasks: false, status: false, assignments: false, calls: false });
   // Chargement initial + rechargement quand la clé utilisateur change (user charge async).
   useEffect(() => {
     if (togglesLoadedRef.current === activityTogglesKey) return;
     togglesLoadedRef.current = activityTogglesKey;
     togglesSkipSaveRef.current = true;
+    let stored: ActivityStored | null = null;
     try {
-      const raw = localStorage.getItem(activityTogglesKey);
-      if (raw) {
-        const p = JSON.parse(raw);
-        setShowActivityTasks(p.tasks === true);
-        setShowActivityStatus(p.status === true);
-        setShowActivityAssignments(p.assignments === true);
-        setShowActivityCalls(p.calls === true);
-      } else {
-        setShowActivityTasks(false);
-        setShowActivityStatus(false);
-        setShowActivityAssignments(false);
-        setShowActivityCalls(false);
-      }
+      stored = JSON.parse(localStorage.getItem(activityTogglesKey) || 'null');
     } catch {
-      setShowActivityTasks(false);
-      setShowActivityStatus(false);
-      setShowActivityAssignments(false);
-      setShowActivityCalls(false);
+      stored = null; // stockage corrompu ou désactivé : on repart des défauts
     }
+    // Les enregistrements antérieurs à ce réglage n'ont pas de « touched » : une valeur à
+    // true ne peut venir que d'un clic, une valeur à false laissait le doute entre « jamais
+    // cliqué » et « cliqué pour masquer » — elle reprend donc le défaut, ce qui rallume
+    // tâches et appels pour tout le monde.
+    const t: Partial<Record<ActivityFilter, boolean>> = stored?.touched || {};
+    const aTouche = (k: ActivityFilter) => (stored?.touched ? t[k] === true : stored?.[k] === true);
+    const valeur = (k: ActivityFilter) => (aTouche(k) ? stored?.[k] === true : ACTIVITY_DEFAULTS[k]);
+    togglesTouchedRef.current = {
+      tasks: aTouche('tasks'), status: aTouche('status'), assignments: aTouche('assignments'), calls: aTouche('calls'),
+    };
+    setShowActivityTasks(valeur('tasks'));
+    setShowActivityStatus(valeur('status'));
+    setShowActivityAssignments(valeur('assignments'));
+    setShowActivityCalls(valeur('calls'));
   }, [activityTogglesKey]);
   // Persistance par utilisateur : sauvegarde à chaque changement des toggles.
   // Le flush qui suit immédiatement une hydratation est ignoré pour ne pas
-  // écraser avec les false par défaut ni croiser les valeurs d'un autre user.
+  // écraser avec les valeurs par défaut ni croiser les valeurs d'un autre user.
   useEffect(() => {
     if (togglesLoadedRef.current !== activityTogglesKey) return;
     if (togglesSkipSaveRef.current) {
@@ -366,10 +385,19 @@ export default function TicketDetail() {
     try {
       localStorage.setItem(activityTogglesKey, JSON.stringify({
         tasks: showActivityTasks, status: showActivityStatus, assignments: showActivityAssignments,
-        calls: showActivityCalls,
+        calls: showActivityCalls, touched: togglesTouchedRef.current,
       }));
     } catch { /* ignore */ }
   }, [activityTogglesKey, showActivityTasks, showActivityStatus, showActivityAssignments, showActivityCalls]);
+  // Cliquer un filtre est une préférence de l'agent : elle est notée comme telle et ne
+  // sera plus jamais remplacée par le défaut.
+  function toggleActivityFilter(key: ActivityFilter) {
+    togglesTouchedRef.current = { ...togglesTouchedRef.current, [key]: true };
+    if (key === 'tasks') setShowActivityTasks(v => !v);
+    else if (key === 'status') setShowActivityStatus(v => !v);
+    else if (key === 'assignments') setShowActivityAssignments(v => !v);
+    else setShowActivityCalls(v => !v);
+  }
   // Fusion commentaires + événements de la timeline (assignation / statut / appel) pour la
   // section "Activité", triés du plus récent au plus ancien (même sens que les commentaires).
   const activityItems = useMemo(() => {
@@ -2901,7 +2929,7 @@ export default function TicketDetail() {
                 </div>
                 <div style={{ display: 'flex', gap: 5 }}>
                   <button
-                    onClick={() => setShowActivityStatus(v => !v)}
+                    onClick={() => toggleActivityFilter('status')}
                     title={showActivityStatus ? 'Masquer les changements de statut' : 'Afficher les changements de statut'}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -2913,7 +2941,7 @@ export default function TicketDetail() {
                     <span style={{ fontSize: 11, lineHeight: 1 }}>🔄</span> Statut
                   </button>
                   <button
-                    onClick={() => setShowActivityTasks(v => !v)}
+                    onClick={() => toggleActivityFilter('tasks')}
                     title={showActivityTasks ? 'Masquer les tâches' : 'Afficher les tâches'}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -2925,7 +2953,7 @@ export default function TicketDetail() {
                     <span style={{ fontSize: 11, lineHeight: 1 }}>📋</span> Tâches
                   </button>
                   <button
-                    onClick={() => setShowActivityAssignments(v => !v)}
+                    onClick={() => toggleActivityFilter('assignments')}
                     title={showActivityAssignments ? 'Masquer les assignations' : 'Afficher les assignations'}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -2937,7 +2965,7 @@ export default function TicketDetail() {
                     <span style={{ fontSize: 11, lineHeight: 1 }}>👤</span> Assigné
                   </button>
                   <button
-                    onClick={() => setShowActivityCalls(v => !v)}
+                    onClick={() => toggleActivityFilter('calls')}
                     title={showActivityCalls ? 'Masquer les appels tracés' : 'Afficher les appels tracés'}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 4,
