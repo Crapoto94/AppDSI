@@ -78,7 +78,7 @@ const STEPS: Record<TutoRole, Step[]> = {
     { id: 'valideur-7', emoji: '✍️', quest: 'Étape 6 (dernière)', title: 'Clôturer et transmettre l’original à la DRH', xp: 200, shot: '/aide-ep/06-statuts.jpg',
       body: <>Deux circuits, <B>un seul document</B> : <br />
         <B>Électronique</B> (agent·e et vous avec e-mail, signature ouverte) : « Envoyer à l'agent·e » → il valide → vous signez dans le parapheur → archivé tout seul.<br />
-        <B>Papier</B> (pas d'e-mail, ou signature non ouverte) : « Imprimer / PDF », signatures, scan, puis <B>« CREP manuscrit (4 pages scannées) »</B>.<br />
+        <B>Papier</B> (pas d'e-mail, ou signature non ouverte) : « Prévisualiser », signatures, scan, puis <B>« CREP manuscrit (4 pages scannées) »</B>.<br />
         <B>Dans tous les cas où il y a du papier : transmettez l'ORIGINAL signé à la DRH</B>, puis cliquez sur <B>« Clôturer l'entretien »</B>. Quand la DRH l'a reçu, un administrateur le déclare : vous le voyez dans le compteur <B>« Reçus par la DRH »</B>.</>,
       quiz: { question: 'Éric Moulin n\'a pas d\'adresse e-mail. Quel circuit ?', options: [
         { label: 'Circuit électronique : « Envoyer à l\'agent·e »', ok: false, why: 'Le bouton n\'apparaîtra pas : il faut une adresse e-mail.' },
@@ -153,7 +153,7 @@ const SIMPLE_MENER: Step = { id: 'simple-mener', emoji: '🎤', quest: 'Étape 3
     <div style={{ marginTop: 8 }}>Vous préférez écrire à la main ? C'est permis : imprimez le CREP vierge avant et écrivez pendant. Le CREP imprimé porte un <B>QR code</B> en haut à gauche de chaque page : il permet de le rattacher au bon agent à la numérisation, <B>ne le masquez pas</B>.</div></>,
   example: <Ex>Exemple : <B>Nadia Roux</B> a passé son entretien mardi. Vous ouvrez son EP, vous remplissez le bilan, les objectifs, l'appréciation générale, puis vous lancez la <B>vérification</B> : l'outil vous liste ce qui manque.</Ex> };
 const SIMPLE_VALIDER: Step = { id: 'simple-valider', emoji: '✅', quest: 'Étape 4', title: 'Valider le compte rendu', xp: 100,
-  body: <>Dans l'outil, cliquez sur <B>« Valider la partie évaluateur »</B> : l'EP passe à <B>« Réalisé »</B>, puis <B>« Imprimer / PDF »</B> pour obtenir le CREP à faire signer. Les rubriques obligatoires sont signalées ; les facultatives vides ne font que donner une alerte. Si vous avez tout écrit à la main, il n'y a rien à valider dans l'outil.</>,
+  body: <>Dans l'outil, cliquez sur <B>« Valider la partie évaluateur »</B> : l'EP passe à <B>« Réalisé »</B>, puis <B>« Prévisualiser »</B> pour obtenir le CREP à faire signer. Les rubriques obligatoires sont signalées ; les facultatives vides ne font que donner une alerte. Si vous avez tout écrit à la main, il n'y a rien à valider dans l'outil.</>,
   quiz: { question: 'Vous avez saisi le CREP dans l\'outil. Que faites-vous avant de l\'imprimer ?', options: [
     { label: 'Rien, j\'imprime directement', ok: false, why: 'Validez d\'abord votre partie : l\'EP doit passer à « Réalisé ».' },
     { label: 'Je clique sur « Valider la partie évaluateur »', ok: true, why: 'Exact. Ensuite vous imprimez et vous faites signer.' },
@@ -176,7 +176,7 @@ const OFFLINE_STEP: Step = { id: 'hors-ligne', emoji: '📴', quest: 'Option', t
 /** Lecture des entretiens numérisés désactivée : pas d'étape de vérification de la lecture, l’évaluateur·rice consulte le document et confirme les signatures. */
 /** Signature électronique (parapheur) non ouverte : le circuit est papier pour tous, on n'en parle pas. */
 const PAPIER_VALIDEUR: Step = { id: 'papier-valideur', emoji: '✍️', quest: 'Étape 6 (dernière)', title: 'Clôturer et transmettre l’original à la DRH', xp: 200, shot: '/aide-ep/06-statuts.jpg',
-  body: <>Le circuit est <B>papier</B> : « Imprimer / PDF », l'agent·e renseigne ses 2 cadres et signe, vous contresignez, puis vous <B>numérisez</B> le CREP signé et vous le téléversez (<B>« CREP manuscrit (4 pages scannées) »</B>).
+  body: <>Le circuit est <B>papier</B> : « Prévisualiser », l'agent·e renseigne ses 2 cadres et signe, vous contresignez, puis vous <B>numérisez</B> le CREP signé et vous le téléversez (<B>« CREP manuscrit (4 pages scannées) »</B>).
     <div style={{ marginTop: 8 }}><B>Transmettez l'ORIGINAL signé à la DRH</B>, puis cliquez sur <B>« Clôturer l'entretien »</B>. Quand la DRH l'a reçu, un administrateur le déclare : vous le voyez dans le compteur <B>« Reçus par la DRH »</B>.</div></>,
   quiz: { question: 'Le CREP est signé par l’agent·e et par vous. Que faites-vous ?', options: [
     { label: 'Je le numérise et je le téléverse, je transmets l’original à la DRH, puis je clôture', ok: true, why: 'Exact. Le résultat numérique est identique ; l’original papier signé fait foi.' },

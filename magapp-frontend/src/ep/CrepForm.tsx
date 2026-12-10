@@ -297,7 +297,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
     setBusy('pdf'); setMsg(null);
     try {
       // La visionneuse s'ouvre tout de suite ; on enregistre d'abord la saisie en cours, pour que le PDF reflète l'écran.
-      await openViewer('CREP (4 pages)', async () => {
+      await openViewer('Aperçu du CREP rempli (4 pages)', async () => {
         if (canEdit && !locked) await axios.put(`/api/entretiens/${entretien.id}/crep`, { crep, submit: false, keep_status: true }, { headers }).then(r => onSaved(r.data.entretien));
         return (await axios.get(`/api/entretiens/${entretien.id}/crep.pdf`, { headers, responseType: 'blob' })).data;
       });
@@ -598,7 +598,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
                   </button>
                 );
               })()}
-              {scanOn && <span style={{ fontSize: 11.5, color: '#64748b' }}>+ la version numérique via « Imprimer / PDF »</span>}
+              {scanOn && <span style={{ fontSize: 11.5, color: '#64748b' }}>+ la version numérique via « Prévisualiser »</span>}
             </div>
           )}
         </div>
@@ -618,7 +618,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
           <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
             {!(entretien.agent_email || '').trim() && !(entretien.evaluator_email || '').trim() ? 'L’agent·e et l’évaluateur n’ont pas d’adresse e-mail' : !(entretien.agent_email || '').trim() ? 'L’agent·e n’a pas d’adresse e-mail' : 'L’évaluateur n’a pas d’adresse e-mail'} :
-            le compte rendu ne peut pas passer par le parapheur. <strong>Imprimez-le</strong> (bouton « Imprimer / PDF »), faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le dans l’outil.</> : <><strong>téléversez le PDF signé</strong>.</>}
+            le compte rendu ne peut pas passer par le parapheur. <strong>Imprimez-le</strong> (bouton « Prévisualiser »), faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le dans l’outil.</> : <><strong>téléversez le PDF signé</strong>.</>}
           </span>
         </div>
       )}
@@ -626,7 +626,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start', marginTop: 12, padding: '10px 12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 9, fontSize: 12.5, color: '#92400e', lineHeight: 1.5 }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
-            La signature électronique n’est pas activée pour cet·te agent·e. <strong>Imprimez le compte rendu</strong> (bouton « Imprimer / PDF »),
+            La signature électronique n’est pas activée pour cet·te agent·e. <strong>Imprimez le compte rendu</strong> (bouton « Prévisualiser »),
             faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le depuis cette page.</> : <><strong>téléversez le PDF signé</strong> depuis cette page.</>}
           </span>
         </div>
@@ -905,8 +905,8 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
             {busy === 'signedpdf' ? <Loader2 size={14} /> : <FileDown size={14} />} PDF signé
           </button>
         )}
-        <button style={{ ...btnGhost, marginLeft: 'auto' }} disabled={!!busy} onClick={openPdf}>
-          {busy === 'pdf' ? <Loader2 size={14} /> : <FileDown size={14} />} Imprimer / PDF (4 pages)
+        <button style={{ ...btnGhost, marginLeft: 'auto' }} disabled={!!busy} onClick={openPdf} title="Affiche le CREP rempli avec les données saisies (4 pages) ; imprimez-le ou téléchargez-le depuis l’aperçu">
+          {busy === 'pdf' ? <Loader2 size={14} /> : <Eye size={14} />} Prévisualiser
         </button>
       </div>
       )}
