@@ -4,6 +4,7 @@ const svc = require('./entretiens.service');
 const { normalizeCrep, missingFields, optionalMissing, definitionFor, gridWarning } = require('./crep.definition');
 const epBase = require('../ep-base/ep-base.service');
 const { buildCrepPdf } = require('./crep-pdf.service');
+const { overflowsFor: printOverflows } = require('./crep-print-layout');
 const storage = require('../../shared/storage');
 
 const CLOSED_MSG = 'La campagne est close : le CREP est consultable dans le dossier de l’agent.';
@@ -1723,6 +1724,9 @@ const entretiensController = {
             if (submit && !access.canValidateCrep) return fail(res, 403, 'Valider le compte rendu nécessite le droit « Valider le compte rendu ».');
             if (submit) {
                 const missing = missingFields(crep, cdef);
+                // Un commentaire qui ne tiendrait pas dans son cadre imprimé serait tronqué : validation refusée (même en mode manuscrit).
+                const trop = printOverflows(crep, cdef);
+                if (trop.length) return res.status(400).json({ message: 'Certains commentaires sont trop longs pour s’imprimer en entier : raccourcissez-les.', missing: trop });
                 // Mode manuscrit : le document papier signé fait foi, l'évaluateur peut valider en connaissance de cause
                 const tolere = req.body?.allow_incomplete === true && row.crep_mode === 'manuscrit';
                 if (missing.length && !tolere) return res.status(400).json({ message: 'Le compte rendu est incomplet : il ne peut pas être validé.', missing });
@@ -2062,7 +2066,7 @@ const entretiensController = {
             const coherence = !!camp?.analyse_coherence;
             const out = {
                 coherence,
-                missing: missingFields(crep, cdef),
+                missing: [...missingFields(crep, cdef), ...printOverflows(crep, cdef)],
                 issues: coherence ? coherenceIssues(crep, cdef) : [],
                 warnings: [gridWarning(crep, cdef), ...optionalMissing(crep, cdef)].filter(Boolean),
                 ai: null, ai_error: null,
