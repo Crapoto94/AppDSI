@@ -127,6 +127,12 @@ interface Props {
   onUpdated?: (qualif: QualifState) => void;
   /** Demande au parent de relire le diagnostic côté serveur (retour sur l'onglet). */
   onRefresh?: () => void;
+  /**
+   * Vue empilée sur grand écran : la colonne manque de place, alors le panneau replié ne
+   * laisse qu'un onglet collé au bord gauche de la page — ni en-tête, ni aperçu du
+   * diagnostic. En mode fractionné (trois colonnes) la feuille garde son bandeau complet.
+   */
+  edgeTab?: boolean;
 }
 
 // Texte visible d'un contenu riche. Deux pièges à éviter, sous peine d'afficher du charabia
@@ -165,7 +171,7 @@ const sameNote = (a: string | null | undefined, b: string | null | undefined) =>
 // Quill laisse une ligne vide dès que l'on a tapé puis tout effacé : à traiter comme du vide.
 const blankToEmpty = (html: string) => (plainText(html) ? html : '');
 
-export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefresh }: Props) {
+export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefresh, edgeTab }: Props) {
   const { user, token } = useAuth();
   // note   = ce que contient l'éditeur ; base = la dernière valeur connue du serveur.
   // Le brouillon n'est « à pousser » que si les deux diffèrent une fois normalisés.
@@ -559,6 +565,33 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   const note = serverNote;
   const blank = plainText(model.note) === '';
   const typingNames = peers.filter(p => p.typing).map(p => p.displayName);
+
+  // Vue empilée : le panneau replié ne doit rien laisser derrière lui — ni bandeau, ni
+  // aperçu des premiers caractères. La colonne est déjà comptée à cet écran, chaque ligne
+  // compte. Il ne reste qu'un onglet collé au bord gauche, avec une flèche pour rouvrir la
+  // feuille. Deux choses survivent malgré tout, parce qu'elles se décident sans déplier :
+  // la pastille d'état (y a-t-il quelque chose à lire ?) et la présence d'un collègue qui
+  // écrit dans la feuille.
+  if (edgeTab && !open) {
+    const live = typingNames.length > 0;
+    const titre = [
+      qualif.qualified
+        ? `Feuille de qualification — qualifié${qualif.qualified_by_name ? ` par ${qualif.qualified_by_name}` : ''}`
+        : blank
+          ? 'Feuille de qualification vide'
+          : 'Diagnostic rédigé, ticket non encore qualifié',
+      live ? `${typingNames.join(', ')} écrit${typingNames.length > 1 ? 'nt' : ''} dans la feuille` : '',
+      'Cliquer pour la déplier.',
+    ].filter(Boolean).join(' — ');
+    return (
+      <button type="button" className="quali-tab" onClick={ouvrirDepuisApercu} aria-expanded={false}
+        data-direct={live ? '1' : undefined} title={titre} aria-label={titre}>
+        <span className="quali-tab-arrow" aria-hidden />
+        <span className="quali-tab-dot" data-etat={qualif.qualified ? 'ok' : blank ? 'vide' : 'brouillon'} aria-hidden />
+        <span className="quali-tab-label" aria-hidden>Qualification</span>
+      </button>
+    );
+  }
   // Pastille de présence : courte par construction. Le nom complet quand une seule personne
   // suit la feuille, un compteur au-delà — les noms sont dans la liste dépliée (clic) et
   // dans l'infobulle (survol). L'ancienne version énumérait les trois premiers noms et
@@ -647,7 +680,7 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   ) : null;
 
   return (
-    <div className={`quali-sheet-wrap${resizing ? ' is-resizing' : ''}`}>
+    <div className={`quali-panel${resizing ? ' is-resizing' : ''}`}>
       {open && (
         /* Poignée collée au bord supérieur du panneau : c'est le geste attendu — tirer le
            panneau vers le haut pour l'agrandir. Double-clic : hauteur par défaut. */

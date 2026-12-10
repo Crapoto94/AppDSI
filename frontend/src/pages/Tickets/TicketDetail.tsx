@@ -2154,11 +2154,13 @@ export default function TicketDetail() {
   // Feuille de qualification : panneau autonome, collé en bas de la colonne de gauche et hors
   // de la zone qui défile — on garde ainsi le diagnostic sous les yeux pendant que l'on fait
   // défiler la description. Placée sous la colonne description en mode fractionné, sous la
-  // colonne entière en mode empilé (au-dessus de la barre de réponse).
+  // colonne entière en mode empilé (au-dessus de la barre de réponse). C'est le composant qui
+  // habille le panneau (class .quali-panel) : seul lui sait s'il doit se réduire à un onglet.
+  // En vue empilée sur grand écran, le repli devient donc un simple onglet collé au bord
+  // gauche — la colonne y est trop comptée pour y laisser un bandeau et son aperçu.
   const qualiPanelJSX = id ? (
-    <div className="quali-panel">
-      <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
-    </div>
+    <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif}
+      onRefresh={loadQualification} edgeTab={!activeSplitMode && !isMobile} />
   ) : null;
 
   const replyBarJSX = (

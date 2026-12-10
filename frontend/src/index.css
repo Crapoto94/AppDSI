@@ -94,12 +94,15 @@ button {
    n'écrit pas — la classe .is-editing est posée à la prise de focus — de sorte
    qu'au repos la feuille ressemble à du texte et non à un champ de saisie. */
 /* Panneau autonome, collé en bas de la colonne de gauche : il ne défile pas avec la
-   description, le diagnostic reste donc sous les yeux. */
+   description, le diagnostic reste donc sous les yeux. C'est QualificationSheet qui le rend
+   — seul lui sait s'il doit se réduire à un onglet — et il porte à lui seul la respiration
+   sous le filet supérieur (4 px) : la poignée de redimensionnement (12 px) s'y ajoute,
+   cumuler deux grands espaces aurait vidé la moitié du panneau au-dessus du titre. */
 .quali-panel {
   flex-shrink: 0;
   border-top: 1px solid #e4e4e7;
   background: #fff;
-  padding: 0 20px 14px;
+  padding: 4px 20px 18px;
   box-shadow: 0 -8px 14px -12px rgba(24, 24, 27, 0.35);
 }
 /* Le panneau n'est PAS un conteneur qui rogne, sinon la liste des contributeurs s'y
@@ -110,12 +113,97 @@ button {
   max-height: 38vh;
   overflow-y: auto;
 }
-.quali-sheet-wrap {
-  /* Le bandeau n'a pas de padding en haut : c'est ici que l'on respire sous le filet
-     supérieur. La poignée de redimensionnement (12 px) s'ajoute à ce padding — cumuler
-     deux grands espaces aurait vidé la moitié du panneau au-dessus du titre. */
-  padding-top: 4px;
-  padding-bottom: 4px;
+/* Onglet de reprise, seul rescapé du panneau replié en vue empilée : à cet écran la
+   colonne est comptée, alors le bandeau, le titre et l'aperçu du diagnostic disparaissent
+   et il ne reste qu'un onglet collé au bord gauche, avec une flèche pour tout rouvrir.
+   Fixé à la fenêtre et non au panneau : il ne prend aucune hauteur dans la colonne et
+   reste atteignable pendant que la description défile. Sous les listes déroulantes (1000)
+   et les fenêtres modales (1100), au-dessus du journal (200). */
+.quali-tab {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 3px;
+  border: 1px solid #e4e4e7;
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  background: #fff;
+  box-shadow: 2px 2px 12px rgba(24, 24, 27, 0.12);
+  color: #71717a;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.quali-tab:hover {
+  color: #18181b;
+  background: #fafafa;
+}
+.quali-tab:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 2px;
+}
+/* Flèche dessinée à la main (même fabrique que le chevron du bandeau) : pointée vers la
+   droite, le sens où la feuille se rouvre. Un glyphe « ▸ » aurait dépendu de la police. */
+.quali-tab-arrow {
+  width: 9px;
+  height: 9px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.quali-tab-arrow::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  border-radius: 1px;
+  transform: rotate(-45deg) translateX(-1px);
+}
+/* Le mot tient debout : l'onglet fait la largeur d'une flèche, pas plus. */
+.quali-tab-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* De quoi savoir s'il y a quelque chose à lire sans déplier : qualifié, brouillon
+   rédigé, ou feuille vide. */
+.quali-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d4d4d8;
+  flex-shrink: 0;
+}
+.quali-tab-dot[data-etat='ok'] {
+  background: #22c55e;
+}
+.quali-tab-dot[data-etat='brouillon'] {
+  background: #f59e0b;
+}
+/* Un collègue écrit pendant que l'onglet est fermé : la pastille passe au bleu et pulse,
+   sinon rien ne préviendrait que la feuille est en cours de saisie de l'autre côté. */
+.quali-tab[data-direct='1'] .quali-tab-dot {
+  background: #3b82f6;
+  animation: quali-tab-pulse 1.4s ease-in-out infinite;
+}
+@keyframes quali-tab-pulse {
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quali-tab[data-direct='1'] .quali-tab-dot {
+    animation: none;
+  }
 }
 /* Poignée de redimensionnement : on tire le bord supérieur du panneau vers le haut.
    touch-action: none — sur pavé tactile, le geste doit dimensionner, pas faire défiler. */
@@ -149,10 +237,10 @@ button {
   border-radius: 4px;
 }
 /* Pendant le glisser : pas de sélection de texte arrachée par le geste. */
-.quali-sheet-wrap.is-resizing {
+.quali-panel.is-resizing {
   user-select: none;
 }
-.quali-sheet-wrap.is-resizing .quali-resize::before {
+.quali-panel.is-resizing .quali-resize::before {
   background: #6366f1;
 }
 .quali-sheet-head {
