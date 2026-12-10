@@ -79,11 +79,11 @@ function memoriserHauteur(username: string | undefined, h: number | null) {
   }
 }
 
-// Répli par défaut de la feuille. Un agent qui ne touche jamais au chevron n'a pas besoin
-// que le diagnostic lui tienne la moitié de la colonne : chez lui la feuille démarre repliée
-// — l'aperçu du texte reste lu sous le titre, et un clic déplie. On le sait en comptant, par
-// agent, les fois où il a lui-même agi sur le repli (chevron ou aperçu).
-const REPLI_PREFIX = 'ticket_qualif_repli_';
+// Répli de la feuille, mémorisé par agent : ce qu'il a laissé la dernière fois est ce qu'il
+// retrouve sur le ticket suivant — un panneau replié ne se rouvre pas tout seul au rechargement.
+// Absence de clé = l'agent ne s'est jamais servi du chevron, donc replié (l'aperçu du diagnostic
+// reste lu sous le titre et un clic déplie). Seule l'action de l'agent écrit cette clé.
+const REPLI_PREFIX = 'ticket_qualif_open_';
 
 // L'identité peut arriver après le montage (le contexte relit « user » dans un effet) :
 // on la prend en compte dès le premier rendu en la relisant du stockage, comme pour le token.
@@ -96,18 +96,20 @@ function agentCourant(username?: string): string {
   }
 }
 
-function lireRepliUtilise(username?: string): boolean {
+// null quand l'agent n'a jamais tranché : c'est ce qui distingue « jamais cliqué » d'un
+// « replié » exprès, sans quoi le défaut écraserait éternellement son réglage.
+function lireChoixRepli(username?: string): boolean | null {
   try {
-    return Number(localStorage.getItem(REPLI_PREFIX + agentCourant(username)) || '0') > 0;
+    const v = localStorage.getItem(REPLI_PREFIX + agentCourant(username));
+    return v === '1' ? true : v === '0' ? false : null;
   } catch {
-    return false; // stockage inaccessible : comportement par défaut, comme un nouvel agent
+    return null; // stockage inaccessible : comportement par défaut, comme un nouvel agent
   }
 }
 
-function memoriserRepliUtilise(username?: string) {
+function memoriserChoixRepli(username: string | undefined, ouvrir: boolean) {
   try {
-    const key = REPLI_PREFIX + agentCourant(username);
-    localStorage.setItem(key, String(Number(localStorage.getItem(key) || '0') + 1));
+    localStorage.setItem(REPLI_PREFIX + agentCourant(username), ouvrir ? '1' : '0');
   } catch {
     // Un réglage non mémorisé ne doit pas empêcher de replier la feuille.
   }
@@ -178,16 +180,15 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   // Autres postes sur la même feuille, et conflit détecté à l'enregistrement.
   const [peers, setPeers] = useState<Peer[]>([]);
   const [conflict, setConflict] = useState<{ current: string } | null>(null);
-  // Panneau replié ou non. Par défaut, la feuille suit la qualification : un ticket qualifié
-  // se montre d'emblée (le diagnostic est ce qu'on vient chercher), un ticket non qualifié
-  // reste replié pour ne pas encombrer la colonne d'un champ vide. Sauf chez les agents qui
-  // ne se servent pas du repli : pour eux elle démarre repliée dans tous les cas (voir
-  // lireRepliUtilise), l'aperçu du diagnostic restant lu sous le titre.
-  const [choice, setChoice] = useState<boolean | null>(() => (lireRepliUtilise(user?.username) ? null : false));
+  // Panneau replié ou non : ce que l'agent a laissé la dernière fois (voir lireChoixRepli) ;
+  // jamais tranché ⇒ replié, l'aperçu du diagnostic restant lu sous le titre. Son réglage
+  // premier n'est jamais deviné ni remplacé par l'état de qualification — sinon un panneau
+  // replié se rouvrait tout seul au rechargement de la page.
+  const [choice, setChoice] = useState<boolean | null>(() => lireChoixRepli(user?.username));
   // L'agent a-t-il agi lui-même sur le repli dans ce ticket ? Tant que non, l'arrivée de
-  // son identité (relue plus tard par le contexte) peut encore corriger le choix par défaut.
+  // son identité (relue plus tard par le contexte) peut encore corriger le réglage lu.
   const repliChoisi = useRef(false);
-  const open = choice ?? !!qualif?.qualified;
+  const open = choice ?? false;
   // Validation initiale (le ticket n'est pas qualifié mais le diagnostic est écrit) et
   // liste des contributeurs.
   const [qualifying, setQualifying] = useState(false);
@@ -282,12 +283,12 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
     setPaperHeight(raw === null ? null : bornerHauteur(raw));
   }, [user?.username]);
 
-  // Répli par défaut, réappliqué dès que l'identité est connue : le contexte Auth ne la
-  // fournit qu'après le montage, et le réglage est tenu par agent. Un agent qui a cliqué
-  // dans ce ticket n'est plus repris — son geste prime sur le réglage.
+  // Réglage de repli, relu dès que l'identité est connue : le contexte Auth ne la fournit
+  // qu'après le montage, et il est tenu par agent. Un agent qui a cliqué dans ce ticket
+  // n'est plus repris — son geste de la session prime sur ce qui est en réserve.
   useEffect(() => {
     if (repliChoisi.current) return;
-    setChoice(lireRepliUtilise(user?.username) ? null : false);
+    setChoice(lireChoixRepli(user?.username));
   }, [user?.username]);
 
   // Départ et retour de l'onglet. Le point important est le départ : Chrome ne déclenche
@@ -483,10 +484,10 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
   // réapparaîtra au dépliement, mais il serait perdu à la fermeture de l'onglet).
   function toggleOpen() {
     const next = !open;
-    // Le geste est compté dans le réglage de l'agent : c'est lui qui décide si la feuille
-    // mérite de rester ouverte par défaut sur les prochains tickets.
+    // Le geste est la préférence de l'agent, telle quelle : elle est écrite pour qu'un
+    // panneau replié le reste au ticket suivant comme au rechargement de la page.
     repliChoisi.current = true;
-    memoriserRepliUtilise(user?.username);
+    memoriserChoixRepli(user?.username, next);
     if (!next) {
       // L'éditeur est démonté sans que Quill ait eu le temps d'émettre son blur : on soldé
       // l'état « saisie en cours » et le masque différé, sinon il resterait collé.
@@ -498,12 +499,10 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
     setChoice(next);
   }
 
-  // Déplier depuis l'aperçu replié : c'est le même usage du repli que le chevron, donc
-  // compté comme tel — un agent qui déplie à chaque ticket ne doit pas rester classé
-  // parmi ceux qui ne s'en servent pas.
+  // Déplier depuis l'aperçu replié : même geste que le chevron, donc mémorisé de même.
   function ouvrirDepuisApercu() {
     repliChoisi.current = true;
-    memoriserRepliUtilise(user?.username);
+    memoriserChoixRepli(user?.username, true);
     setChoice(true);
   }
 
