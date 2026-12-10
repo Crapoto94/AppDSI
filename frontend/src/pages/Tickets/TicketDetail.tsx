@@ -26,12 +26,21 @@ import { useClosureCheck } from './ClosureTasks';
 import SoftwareSelect from '../../components/SoftwareSelect';
 import DsiPresenceBadge, { loadDsiAgentsStatus, findDsiAgentStatus, buildDsiTooltip } from '../../components/DsiPresenceBadge';
 import type { DsiAgentStatus } from '../../components/DsiPresenceBadge';
+import { stripDangerousHtmlTags } from '../../utils/sanitizeHtml';
 import RemoteControlIcon from '../../components/RemoteControlIcon';
 
 function decodeHtml(str: string) {
   const txt = document.createElement('textarea');
   txt.innerHTML = str;
   return txt.value;
+}
+
+// Diagnostic de qualification : riche depuis la feuille de qualification, mais les notes
+// antérieures sont du texte simple — on convertit leurs sauts de ligne pour qu'elles
+// restent lisibles. Passé par stripDangerousHtmlTags avant toute injection.
+function qualifNoteHtml(note: string | null | undefined) {
+  const html = stripDangerousHtmlTags(note || '');
+  return /<[a-z][^>]*>/i.test(html) ? html : html.replace(/\n/g, '<br>');
 }
 
 // Longueur du texte visible d'un contenu riche : <p><br></p> ne doit pas compter comme
@@ -2108,6 +2117,16 @@ export default function TicketDetail() {
   const splitLeftColStyle: React.CSSProperties = { width: `${splitRatio * 100}%`, flexShrink: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' };
   const splitLeftScrollStyle: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 16px 20px 20px' };
 
+  // Feuille de qualification : panneau autonome, collé en bas de la colonne de gauche et hors
+  // de la zone qui défile — on garde ainsi le diagnostic sous les yeux pendant que l'on fait
+  // défiler la description. Placée sous la colonne description en mode fractionné, sous la
+  // colonne entière en mode empilé (au-dessus de la barre de réponse).
+  const qualiPanelJSX = id ? (
+    <div className="quali-panel">
+      <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
+    </div>
+  ) : null;
+
   const replyBarJSX = (
     <div ref={replyBarRef} style={{ flexShrink: 0, borderTop: '1px solid #f4f4f5', background: '#fff' }}>
       <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -2486,6 +2505,9 @@ export default function TicketDetail() {
             )}
 
           </div>
+          {/* Feuille de qualification : collée en bas de la colonne description en mode
+              fractionné (elle ne rogne pas la colonne tâches/activité). */}
+          {activeSplitMode && qualiPanelJSX}
           </div>
           {activeSplitMode && (
             <PaneDivider onMouseDown={startSplitDrag} />
@@ -3239,6 +3261,7 @@ export default function TicketDetail() {
 
           {/* Mode empilé : la feuille est collée au bas du panneau de gauche, au-dessus de
               la barre de réponse. */}
+          {!activeSplitMode && qualiPanelJSX}
           {!activeSplitMode && replyBarJSX}
           </div>
           {/* end left pane */}
@@ -4297,7 +4320,7 @@ export default function TicketDetail() {
       {showQualifModal && qualif && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
           onClick={() => setShowQualifModal(false)}>
-          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: qualif.qualified ? 600 : 480, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 480, maxWidth: '94vw' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 20 }}>{qualif.qualified ? '✅' : '🔍'}</span>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#18181b' }}>
@@ -4313,12 +4336,9 @@ export default function TicketDetail() {
                 <p style={{ margin: '0 0 8px', fontSize: 13, color: '#3f3f46' }}>
                   Par <b>{qualif.qualified_by_name || '—'}</b>{qualif.qualified_at ? ` le ${new Date(qualif.qualified_at).toLocaleString('fr-FR')}` : ''}. L'escalade est autorisée.
                 </p>
-                {/* Feuille de qualification : affichée à la demande (menu « Qualifié SSD »), plus en permanence
-                    sous la description. Le diagnostic reste modifiable, avec la présence des autres agents. */}
-                {id && (
-                  <div className="quali-panel" style={{ marginBottom: 14, padding: 0, borderTop: 'none', boxShadow: 'none' }}>
-                    <QualificationSheet key={id} ticketId={id} qualif={qualif} onUpdated={setQualif} onRefresh={loadQualification} />
-                  </div>
+                {richTextLength(qualif.qualification_note) > 0 && (
+                  <div className="quill-html" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#334155', marginBottom: 14 }}
+                    dangerouslySetInnerHTML={{ __html: qualifNoteHtml(qualif.qualification_note) }} />
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                   {qualif.can_qualify && (
@@ -4351,7 +4371,7 @@ export default function TicketDetail() {
                 <ReplyEditor value={qualifNote} onChange={setQualifNote}
                   placeholder="Diagnostic SSD : symptômes constatés, utilisateur joint ou non, vérifications faites, raison de l'escalade…" />
                 <div style={{ fontSize: 10, color: '#a1a1aa', margin: '4px 0 0' }}>
-                  Ce diagnostic est celui de la feuille de qualification, consultable ensuite depuis le bouton « Qualifié SSD ».
+                  Ce diagnostic est celui de la feuille de qualification, affichée sous la description.
                 </div>
                 {qualifError && <div style={{ color: '#b91c1c', fontSize: 12, marginTop: 6 }}>{qualifError}</div>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
