@@ -163,6 +163,34 @@ async function demandesConges() {
     throw new SeditError('API SEDIT RH : trop de pages de demandes de congés, synchronisation abandonnée');
 }
 
+// Absences saisies dans SEDIT RH, par famille du calendrier (même liste que SuiviConges, backend/sedit_rh.py).
+// Seuls le code de famille et les dates sont repris : jamais la nature détaillée de l'arrêt.
+const ABSENCE_CODES = ['CM', 'GEM', 'CT', 'CP', 'SF', 'ASA'];
+
+/**
+ * Absences SEDIT RH d'un agent entre deux dates (AAAA-MM-JJ) : [{ code, debut, fin }].
+ * Droit absences:read requis sur la clé. Pas de cache : lu à chaque synchronisation.
+ */
+async function absences(matricule, du, au) {
+    const m = clean(matricule);
+    if (!m) return [];
+    const out = [];
+    let offset = 0;
+    for (let i = 0; i < 20; i++) {
+        const data = await get('/api/v1/absences', { matricule: m, du, au, limit: 500, offset }, 120000);
+        for (const a of data.data || []) {
+            const c = clean((a.famille || {}).code_app);
+            const debut = clean(a.date_debut).slice(0, 10);
+            if (!ABSENCE_CODES.includes(c) || !debut) continue;
+            out.push({ code: c, debut, fin: (clean(a.date_fin) || debut).slice(0, 10) });
+        }
+        const meta = data.meta || {};
+        if (!meta.has_more) break;
+        offset = meta.next_offset ?? offset + 500;
+    }
+    return out;
+}
+
 /** Fiches (résumés) de plusieurs agents en poste par matricule, depuis le cache mémoire : Map(matricule -> résumé). */
 async function agentsByMatricule(matricules) {
     const wanted = new Set((matricules || []).map(clean).filter(Boolean));
@@ -267,4 +295,4 @@ async function directions() {
     return [...map.entries()].map(([c, l]) => ({ code: c, libelle: l })).sort((x, y) => x.libelle.localeCompare(y.libelle));
 }
 
-module.exports = { SeditError, configured, demandesConges, allAgents, searchAgents, searchAgentsFull, agentsByMatricule, agentsByName, nameKey, getAgent, agentsOfDirections, agentsOfUnits, candidatsValideurs, directions, organisation, summary };
+module.exports = { SeditError, configured, demandesConges, absences, ABSENCE_CODES, allAgents, searchAgents, searchAgentsFull, agentsByMatricule, agentsByName, nameKey, getAgent, agentsOfDirections, agentsOfUnits, candidatsValideurs, directions, organisation, summary };

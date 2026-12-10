@@ -216,6 +216,55 @@ async function getDemabsEventsForRange(debut, fin) {
   return demabsEvents;
 }
 
+/**
+ * Absences saisies dans SEDIT RH hors demandes de congés (maladie, ASA, garde d'enfant…),
+ * affichées SANS motif (« Absent ») et en lecture seule, journée entière, jours ouvrés seulement.
+ * Source : hub_calendrier.absences_sedit (cf. shared/rh-api-sync.js).
+ */
+async function getSeditAbsenceEventsForRange(debut, fin) {
+  const out = [];
+  try {
+    const list = await require('../../shared/rh-api-sync').absencesSedit(debut, fin);
+    if (!list.length) return out;
+    const agents = await pool.query(`SELECT username, TRIM(nom) AS nom, email, TRIM(matricule) AS matricule
+                                       FROM hub_calendrier.agents_dsi WHERE COALESCE(TRIM(matricule), '') <> ''`);
+    const byMat = new Map(agents.rows.map((a) => [a.matricule, a]));
+    const seen = new Set();
+    for (const abs of list) {
+      const a = byMat.get(String(abs.matricule).trim());
+      if (!a) continue;
+      const from = abs.debut > debut ? abs.debut : debut;
+      const to = abs.fin < fin ? abs.fin : fin;
+      for (const date of getDatesInRange(from, to)) {
+        const wd = new Date(`${date}T12:00:00`).getDay();
+        if (wd === 0 || wd === 6) continue;
+        const key = `${a.username}|${date}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          date, categorie: 'absence', periode: '', titre: a.nom, description: 'Absent (SEDIT RH)',
+          agent_username: a.username, agent_nom: a.nom, agent_email: a.email || '',
+          couleur: CATEGORY_COLORS.absence, source: 'sedit-absence', horaire: null, pending: false,
+        });
+      }
+    }
+  } catch (err) {
+    console.error('[Calendrier DSI] absences SEDIT RH :', err.message);
+  }
+  return out;
+}
+
+/** Ajoute les absences SEDIT RH aux événements, sauf si l'agent a déjà une absence ce jour-là. */
+async function addSeditAbsences(events, debut, fin) {
+  // Une absence d'une demi-journée seulement n'empêche pas d'afficher la journée entière SEDIT RH.
+  const absentDays = new Set(events.filter((e) => e.categorie === 'absence' && e.agent_username && !e.periode && !e.horaire)
+    .map((e) => `${e.agent_username}|${String(e.date).slice(0, 10)}`));
+  for (const se of await getSeditAbsenceEventsForRange(debut, fin)) {
+    if (absentDays.has(`${se.agent_username}|${se.date}`)) continue;
+    events.push({ id: nextGenId(), ...se, created_by: 'auto-rh', created_at: null, generated: true });
+  }
+}
+
 async function getEventsForDate(date) {
   // Get manual events for this date (handle timezone offset - dates can be stored as UTC-2h from display date)
   const result = await pool.query(
@@ -325,6 +374,9 @@ async function getEventsForDate(date) {
       manualKeys.add(dedupeKey);
     }
   }
+
+  // Absences SEDIT RH (maladie, ASA…), sans motif
+  await addSeditAbsences(events, date, date);
 
   // Add dedicated maintenance table events
   try {
@@ -817,6 +869,9 @@ async function buildRangeEvents(debut, fin) {
       } catch (err) {
         console.error('[Calendrier DSI] demabs query error:', err.message);
       }
+
+      // Absences SEDIT RH (maladie, ASA…), sans motif
+      await addSeditAbsences(events, debut, fin);
 
       // Maintenance events from app store legacy fields (one per day in range)
       for (const app of appsResult.rows) {
@@ -1640,7 +1695,7 @@ module.exports = {
       };
 
       for (const evt of events) {
-        if (evt.categorie === 'absence' && (evt.source === 'demabs' || evt.created_by === 'auto-rh' || evt.created_by === 'auto-rh-pending')) {
+        if (evt.categorie === 'absence' && (evt.source === 'demabs' || evt.source === 'sedit-absence' || evt.created_by === 'auto-rh' || evt.created_by === 'auto-rh-pending')) {
           rhAbsences.push(evt);
         } else if (evt.categorie === 'absence') {
           manualAbsences.push(evt);

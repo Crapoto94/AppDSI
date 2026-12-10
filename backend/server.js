@@ -3433,6 +3433,10 @@ setupDb().then(async database => {
     require('./shared/rh-api-sync').syncCongesFromApi()
         .then(r => console.log(`[STARTUP] Congés synchronisés depuis l'API SEDIT RH : ${r.demandes} demandes.`))
         .catch(e => console.warn('[STARTUP] Synchronisation des congés impossible, miroir existant conservé :', e.message));
+    // Absences SEDIT RH (maladie, ASA…) des agents du calendrier DSI : en tâche de fond
+    require('./shared/rh-api-sync').syncAbsencesFromApi()
+        .then(r => console.log(`[STARTUP] Absences SEDIT RH synchronisées : ${r.absences} absences pour ${r.agents} agents${r.errors ? ` (${r.errors} échecs)` : ''}.`))
+        .catch(e => console.warn('[STARTUP] Synchronisation des absences SEDIT RH impossible, données existantes conservées :', e.message));
     // Chargé en tâche de fond : ne retarde plus l'ouverture du serveur
     try { require('./modules/ep-base/ep-base.service').loadTemplateCache().catch(e => console.warn('[ep-base] modèles de CREP non chargés :', e.message)); } catch (e) { console.warn('[ep-base] modèles de CREP non chargés :', e.message); }
 
@@ -6785,6 +6789,16 @@ cron.schedule('5 6-20 * * *', async () => {
         console.log(`[CRON conges-api-sync] ${r.demandes} demandes.`);
     } catch (e) {
         console.error('[CRON conges-api-sync]', e.message);
+    }
+}, { timezone: 'Europe/Paris' });
+
+// ─── RH : absences SEDIT RH (maladie, ASA…) des agents du calendrier DSI, toutes les heures de 6h à 20h
+cron.schedule('10 6-20 * * *', async () => {
+    try {
+        const r = await require('./shared/rh-api-sync').syncAbsencesFromApi();
+        console.log(`[CRON absences-sedit-sync] ${r.absences} absences pour ${r.agents} agents${r.errors ? ` (${r.errors} échecs)` : ''}.`);
+    } catch (e) {
+        console.error('[CRON absences-sedit-sync]', e.message);
     }
 }, { timezone: 'Europe/Paris' });
 

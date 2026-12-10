@@ -15,7 +15,9 @@
  *
  * Dénominateur — agents présents en équivalent journée, d'après le calendrier DSI :
  *  - absences saisies (evenements : absence, absence_justifier, conge_previsionnel,
- *    asa), absences permanentes (temps partiel), demandes RH (oracle.rh_tps_demabs) ;
+ *    asa), absences permanentes (temps partiel), demandes RH (oracle.rh_tps_demabs),
+ *    absences SEDIT RH hors congés — maladie, ASA, garde d'enfant… (hub_calendrier.absences_sedit,
+ *    journées entières) ;
  *  - une demi-journée d'absence retire 0,5 ; une absence en heures retire
  *    durée / 7 h ; télétravail et déplacement comptent comme présents ;
  *  - un agent ne compte qu'entre son arrivée et son départ : dates saisies dans la
@@ -133,7 +135,7 @@ async function loadAgents() {
  */
 async function loadData(from, to, extraAgents = []) {
   const extraMatricules = extraAgents.map((a) => String(a.matricule || '').trim()).filter(Boolean);
-  const [agentsRes, supportRes, closuresRes, eventsRes, permRes, rhRes, holRes] = await Promise.all([
+  const [agentsRes, supportRes, closuresRes, eventsRes, permRes, rhRes, holRes, seditAbs] = await Promise.all([
     // Période d'emploi : dates saisies dans la liste des agents DSI, sinon Studio RH (par matricule).
     loadAgents(),
     pool.query(`SELECT DISTINCT LOWER(p.username) AS u
@@ -168,6 +170,7 @@ async function loadData(from, to, extraAgents = []) {
                    AND d."TPS_DMDA_DT_DEBUT" IS NOT NULL
                    AND (d."TPS_DMDA_SUPPR" IS NULL OR TRIM(d."TPS_DMDA_SUPPR") = '0')`, [extraMatricules]).catch(() => ({ rows: [] })),
     pool.query(`SELECT to_char(holiday_date, 'YYYY-MM-DD') AS d FROM hub_tickets.sla_holidays`).catch(() => ({ rows: [] })),
+    require('../../../shared/rh-api-sync').absencesSedit(from, to).catch(() => []),
   ]);
   // Anciens agents ajoutés au support (s'ils ne sont pas déjà connus, on les ajoute ;
   // s'ils le sont, on complète seulement les dates manquantes).
@@ -188,7 +191,7 @@ async function loadData(from, to, extraAgents = []) {
     }
     if (!supportU.has(x.u)) { support.push({ u: x.u }); supportU.add(x.u); }
   }
-  return { agents, support, closures: closuresRes.rows, events: eventsRes.rows, perm: permRes.rows, rh: rhRes.rows, holidays: holRes.rows };
+  return { agents, support, closures: closuresRes.rows, events: eventsRes.rows, perm: permRes.rows, rh: rhRes.rows, holidays: holRes.rows, sedit: seditAbs };
 }
 
 function buildSeries(data, from, to, today, historyStart) {
@@ -227,6 +230,14 @@ function buildSeries(data, from, to, today, historyStart) {
       const s = slot(u, d);
       a.half.forEach((h) => s.half.add(h));
       s.hours += a.hours;
+    }
+  }
+  // Absences SEDIT RH hors congés (maladie, ASA…) : journées entières
+  for (const r of data.sedit || []) {
+    const u = byMatricule.get(String(r.matricule || '').trim());
+    if (!u || !r.debut || (r.fin || r.debut) < from || r.debut > to) continue;
+    for (let d = r.debut < from ? from : r.debut; d <= (r.fin || r.debut) && d <= to; d = addDays(d, 1)) {
+      if (daySet.has(d)) addPeriode(slot(u, d), '');
     }
   }
   const presence = (u, d) => {

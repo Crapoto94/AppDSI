@@ -157,4 +157,72 @@ async function syncCongesFromApi({ fetchDemandes = sedit.demandesConges, dryRun 
     return { demandes: rows.length, dry_run: false };
 }
 
-module.exports = { syncRhFromApi, syncCongesFromApi, completerMatricules };
+// ─── Absences SEDIT RH (maladie, ASA…) des agents du calendrier DSI ───────────
+/**
+ * Absences saisies dans SEDIT RH hors demandes de congés (familles CM, GEM, CT, CP, SF, ASA),
+ * pour les agents du calendrier DSI, de janvier de l'an dernier à fin de l'an prochain.
+ * Table hub_calendrier.absences_sedit : seuls le code de famille et les dates sont gardés ;
+ * le calendrier les affiche sans motif et le KPI « par agent présent » les retire de la présence.
+ * Un agent dont la lecture échoue garde ses absences précédentes.
+ */
+async function ensureAbsencesSeditTable(db = pool) {
+    await db.query(`CREATE TABLE IF NOT EXISTS hub_calendrier.absences_sedit (
+        matricule VARCHAR(20) NOT NULL,
+        code VARCHAR(10) NOT NULL,
+        debut DATE NOT NULL,
+        fin DATE NOT NULL,
+        maj_le TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`);
+    await db.query('CREATE INDEX IF NOT EXISTS absences_sedit_matricule_idx ON hub_calendrier.absences_sedit (matricule)');
+}
+
+async function syncAbsencesFromApi({ fetchAbsences = sedit.absences } = {}) {
+    await ensureAbsencesSeditTable();
+    const y = new Date().getFullYear();
+    const du = `${y - 1}-01-01`, au = `${y + 1}-12-31`;
+    const { rows } = await pool.query(`SELECT DISTINCT TRIM(matricule) AS m FROM hub_calendrier.agents_dsi WHERE COALESCE(TRIM(matricule), '') <> ''`);
+    let agents = 0, total = 0;
+    const errors = [];
+    for (const { m } of rows) {
+        let list;
+        try { list = await fetchAbsences(m, du, au); } catch (e) { errors.push(`${m} : ${e.message}`); continue; }
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('DELETE FROM hub_calendrier.absences_sedit WHERE matricule = $1', [m]);
+            for (const a of list) {
+                await client.query('INSERT INTO hub_calendrier.absences_sedit (matricule, code, debut, fin) VALUES ($1, $2, $3::date, $4::date)', [m, a.code, a.debut, a.fin]);
+            }
+            await client.query('COMMIT');
+            agents++; total += list.length;
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            errors.push(`${m} : ${e.message}`);
+        } finally {
+            client.release();
+        }
+    }
+    if (!agents && errors.length) throw new Error(`absences SEDIT RH non lues (${errors[0]}${errors.length > 1 ? ` … ${errors.length} échecs` : ''})`);
+    return { agents, absences: total, errors: errors.length };
+}
+
+/**
+ * Absences SEDIT RH connues par matricule, chevauchant [from, to] : [{ matricule, code, debut, fin }].
+ * Complétées par la copie que tient SuiviConges (conges.absences_rh, même source SEDIT RH)
+ * pour les agents que la synchronisation n'a pas encore lus.
+ */
+async function absencesSedit(from, to) {
+    await ensureAbsencesSeditTable().catch(() => {});
+    const own = await pool.query(`SELECT matricule, code, to_char(debut, 'YYYY-MM-DD') AS debut, to_char(fin, 'YYYY-MM-DD') AS fin
+                                    FROM hub_calendrier.absences_sedit WHERE fin >= $1::date AND debut <= $2::date`, [from, to])
+        .catch(() => ({ rows: [] }));
+    const known = new Set(own.rows.map((r) => r.matricule));
+    const synced = await pool.query('SELECT DISTINCT matricule FROM hub_calendrier.absences_sedit').catch(() => ({ rows: [] }));
+    for (const r of synced.rows) known.add(r.matricule);
+    const sc = await pool.query(`SELECT DISTINCT TRIM(matricule) AS matricule, code, to_char(debut, 'YYYY-MM-DD') AS debut, to_char(fin, 'YYYY-MM-DD') AS fin
+                                   FROM conges.absences_rh WHERE fin >= $1::date AND debut <= $2::date`, [from, to])
+        .catch(() => ({ rows: [] }));
+    return [...own.rows, ...sc.rows.filter((r) => !known.has(r.matricule))];
+}
+
+module.exports = { syncRhFromApi, syncCongesFromApi, completerMatricules, syncAbsencesFromApi, absencesSedit, ensureAbsencesSeditTable };
