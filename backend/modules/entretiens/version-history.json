@@ -1,8 +1,20 @@
 {
   "module": "entretiens",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "date": "2026-12-10",
   "releases": [
+    {
+      "version": "1.8.0",
+      "date": "2026-12-10",
+      "commit": "7d9f3a17",
+      "groups": {
+        "nouveautes": [
+          "Commentaires du CREP imprimés en plus grand (9,2 pt au départ, 6,4 pt au minimum), limites de saisie recalculées"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "1.7.0",
       "date": "2026-12-10",
