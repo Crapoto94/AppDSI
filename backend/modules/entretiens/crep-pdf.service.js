@@ -1,18 +1,21 @@
 /**
  * Génération du PDF du compte-rendu d'entretien professionnel (4 pages A4),
  * reflet du document Excel « CREP catégories A et B » de la DRH.
- * Mise en page fixe : un texte trop long réduit sa taille de police (jusqu'à un minimum) puis est tronqué.
+ * Mise en page fixe : un texte trop long réduit sa taille de police (jusqu'à un minimum). La géométrie des cadres et la mesure
+ * du texte viennent de crep-print-layout.js, que le formulaire et le contrôle serveur utilisent aussi : un commentaire accepté
+ * à la saisie tient donc toujours dans son cadre. S'il déborde malgré tout (donnée ancienne, import), la troncature est signalée en rouge.
  */
 const fs = require('fs');
 const path = require('path');
 const { PDFDocument, StandardFonts, rgb, degrees } = require('../../shared/lazy').lazy('pdf-lib');
 const { LEVELS, normalizeCrep, definitionFor, groupsOf } = require('./crep.definition');
 const { N } = require('./crep-form.names');
+const L = require('./crep-print-layout');
 
-const W = 595.28;
+const W = L.W;
 const H = 841.89;
-const MX = 30;               // marge gauche/droite
-const CW = W - 2 * MX;       // largeur utile
+const MX = L.MX;             // marge gauche/droite
+const CW = L.CW;             // largeur utile
 const BLACK = rgb(0, 0, 0);
 const GREY_LINE = rgb(0.6, 0.6, 0.6);
 const GREY_FILL = rgb(0.85, 0.85, 0.85);
@@ -41,6 +44,8 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     let cdef = null;
     try { cdef = definitionFor(await require('../ep-base/ep-base.service').modeleOfEntretien(entretien)); } catch (e) { /* grille par défaut */ }
     const crep = normalizeCrep(entretien.crep, cdef);
+    // Cadres des textes libres : géométrie partagée avec le contrôle de saisie (crep-print-layout.js)
+    const B = L.printBoxes(groupsOf(cdef), (cdef && cdef.flags) || {});
     const pdf = await PDFDocument.create();
     pdf.setTitle(`Compte-rendu d'entretien professionnel ${annee || ''}`.trim());
     pdf.setAuthor('DSI Hub - Ville d\'Ivry-sur-Seine');
@@ -56,40 +61,11 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     try { logo = await pdf.embedPng(fs.readFileSync(path.join(__dirname, 'assets', 'logo-ivry.png'))); } catch (e) { /* logo facultatif */ }
 
     // ── Utilitaires de dessin (coordonnées « top » mesurées depuis le haut de la page) ──
-    const safe = (font, text) => {
-        let out = '';
-        for (const ch of String(text ?? '').replace(/ /g, ' ').replace(/\t/g, ' ').replace(/\r/g, '')) {
-            if (ch === '\n') { out += ch; continue; }
-            try { font.encodeText(ch); out += ch; } catch (e) { out += '?'; }
-        }
-        return out;
-    };
-    const K = 0.92;
+    const safe = (font, text) => L.safeText(text);
+    const K = L.K;
     const widthOf = (font, size, t) => font.widthOfTextAtSize(t, size * K);
-
-    function wrap(font, size, text, maxW) {
-        const lines = [];
-        for (const para of safe(font, text).split('\n')) {
-            if (para.trim() === '') { lines.push(''); continue; }
-            let line = '';
-            for (const word of para.split(' ')) {
-                const test = line ? `${line} ${word}` : word;
-                if (widthOf(font, size, test) <= maxW) { line = test; continue; }
-                if (line) lines.push(line);
-                // mot plus long que la ligne : coupe brutale
-                let w = word;
-                while (widthOf(font, size, w) > maxW && w.length > 1) {
-                    let cut = w.length - 1;
-                    while (cut > 1 && widthOf(font, size, w.slice(0, cut)) > maxW) cut--;
-                    lines.push(w.slice(0, cut));
-                    w = w.slice(cut);
-                }
-                line = w;
-            }
-            lines.push(line);
-        }
-        return lines;
-    }
+    const measureWith = (font) => (size, t) => widthOf(font, size, t);
+    const wrap = (font, size, text, maxW) => L.wrapLines(text, size, maxW, measureWith(font));
 
     const draw = (page, text, x, top, { font = F.r, size = 9, color = BLACK, align = 'left', maxW } = {}) => {
         const t = safe(font, text);
@@ -111,26 +87,27 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
         page.drawLine({ start: { x: px, y: H - top - size * 1.0 }, end: { x: px + tw, y: H - top - size * 1.0 }, thickness: 0.6, color: BLACK });
     };
 
-    /** Texte libre dans une zone : taille réduite si besoin, tronqué en dernier recours. */
-    function fitText(page, text, x, top, w, h, { font = F.r, maxSize = 9, minSize = 6, padding = 4, color = BLACK } = {}) {
+    /** Texte libre dans une zone : taille réduite si besoin (même calcul que le contrôle de saisie) ; troncature signalée en dernier recours. */
+    function fitText(page, text, x, top, w, h, { font = F.r, maxSize = L.MAX_SIZE, minSize = L.MIN_SIZE, padding = L.PADDING, color = BLACK, prefix = '' } = {}) {
+        const fit = L.fitInfo(text, { w, h, maxSize, minSize, padding, prefix }, measureWith(font));
+        if (!fit.lines.length) return;
         const innerW = w - 2 * padding;
-        const innerH = h - 2 * padding;
-        const value = String(text ?? '').trim();
-        if (!value) return;
-        let size = maxSize;
-        let lines = wrap(font, size, value, innerW);
-        while (size > minSize && lines.length * size * 1.18 > innerH) {
-            size -= 0.5;
-            lines = wrap(font, size, value, innerW);
+        const { size } = fit;
+        let lines = fit.lines;
+        let cut = false;
+        if (!fit.fits) {
+            lines = lines.slice(0, fit.maxLines);
+            const mark = ' […] TEXTE TRONQUÉ';
+            let last = lines[fit.maxLines - 1];
+            while (last.length > 0 && widthOf(font, size, last) + widthOf(F.b, size, mark) > innerW) last = last.slice(0, -1);
+            lines[fit.maxLines - 1] = last;
+            cut = mark;
         }
-        const maxLines = Math.max(1, Math.floor(innerH / (size * 1.18)));
-        if (lines.length > maxLines) {
-            lines = lines.slice(0, maxLines);
-            let last = lines[maxLines - 1];
-            while (last.length > 1 && widthOf(font, size, `${last}…`) > innerW) last = last.slice(0, -1);
-            lines[maxLines - 1] = `${last}…`;
+        lines.forEach((ln, i) => draw(page, ln, x + padding, top + padding + i * size * L.LINE, { font, size, color }));
+        if (cut) {
+            const last = lines[lines.length - 1];
+            draw(page, cut, x + padding + widthOf(font, size, last), top + padding + (lines.length - 1) * size * L.LINE, { font: F.b, size, color: rgb(0.8, 0, 0) });
         }
-        lines.forEach((ln, i) => draw(page, ln, x + padding, top + padding + i * size * 1.18, { font, size, color }));
     }
 
     const box = (page, text, x, top, w, h, opts = {}) => {
@@ -138,10 +115,16 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
         if (formMode && opts.field) {
             // Mode formulaire : le cadre reste dessiné, le texte devient un champ saisissable (multiligne sauf indication contraire)
             const inset = opts.fieldInset || 0;
-            formFields.push({ kind: 'text', page, name: opts.field, value: String(text ?? ''), x: x + inset, top, w: w - inset, h, multiline: opts.single ? false : true, size: opts.maxSize || 9 });
+            formFields.push({ kind: 'text', page, name: opts.field, value: String(text ?? ''), x: x + inset, top, w: w - inset, h, multiline: opts.single ? false : true, size: opts.maxSize || L.MAX_SIZE });
             return;
         }
         fitText(page, text, x, top, w, h, opts);
+    };
+
+    /** Cadre de texte libre d'un champ du CREP (position et taille issues de crep-print-layout.js). */
+    const cbox = (page, path, text, opts = {}) => {
+        const b = B[path];
+        box(page, text, b.x, b.top, b.w, b.h, { ...opts, prefix: b.prefix });
     };
 
     const bar = (page, text, top, h = 18, x = MX, w = CW) => {
@@ -202,15 +185,15 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     box(page, crep.evaluateur_nom || entretien.evaluator_nom || '', MX + 150, 260, CW - 150, 24, { size: 10, field: N.evaluateur_nom, single: true });
     hline(page, 292, MX, W - MX, 0.6);
     draw(page, 'Rappel des missions de l\'agent :', MX + 6, 298, { font: F.b, size: 10 });
-    box(page, crep.missions, MX + 6, 312, CW - 12, 74, { size: 9, field: N.missions });
+    cbox(page, 'missions', crep.missions, { field: N.missions });
     hline(page, 396);
 
     draw(page, 'VOLET 1 – BILAN DE L’ANNEE ECOULEE', MX, 404, { font: F.b, size: 13, align: 'center', maxW: CW });
 
     // Tableau des objectifs
-    const cols = [215, 250, 70];
+    const cols = L.OBJ_COLS;
     const cx = [MX, MX + cols[0], MX + cols[0] + cols[1]];
-    const headTop = 428;
+    const headTop = L.OBJ_HEAD_TOP;
     ['Rappel des objectifs de travail de l’année écoulée', 'Observations', 'Niveau de réalisation *'].forEach((t, i) => {
         rect(page, cx[i], headTop, cols[i], 24, { stroke: BLACK, fill: GREY_FILL, lw: 0.9 });
         if (i === 2) {
@@ -220,26 +203,26 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
             draw(page, t, cx[i], headTop + 7, { font: F.b, size: 9.5, align: 'center', maxW: cols[i] });
         }
     });
-    const rowH = 58;
+    const rowH = L.OBJ_ROW_H;
     crep.objectifs_ecoules.forEach((o, i) => {
         const top = headTop + 24 + i * rowH;
         if (formMode) {
             box(page, '', cx[0], top, cols[0], rowH, {});
             draw(page, `${i + 1}.`, cx[0] + 3, top + 4, { size: 9 });
             formFields.push({ kind: 'text', page, name: N.oeObjectif(i), value: o.objectif, x: cx[0] + 14, top: top + 1, w: cols[0] - 15, h: rowH - 2, multiline: true, size: 9 });
-            box(page, o.observations, cx[1], top, cols[1], rowH, { field: N.oeObservations(i) });
+            cbox(page, `objectifs_ecoules.${i}.observations`, o.observations, { field: N.oeObservations(i) });
             rect(page, cx[2], top, cols[2], rowH);
             formFields.push({ kind: 'dropdown', page, name: N.oeNiveau(i), value: o.niveau, options: ['', 'A', 'PA', 'NA'], x: cx[2] + 12, top: top + rowH / 2 - 10, w: cols[2] - 24, h: 20, size: 11 });
             return;
         }
-        box(page, `${i + 1}. ${o.objectif}`.replace(/^\d\. $/, `${i + 1}.`), cx[0], top, cols[0], rowH, { size: 9 });
-        box(page, o.observations, cx[1], top, cols[1], rowH, { size: 9 });
+        cbox(page, `objectifs_ecoules.${i}.objectif`, o.objectif);
+        cbox(page, `objectifs_ecoules.${i}.observations`, o.observations);
         rect(page, cx[2], top, cols[2], rowH);
         if (o.niveau) draw(page, o.niveau, cx[2], top + rowH / 2 - 6, { font: F.b, size: 12, align: 'center', maxW: cols[2] });
     });
     const obsTop = headTop + 24 + 4 * rowH + 6;
     bar(page, 'Observations complémentaires (contexte, faits marquants, acquis professionnels)', obsTop);
-    box(page, crep.observations_complementaires, MX, obsTop + 18, CW, 810 - (obsTop + 18), { size: 9, field: N.observations_complementaires });
+    cbox(page, 'observations_complementaires', crep.observations_complementaires, { field: N.observations_complementaires });
     draw(page, '* Atteint (A), Partiellement atteint (PA), Non atteint (NA)', MX, 818, { size: 8.5 });
 
     // ════════════════════ PAGE 2 ════════════════════
@@ -293,29 +276,20 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
         }
     };
 
-    for (const g of groupsOf(cdef)) {
+    // Hauteurs de lignes de la grille : même calcul que la place réservée à l'appréciation générale (crep-print-layout.js)
+    const grille = L.grilleLayout(groupsOf(cdef));
+    for (const g of grille.rows) {
         if (g.title) {
-            top += 8;
-            draw(page, g.title, MX + 4, top, { font: F.b, size: 9.5 });
-            underline(page, g.title, MX + 4, top, F.b, 9.5);
-            top += 14;
-        } else {
-            top += 0;
+            draw(page, g.title, MX + 4, g.titleTop, { font: F.b, size: 9.5 });
+            underline(page, g.title, MX + 4, g.titleTop, F.b, 9.5);
         }
-        for (const it of g.items) {
-            const lines = wrap(F.r, 9, it.label, labW - 10).length;
-            const rh = it.lead ? 34 : (lines > 1 ? 30 : 22);
-            drawCheckRow(it, top, rh, !!it.lead);
-            top += rh;
-        }
+        for (const r of g.items) drawCheckRow(r.item, r.top, r.h, !!r.item.lead);
     }
 
-    top += 10;
     const t3 = 'Appréciation générale sur l’exercice des missions';
-    draw(page, t3, MX, top, { font: F.b, size: 12, align: 'center', maxW: CW });
-    underline(page, t3, MX, top, F.b, 12, 'center', CW);
-    top += 20;
-    box(page, crep.appreciation_generale, MX, top, CW, 806 - top, { size: 9.5, field: N.appreciation_generale });
+    draw(page, t3, MX, grille.titleTop, { font: F.b, size: 12, align: 'center', maxW: CW });
+    underline(page, t3, MX, grille.titleTop, F.b, 12, 'center', CW);
+    cbox(page, 'appreciation_generale', crep.appreciation_generale, { field: N.appreciation_generale });
     draw(page, 'L’appréciation de la valeur professionnelle sera prise en compte pour l’avancement de grade et la promotion interne', MX, 814, { font: F.bi, size: 8.5, align: 'center', maxW: CW });
 
     // ════════════════════ PAGE 3 ════════════════════
@@ -325,7 +299,7 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     underline(page, t4, MX, 40, F.b, 13, 'center', CW);
     if (!cdef || !cdef.flags || cdef.flags.objectifs_service !== false) {
         draw(page, 'Rappel des objectifs du service/de la direction :', MX + 6, 66, { font: F.b, size: 10 });
-        box(page, crep.objectifs_service, MX, 80, CW, 150, { size: 9.5, field: N.objectifs_service });
+        cbox(page, 'objectifs_service', crep.objectifs_service, { field: N.objectifs_service });
     }
 
     bar(page, 'Objectifs individuels de travail de l’année à venir', 242);
@@ -334,33 +308,33 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     rect(page, MX + half, 260, half, 20, { stroke: BLACK, fill: GREY_FILL, lw: 0.9 });
     draw(page, 'Descriptif', MX, 265, { font: F.b, size: 10, align: 'center', maxW: half });
     draw(page, 'Moyens et échéances', MX + half, 265, { font: F.b, size: 10, align: 'center', maxW: half });
-    const rh3 = 78;
+    const rh3 = L.FUT_ROW_H;
     crep.objectifs_futurs.forEach((o, i) => {
-        const rt = 280 + i * rh3;
+        const rt = L.FUT_TOP + i * rh3;
         if (formMode) {
             box(page, '', MX, rt, half, rh3, {});
             draw(page, `${i + 1}.`, MX + 3, rt + 4, { size: 9.5 });
             formFields.push({ kind: 'text', page, name: N.ofDescriptif(i), value: o.descriptif, x: MX + 14, top: rt + 1, w: half - 15, h: rh3 - 2, multiline: true, size: 9.5 });
-            box(page, o.moyens, MX + half, rt, half, rh3, { size: 9.5, field: N.ofMoyens(i) });
+            cbox(page, `objectifs_futurs.${i}.moyens`, o.moyens, { field: N.ofMoyens(i) });
             return;
         }
-        box(page, `${i + 1}. ${o.descriptif}`.replace(/^\d\. $/, `${i + 1}.`), MX, rt, half, rh3, { size: 9.5 });
-        box(page, o.moyens, MX + half, rt, half, rh3, { size: 9.5 });
+        cbox(page, `objectifs_futurs.${i}.descriptif`, o.descriptif);
+        cbox(page, `objectifs_futurs.${i}.moyens`, o.moyens);
     });
-    const ft = 280 + 4 * rh3 + 8;
+    const ft = L.FUT_TOP + 4 * rh3 + 8;
     bar(page, 'Actions de formation à envisager (Inscriptions à faire ultérieurement)', ft);
-    const labelW = 150;
-    const frh = 60;
+    const labelW = L.FORM_LABEL_W;
+    const frh = L.FORM_ROW_H;
     [
-        ['Formations obligatoires (statutaires et réglementaires)', crep.formations.obligatoires, N.formObligatoires],
-        ['Autres formations métiers', crep.formations.metiers, N.formMetiers],
-        ['Formations liées à l’accompagnement des parcours et ou à un projet professionnel', crep.formations.parcours, N.formParcours],
-    ].forEach(([label, value, field], i) => {
+        ['Formations obligatoires (statutaires et réglementaires)', crep.formations.obligatoires, N.formObligatoires, 'formations.obligatoires'],
+        ['Autres formations métiers', crep.formations.metiers, N.formMetiers, 'formations.metiers'],
+        ['Formations liées à l’accompagnement des parcours et ou à un projet professionnel', crep.formations.parcours, N.formParcours, 'formations.parcours'],
+    ].forEach(([label, value, field, path], i) => {
         const rt = ft + 18 + i * frh;
         rect(page, MX, rt, labelW, frh, { stroke: BLACK, lw: 0.8 });
         const lines = wrap(F.b, 9, label, labelW - 12);
         lines.forEach((ln, j) => draw(page, ln, MX, rt + frh / 2 - (lines.length * 10.5) / 2 + j * 10.5, { font: F.b, size: 9, align: 'center', maxW: labelW }));
-        box(page, value, MX + labelW, rt, CW - labelW, frh, { size: 9.5, field });
+        cbox(page, path, value, { field });
     });
 
     // Mode formulaire : mention dans les cadres que le PDF ne permet pas de remplir (renvoi à la page d'information)
@@ -373,22 +347,22 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     page = pdf.addPage([W, H]);
     bar(page, 'Perspectives d’évolution en termes de missions, de carrière et de mobilité', 56, 12);
     draw(page, '1. Evolution des missions et/ou de carrière :', MX + 6, 68, { font: F.b, size: 10 });
-    box(page, crep.evolution, MX, 82, CW, 62, { size: 9.5, field: N.evolution });
+    cbox(page, 'evolution', crep.evolution, { field: N.evolution });
     draw(page, '2. Mobilité :', MX + 6, 154, { font: F.b, size: 10 });
-    box(page, crep.mobilite, MX, 168, CW, 62, { size: 9.5, field: N.mobilite });
+    cbox(page, 'mobilite', crep.mobilite, { field: N.mobilite });
 
     const t5 = 'Observations de l’agent sur les conditions de travail et le fonctionnement du service';
     draw(page, t5, MX, 242, { font: F.b, size: 10.5, align: 'center', maxW: CW });
     underline(page, t5, MX, 242, F.b, 10.5, 'center', CW);
     draw(page, '(A remplir par l’agent)', MX, 257, { font: F.i, size: 8.5, align: 'center', maxW: CW });
-    box(page, formMode ? '' : crep.obs_agent_conditions, MX, 270, CW, 118, { size: 9.5 });
+    cbox(page, 'obs_agent_conditions', formMode ? '' : crep.obs_agent_conditions);
     if (formMode) lockedNote(page, MX, 270);
 
     const t6 = 'Observations de l’agent sur l’entretien';
     draw(page, t6, MX, 400, { font: F.b, size: 10.5, align: 'center', maxW: CW });
     underline(page, t6, MX, 400, F.b, 10.5, 'center', CW);
     draw(page, '(A remplir par l’agent)', MX, 415, { font: F.i, size: 8.5, align: 'center', maxW: CW });
-    box(page, formMode ? '' : crep.obs_agent_entretien, MX, 428, CW, 118, { size: 9.5 });
+    cbox(page, 'obs_agent_entretien', formMode ? '' : crep.obs_agent_entretien);
     if (formMode) lockedNote(page, MX, 428);
 
     // Signatures
@@ -418,7 +392,7 @@ async function buildCrepPdf(entretien, annee, opts = {}) {
     draw(page, 'Observations et Visa de l’Autorité Territoriale :', MX + 4, 646, { font: F.b, size: 10 });
     if (formMode) draw(page, 'Réservé à l’autorité territoriale (non remplissable)', MX, 646, { font: F.i, size: 7.5, align: 'right', maxW: CW - 4, color: GREY_TXT });
     rect(page, MX, 660, CW, 70, { stroke: null, fill: BEIGE });
-    fitText(page, crep.visa_autorite, MX, 660, CW, 70, { size: 9.5 });
+    { const v = B.visa_autorite; fitText(page, crep.visa_autorite, v.x, v.top, v.w, v.h); }
 
     // Voies de recours (texte réglementaire fixe)
     let rt = 742;

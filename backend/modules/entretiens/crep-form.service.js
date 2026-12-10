@@ -87,7 +87,10 @@ async function readCrepForm(buffer, entretien, cdef) {
             if (sel) { src.valeur[it.key] = sel; filled++; }
         } catch { /* critère absent du PDF */ }
     }
-    return { crep: normalizeCrep(src, cdef), warnings, filled };
+    const crep = normalizeCrep(src, cdef);
+    // Texte saisi dans le PDF hors ligne trop long pour son cadre : signalé (il serait tronqué à l'impression, la validation le refusera)
+    warnings.push(...require('./crep-print-layout').overflowsFor(crep, cdef));
+    return { crep, warnings, filled };
 }
 
 module.exports = { readCrepForm, parseDateFr, FormError };

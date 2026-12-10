@@ -1,8 +1,56 @@
 {
   "module": "entretiens",
-  "version": "1.5.0",
-  "date": "2026-12-05",
+  "version": "1.8.0",
+  "date": "2026-12-10",
   "releases": [
+    {
+      "version": "1.8.0",
+      "date": "2026-12-10",
+      "commit": "7d9f3a17",
+      "groups": {
+        "nouveautes": [
+          "Commentaires du CREP imprimés en plus grand (9,2 pt au départ, 6,4 pt au minimum), limites de saisie recalculées"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-12-10",
+      "commit": "5cf75cdc",
+      "groups": {
+        "nouveautes": [
+          "Le bouton « Imprimer / PDF » de l'entretien devient « Prévisualiser » et affiche le CREP rempli"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-12-10",
+      "commit": "f7cff569",
+      "groups": {
+        "nouveautes": [
+          "Commentaires du CREP limités à la place réellement imprimée, champs de saisie agrandis"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "1.5.1",
+      "date": "2026-12-05",
+      "commit": "a8793229",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Saisie manuelle de l'année dans la date de rendez-vous"
+        ]
+      }
+    },
     {
       "version": "1.5.0",
       "date": "2026-12-05",

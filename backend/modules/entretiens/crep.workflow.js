@@ -66,6 +66,11 @@ async function agentValidate({ row, access, body, actor, req }) {
     if (!String(body?.obs_agent_conditions || '').trim()) throw err(400, 'Renseignez vos observations sur les conditions de travail et le fonctionnement du service (« Néant » si rien à signaler).');
     if (!String(body?.obs_agent_entretien || '').trim()) throw err(400, 'Renseignez vos observations sur l’entretien (« Néant » si rien à signaler).');
 
+    // Chaque observation doit tenir dans son cadre imprimé (sinon elle serait tronquée sur le document signé).
+    const trop = require('./crep-print-layout').overflowsFor(
+        { obs_agent_conditions: body.obs_agent_conditions, obs_agent_entretien: body.obs_agent_entretien }, null, ['obs_agent_conditions', 'obs_agent_entretien']);
+    if (trop.length) throw err(400, trop.join(' ; '));
+
     // 1) Observations réservées à l'agent + date de validation (= date de signature affichée sur le document)
     const crep = normalizeCrep({
         ...(row.crep || {}),

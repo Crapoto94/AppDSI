@@ -11,6 +11,8 @@ import CrepScanImport from './CrepScanImport';
 import CrepParcours from './CrepParcours';
 import { useDocViewer } from './DocViewerModal';
 import { COLORS, Field, btnGhost, btnPrimary, input, textarea, useConfirm } from './ui';
+import type { CrepPrintLayout } from './crepPrintFit';
+import { printFit, printOverflows } from './crepPrintFit';
 
 function H({ children, sub }: { children: React.ReactNode; sub?: string }) {
   return (
@@ -38,20 +40,63 @@ function OriginBadges({ field, value }: { field?: string; value: string }) {
   );
 }
 
+/** Géométrie des cadres imprimés du CREP de l'entretien (fournie par le serveur). */
+const PrintLayoutCtx = createContext<CrepPrintLayout | null>(null);
+
+/**
+ * Jauge de place dans le cadre imprimé : lignes occupées / disponibles, mesurées comme le PDF (retours à la ligne et largeur
+ * réelle du texte compris). Au-delà, le texte serait tronqué à l'impression : la saisie qui ajoute du texte est refusée.
+ */
+function PrintGauge({ fit, refused }: { fit: NonNullable<ReturnType<typeof printFit>>; refused: boolean }) {
+  const ratio = Math.min(1, fit.used / fit.capacity);
+  const over = !fit.fits;
+  const color = over ? '#b91c1c' : ratio >= 0.85 ? '#b45309' : '#15803d';
+  const left = fit.capacity - fit.used;
+  const text = over
+    ? `Trop long pour le cadre imprimé : ${fit.used} lignes pour ${fit.capacity} au maximum. Raccourcissez le texte (ou supprimez des retours à la ligne), sinon il ne s’imprimera pas en entier.`
+    : `Place à l’impression : ${fit.used} / ${fit.capacity} lignes${left <= 3 ? ` — plus que ${left} ligne${left > 1 ? 's' : ''}` : ''}${fit.size < fit.maxSize ? ' (texte imprimé en plus petit)' : ''}`;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }} title="Chaque retour à la ligne occupe une ligne entière du cadre imprimé ; la police est réduite automatiquement jusqu’à une taille minimale.">
+      <div style={{ height: 4, background: '#e2e8f0', borderRadius: 2, overflow: 'hidden' }}>
+        <div style={{ width: `${Math.round(ratio * 100)}%`, height: '100%', background: color, transition: 'width .15s' }} />
+      </div>
+      <span style={{ fontSize: 11, color, fontWeight: over || refused ? 700 : 500, lineHeight: 1.4 }}>
+        {refused && !over ? 'Cadre imprimé plein : cet ajout ne tiendrait pas, il n’a pas été pris en compte. ' : ''}{refused && over ? 'Ajout refusé. ' : ''}{text}
+      </span>
+    </div>
+  );
+}
+
 function Area({ field, label, value, onChange, rows = 3, disabled, hint, ai }: {
   field?: string;
   label?: string; value: string; onChange: (v: string) => void; rows?: number; disabled?: boolean; hint?: string;
   ai?: { entretienId: number; rubrique: string; contexte?: string; crep?: unknown };
 }) {
-  const ta = <textarea style={textarea} rows={rows} disabled={disabled} value={value} onChange={e => onChange(e.target.value)} />;
+  const layout = useContext(PrintLayoutCtx);
+  const fit = field ? printFit(layout, field, value) : null;
+  const [refused, setRefused] = useState(false);
+  useEffect(() => { if (!refused) return; const t = window.setTimeout(() => setRefused(false), 4000); return () => window.clearTimeout(t); }, [refused]);
+  /** Frappe / collage : refusé s'il ajoute du texte qui ne tiendrait plus dans le cadre imprimé (les suppressions restent possibles). */
+  const guarded = (v: string) => {
+    if (field && layout && v.length > value.length) {
+      const f = printFit(layout, field, v);
+      if (f && !f.fits) { setRefused(true); return; }
+    }
+    setRefused(false);
+    onChange(v);
+  };
+  const ta = <textarea style={{ ...textarea, ...(fit && !fit.fits ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : {}) }} rows={rows} disabled={disabled} value={value} onChange={e => guarded(e.target.value)} />;
+  const gauge = fit && (!disabled || !fit.fits) ? <PrintGauge fit={fit} refused={refused} /> : null;
+  // La proposition de l'IA est appliquée même si elle déborde : la jauge passe au rouge et la validation est bloquée tant qu'elle n'est pas raccourcie.
   const assist = ai ? (
     <CrepAiAssist entretienId={ai.entretienId} rubrique={ai.rubrique} contexte={ai.contexte} crep={ai.crep} value={value} disabled={disabled} onApply={onChange} />
   ) : null;
-  if (!label) return <div>{ta}<div style={{ marginTop: 4 }}>{assist}</div></div>;
+  if (!label) return <div>{ta}{gauge && <div style={{ marginTop: 4 }}>{gauge}</div>}<div style={{ marginTop: 4 }}>{assist}</div></div>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
       <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>{label}<OriginBadges field={field} value={value} /></label>
       {ta}
+      {gauge}
       {hint && <span style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.4 }}>{hint}</span>}
       {assist}
     </div>
@@ -129,9 +174,9 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   const agentCanValidate = isAgent && eSignEnabled && crepStatut === 'envoye_agent';
 
   /** Ce qui empêche de valider : affiché dans une boîte de dialogue (et non en bas de page). */
-  const showMissing = async (items: string[]) => {
+  const showMissing = async (items: string[], intro = 'Le compte rendu ne peut être validé qu’une fois tout renseigné, chaque commentaire tenant en entier dans son cadre imprimé.') => {
     setMissing([]);
-    await confirm(`Le compte rendu est incomplet : il ne peut être validé qu’une fois tout renseigné.\n\n${items.map(i => `• ${i}`).join('\n')}`,
+    await confirm(`${intro}\n\n${items.map(i => `• ${i}`).join('\n')}`,
       { title: 'Validation impossible', confirmLabel: 'Compris', hideCancel: true, danger: true });
   };
 
@@ -143,6 +188,9 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
     if (submit) {
       const m = missingFields(crep, entretien.crep_definition);
       if (m.length && !allowIncomplete) { await showMissing(m); return; }
+      // Un commentaire trop long serait tronqué à l'impression : jamais validable, même en mode manuscrit.
+      const trop = printOverflows(entretien.crep_print_layout, crep);
+      if (trop.length) { await showMissing(trop, 'Certains commentaires sont trop longs : ils seraient tronqués à l’impression du compte rendu.'); return; }
       // Critères de la grille sans réponse : simple avertissement (cela arrive), l'évaluateur peut valider.
       const gw = gridWarning(crep, entretien.crep_definition);
       if (gw && !(await confirm(`${gw}.\n\nVoulez-vous valider quand même le compte rendu ?`, { title: 'Grille d’appréciation incomplète', confirmLabel: 'Valider quand même' }))) return;
@@ -202,12 +250,12 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   /** Vérification globale : champs manquants, incohérences fiables, puis relecture par l'IA locale. */
   const runCheck = async () => {
     setMsg(null); setMissing([]);
-    setCheck({ loading: true, missing: missingFields(crep, entretien.crep_definition), issues: [], ai: null, aiError: null });
+    setCheck({ loading: true, missing: [...missingFields(crep, entretien.crep_definition), ...printOverflows(entretien.crep_print_layout, crep)], issues: [], ai: null, aiError: null });
     try {
       const r = await axios.post(`/api/entretiens/${entretien.id}/crep/check`, { crep, ai: aiReviewEnabled && coherenceOn }, { headers });
       setCheck({ loading: false, missing: r.data.missing || [], issues: [...(r.data.warnings || []), ...(r.data.issues || [])], ai: r.data.ai ?? null, aiError: r.data.ai_error || null });
     } catch (e: any) {
-      setCheck({ loading: false, missing: missingFields(crep, entretien.crep_definition), issues: [], ai: null, aiError: e.response?.data?.message || 'Vérification impossible' });
+      setCheck({ loading: false, missing: [...missingFields(crep, entretien.crep_definition), ...printOverflows(entretien.crep_print_layout, crep)], issues: [], ai: null, aiError: e.response?.data?.message || 'Vérification impossible' });
     }
   };
 
@@ -229,6 +277,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
     const obsMissing: string[] = [];
     if (!crep.obs_agent_conditions.trim()) obsMissing.push('Observations de l’agent·e sur les conditions de travail et le fonctionnement du service (« Néant » si rien à signaler)');
     if (!crep.obs_agent_entretien.trim()) obsMissing.push('Observations de l’agent·e sur l’entretien (« Néant » si rien à signaler)');
+    obsMissing.push(...printOverflows(entretien.crep_print_layout, crep, ['obs_agent_conditions', 'obs_agent_entretien']));
     if (obsMissing.length) { setMsg(null); await showMissing(obsMissing); return; }
     setMissing([]);
     if (!(await confirm('Validez-vous toutes ces informations ?\n\nSi vous validez, le compte rendu est envoyé au parapheur pour être cosigné par vous et par votre évaluateur (signature simple). Vous ne pourrez plus le modifier.', { title: 'Valider et envoyer pour signature', confirmLabel: 'Valider' }))) return;
@@ -248,7 +297,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
     setBusy('pdf'); setMsg(null);
     try {
       // La visionneuse s'ouvre tout de suite ; on enregistre d'abord la saisie en cours, pour que le PDF reflète l'écran.
-      await openViewer('CREP (4 pages)', async () => {
+      await openViewer('Aperçu du CREP rempli (4 pages)', async () => {
         if (canEdit && !locked) await axios.put(`/api/entretiens/${entretien.id}/crep`, { crep, submit: false, keep_status: true }, { headers }).then(r => onSaved(r.data.entretien));
         return (await axios.get(`/api/entretiens/${entretien.id}/crep.pdf`, { headers, responseType: 'blob' })).data;
       });
@@ -479,7 +528,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
   }
 
   return (
-    <OriginCtx.Provider value={fieldOrigins || null}>
+    <OriginCtx.Provider value={fieldOrigins || null}><PrintLayoutCtx.Provider value={entretien.crep_print_layout || null}>
     <div>
       {confirmDialog}
       {viewerElement}
@@ -549,7 +598,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
                   </button>
                 );
               })()}
-              {scanOn && <span style={{ fontSize: 11.5, color: '#64748b' }}>+ la version numérique via « Imprimer / PDF »</span>}
+              {scanOn && <span style={{ fontSize: 11.5, color: '#64748b' }}>+ la version numérique via « Prévisualiser »</span>}
             </div>
           )}
         </div>
@@ -569,7 +618,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
           <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
             {!(entretien.agent_email || '').trim() && !(entretien.evaluator_email || '').trim() ? 'L’agent·e et l’évaluateur n’ont pas d’adresse e-mail' : !(entretien.agent_email || '').trim() ? 'L’agent·e n’a pas d’adresse e-mail' : 'L’évaluateur n’a pas d’adresse e-mail'} :
-            le compte rendu ne peut pas passer par le parapheur. <strong>Imprimez-le</strong> (bouton « Imprimer / PDF »), faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le dans l’outil.</> : <><strong>téléversez le PDF signé</strong>.</>}
+            le compte rendu ne peut pas passer par le parapheur. <strong>Imprimez-le</strong> (bouton « Prévisualiser »), faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le dans l’outil.</> : <><strong>téléversez le PDF signé</strong>.</>}
           </span>
         </div>
       )}
@@ -577,7 +626,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start', marginTop: 12, padding: '10px 12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 9, fontSize: 12.5, color: '#92400e', lineHeight: 1.5 }}>
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
-            La signature électronique n’est pas activée pour cet·te agent·e. <strong>Imprimez le compte rendu</strong> (bouton « Imprimer / PDF »),
+            La signature électronique n’est pas activée pour cet·te agent·e. <strong>Imprimez le compte rendu</strong> (bouton « Prévisualiser »),
             faites-le signer, puis {simpleMode ? <><strong>envoyez-le à la DRH</strong> puis signalez-le depuis cette page.</> : <><strong>téléversez le PDF signé</strong> depuis cette page.</>}
           </span>
         </div>
@@ -626,7 +675,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         <Field label="Nom de l’évaluateur (N+1)"><input style={input} disabled={dis} value={crep.evaluateur_nom} onChange={e => set('evaluateur_nom', e.target.value)} /></Field>
       </div>
       <div style={{ marginTop: 12 }}>
-        <Area field="missions" label="Rappel des missions de l’agent·e" rows={3} disabled={dis} value={crep.missions} onChange={v => set('missions', v)} />
+        <Area field="missions" label="Rappel des missions de l’agent·e" rows={5} disabled={dis} value={crep.missions} onChange={v => set('missions', v)} />
       </div>
 
       {/* Volet 1 */}
@@ -655,7 +704,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         </div>
       ))}
       <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 10 }}>A = Atteint · PA = Partiellement atteint · NA = Non atteint</div>
-      <Area field="observations_complementaires" label="Observations complémentaires (contexte, faits marquants, acquis professionnels)" rows={4} disabled={dis} ai={ai('Observations complémentaires (contexte, faits marquants, acquis professionnels)')}
+      <Area field="observations_complementaires" label="Observations complémentaires (contexte, faits marquants, acquis professionnels)" rows={8} disabled={dis} ai={ai('Observations complémentaires (contexte, faits marquants, acquis professionnels)')}
         value={crep.observations_complementaires} onChange={v => set('observations_complementaires', v)} />
 
       {/* Appréciation */}
@@ -701,7 +750,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>S = satisfaisant · AS = assez satisfaisant · I = insuffisant. Une seule réponse par critère ; recliquer sur une case la décoche.</div>
       </div>
       <div style={{ marginTop: 14 }}>
-        <Area field="appreciation_generale" label="Appréciation générale sur l’exercice des missions" rows={5} disabled={dis} ai={ai('Appréciation générale sur l’exercice des missions', undefined, true)}
+        <Area field="appreciation_generale" label="Appréciation générale sur l’exercice des missions" rows={10} disabled={dis} ai={ai('Appréciation générale sur l’exercice des missions', undefined, true)}
           value={crep.appreciation_generale} onChange={v => set('appreciation_generale', v)}
           hint={aiEnabled
             ? 'L’appréciation de la valeur professionnelle sera prise en compte pour l’avancement de grade et la promotion interne. L’IA s’appuie sur l’ensemble du compte rendu (grille, objectifs, observations).'
@@ -710,7 +759,7 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
 
       {/* Volet 2 */}
       <H sub="Échanges sur les perspectives de l’année à venir">VOLET 2 – Perspectives</H>
-      {entretien.crep_definition?.flags?.objectifs_service !== false && <Area field="objectifs_service" label="Rappel des objectifs du service / de la direction" rows={4} disabled={dis} value={crep.objectifs_service} onChange={v => set('objectifs_service', v)} />}
+      {entretien.crep_definition?.flags?.objectifs_service !== false && <Area field="objectifs_service" label="Rappel des objectifs du service / de la direction" rows={7} disabled={dis} value={crep.objectifs_service} onChange={v => set('objectifs_service', v)} />}
       <div style={{ fontSize: 12.5, fontWeight: 700, color: COLORS.text, margin: '16px 0 8px' }}>Objectifs individuels de travail de l’année à venir</div>
       {crep.objectifs_futurs.map((o, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 10 }}>
@@ -729,8 +778,8 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
 
       <H sub="Missions, carrière et mobilité">Perspectives d’évolution</H>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <Area field="evolution" label="1. Évolution des missions et/ou de carrière (facultatif)" rows={3} disabled={dis} value={crep.evolution} onChange={v => set('evolution', v)} />
-        <Area field="mobilite" label="2. Mobilité" rows={3} disabled={dis} value={crep.mobilite} onChange={v => set('mobilite', v)} />
+        <Area field="evolution" label="1. Évolution des missions et/ou de carrière (facultatif)" rows={5} disabled={dis} value={crep.evolution} onChange={v => set('evolution', v)} />
+        <Area field="mobilite" label="2. Mobilité" rows={5} disabled={dis} value={crep.mobilite} onChange={v => set('mobilite', v)} />
       </div>
 
       {/* Champs réservés à l'agent : renseignés par lui, après réception du compte rendu */}
@@ -738,9 +787,9 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
         <>
           <H sub={isAgent ? 'Champs réservés à l’agent·e : à renseigner avant de valider' : 'Renseignées par l’agent·e'}>Observations de l’agent·e</H>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <Area field="obs_agent_conditions" label="Observations de l’agent·e sur les conditions de travail et le fonctionnement du service" rows={4} disabled={!agentCanValidate}
+            <Area field="obs_agent_conditions" label="Observations de l’agent·e sur les conditions de travail et le fonctionnement du service" rows={7} disabled={!agentCanValidate}
               value={crep.obs_agent_conditions} onChange={v => set('obs_agent_conditions', v)} />
-            <Area field="obs_agent_entretien" label="Observations de l’agent·e sur l’entretien" rows={4} disabled={!agentCanValidate}
+            <Area field="obs_agent_entretien" label="Observations de l’agent·e sur l’entretien" rows={7} disabled={!agentCanValidate}
               value={crep.obs_agent_entretien} onChange={v => set('obs_agent_entretien', v)} />
           </div>
         </>
@@ -856,12 +905,12 @@ export default function CrepForm({ fieldOrigins, entretien, canEdit, onSaved, is
             {busy === 'signedpdf' ? <Loader2 size={14} /> : <FileDown size={14} />} PDF signé
           </button>
         )}
-        <button style={{ ...btnGhost, marginLeft: 'auto' }} disabled={!!busy} onClick={openPdf}>
-          {busy === 'pdf' ? <Loader2 size={14} /> : <FileDown size={14} />} Imprimer / PDF (4 pages)
+        <button style={{ ...btnGhost, marginLeft: 'auto' }} disabled={!!busy} onClick={openPdf} title="Affiche le CREP rempli avec les données saisies (4 pages) ; imprimez-le ou téléchargez-le depuis l’aperçu">
+          {busy === 'pdf' ? <Loader2 size={14} /> : <Eye size={14} />} Prévisualiser
         </button>
       </div>
       )}
     </div>
-    </OriginCtx.Provider>
+    </PrintLayoutCtx.Provider></OriginCtx.Provider>
   );
 }

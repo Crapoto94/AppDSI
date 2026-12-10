@@ -483,6 +483,8 @@ async function withRelations(entretien) {
         formations: formations || [],
         modele,
         crep_definition,
+        // Cadres imprimés des commentaires : le formulaire mesure la place restante avec la même géométrie que le PDF
+        crep_print_layout: (() => { try { return require('./crep-print-layout').clientLayout(crep_definition); } catch (e) { return null; } })(),
     };
 }
 

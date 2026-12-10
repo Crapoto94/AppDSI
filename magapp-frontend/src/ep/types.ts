@@ -104,6 +104,8 @@ export interface Entretien {
   chemin?: string;
   /** Catégorie statutaire de l'agent (A, B ou C). */
   categorie?: string;
+  /** Cadres imprimés des commentaires du CREP (géométrie du PDF, pour mesurer la place restante à la saisie). */
+  crep_print_layout?: import('./crepPrintFit').CrepPrintLayout | null;
   crep_definition?: { name?: string; criteria_groups: Array<{ key: string; title: string | null; items: Array<{ key: string; label: string; lead?: string }> }>; flags?: { objectifs_service?: boolean } } | null;
   campaign_id: number;
   annee?: number;
