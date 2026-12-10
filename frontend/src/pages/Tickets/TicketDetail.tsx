@@ -705,10 +705,16 @@ export default function TicketDetail() {
   const dragStartRatio = useRef(0);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  // Mode fractionné description (gauche) | tâches+activité (droite), avec séparateur ajustable.
+  // Mode fractionné description (gauche) | tâches+activité (droite), avec séparateur
+  // ajustable — ce qui donne trois panneaux côte à côte avec la colonne de droite. C'est le
+  // layout par défaut : le travail de l'agent, c'est le ticket d'un seul coup d'œil, et
+  // l'affichage empilé oblige à faire défiler pour voir les tâches ou l'activité. On n'y
+  // revient que sur choix explicite, alors mémorisé — la clé n'est écrite que par
+  // toggleSplitMode(), donc une valeur présente est une décision de l'agent, son absence le
+  // défaut.
   const [splitMode, setSplitMode] = useState<boolean>(() => {
-    const v = localStorage.getItem('ticket-split-mode');
-    return v ? v === '1' : false;
+    // « 0 » = l'agent a cliqué pour empiler ; absent ou « 1 » = trois panneaux.
+    return localStorage.getItem('ticket-split-mode') !== '0';
   });
   const [splitRatio, setSplitRatio] = useState<number>(() => {
     const v = localStorage.getItem('ticket-split-ratio');
