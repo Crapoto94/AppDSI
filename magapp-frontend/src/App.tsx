@@ -3251,9 +3251,13 @@ function App() {
               </>
             )}
 
+            {/* La description est obligatoire, comme le titre : le bouton « Créer » reste
+                grisé tant qu'elle est vide (voir handleCreateTicket) et le serveur refuse le
+                ticket. Le rappel n'apparaît qu'une fois le titre renseigné — c'est le moment
+                où l'agent s'apprête à valider et buterait sur un bouton gris sans raison. */}
             <div style={{ marginBottom: '25px' }}>
               <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600, color: '#475569' }}>
-                Description
+                Description *
               </label>
               <textarea
                 value={ticketDescription}
@@ -3263,13 +3267,18 @@ function App() {
                 style={{
                   width: '100%',
                   padding: '12px',
-                  border: '1px solid #e2e8f0',
+                  border: ticketTitle.trim() && !ticketDescription.trim() ? '1px solid #dc2626' : '1px solid #e2e8f0',
                   borderRadius: '8px',
                   fontSize: '0.95rem',
                   fontFamily: 'inherit',
                   resize: 'vertical'
                 }}
               />
+              {ticketTitle.trim() && !ticketDescription.trim() && (
+                <div style={{ fontSize: '0.8rem', color: '#dc2626', marginTop: '6px' }}>
+                  {ticketType === 'incident' ? 'Décrivez ce qui ne va pas' : 'Décrivez ce que vous demandez'} — sans description, le ticket ne peut pas être créé.
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: '25px' }}>
