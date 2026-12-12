@@ -145,6 +145,10 @@ function postes({ hotes, lu_le }) {
         parcs[k].total++;
         if (h.status === 'online') parcs[k].en_ligne++;
     }
+    const estEcole = (h) => /^[ée]coles?$/i.test(String(h.tenant_name || '').trim());
+    const ecoles = p.filter(estEcole), ville = p.filter((h) => !estEcole(h));
+    const ecolesTotal = ecoles.length, ecolesEnLigne = ecoles.filter((h) => h.status === 'online').length;
+    const villeTotal = ville.length, villeEnLigne = ville.filter((h) => h.status === 'online').length;
     const w10 = p.filter((h) => /windows 10/i.test(h.os_name || '')).length;
     const w11 = p.filter((h) => /windows 11/i.test(h.os_name || '')).length;
     // Un poste éteint est normal (soir, week-end, congés) : le feu ne dépend pas du nombre en ligne.
@@ -155,7 +159,13 @@ function postes({ hotes, lu_le }) {
     return {
         id: 'postes', libelle: 'Postes de travail', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
         details: { total: p.length, en_ligne: enLigne, hors_ligne: p.length - enLigne, pct_en_ligne: pct(enLigne, p.length),
-            windows_11: w11, windows_10: w10, parcs: Object.values(parcs).sort((a, b) => b.total - a.total) },
+            windows_11: w11, windows_10: w10, parcs: Object.values(parcs).sort((a, b) => b.total - a.total),
+            // Parc des écoles (tenant Studio IRS « Ecoles ») et parc de la ville (tous les autres) : chiffrés à
+            // part pour que Supext puisse tracer les deux courbes.
+            ville_en_ligne: villeEnLigne, ville_total: villeTotal, ecoles_en_ligne: ecolesEnLigne, ecoles_total: ecolesTotal,
+            _separations: [{ libelle: 'Séparer écoles / ville', series: [
+                { metric: 'ville_en_ligne', total: 'ville_total', libelle: 'Ville' },
+                { metric: 'ecoles_en_ligne', total: 'ecoles_total', libelle: 'Écoles' }] }] },
     };
 }
 
