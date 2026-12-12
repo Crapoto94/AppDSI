@@ -42,12 +42,29 @@ async function lire() {
             });
             const [resume, hotes, listes, instances, synology, connecteurs] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row), bases, facultatif('read/synology'), facultatif('read/connectors')]);
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
+            const veeam = await lireVeeam(row, Array.isArray(connecteurs) ? connecteurs : []);
             cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null,
-                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], ...listes };
+                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], veeam, ...listes };
             return cache;
         })().finally(() => { enCours = null; });
     }
     return enCours;
+}
+
+// Inventaire Veeam ONE (jobs, VM protégées, alarmes) : environ 200 Ko, relu toutes les 60 s ; null si illisible.
+let veeamCache = null;
+async function lireVeeam(row, connecteurs) {
+    if (veeamCache && Date.now() - veeamCache.at < LISTES_MS) return veeamCache.data;
+    const c = connecteurs.find((x) => x.type === 'veeamone' && x.enabled !== false);
+    let data = null;
+    if (c) {
+        data = await studioIrs.read(row, `read/connectors/${c.id}/veeamone/inventory`).catch((e) => {
+            console.warn('[supext] Studio IRS inventaire Veeam ONE illisible :', e.message);
+            return null;
+        });
+    }
+    veeamCache = { at: Date.now(), data: data && Array.isArray(data.jobs) ? data : null };
+    return veeamCache.data;
 }
 
 // Listes de sécurité : plus lourdes (jusqu'à 500 vulnérabilités), relues toutes les 60 s.
@@ -142,18 +159,68 @@ function postes({ hotes, lu_le }) {
     };
 }
 
-function sauvegardes({ resume: r, lu_le }) {
+// Sauvegardes : feu calculé sur Veeam ONE (jobs, VM protégées, alarmes). Le compteur « backups » du
+// résumé Studio IRS (source inconnue, non détaillable par l'API) reste publié pour information.
+const HEURE = 3600 * 1000;
+const rpoHeures = (job) => {
+    const m = /RPO\s*(\d+)\s*([HJ])/i.exec(job || '');
+    return m ? Number(m[1]) * (m[2].toUpperCase() === 'J' ? 24 : 1) : 24;
+};
+function sauvegardes({ resume: r, veeam, lu_le }) {
     const ok = nb(r.backups?.success_24h), ko = nb(r.backups?.failed_24h);
-    const vOk = nb(r.veeamone?.jobs_ok), vKo = nb(r.veeamone?.jobs_failed);
-    const total = ok + ko;
-    // Rouge : un job Veeam en échec, ou plus de 25 % des sauvegardes des dernières 24 h en échec.
-    const feu = !total && !(vOk + vKo) ? 'gris' : vKo || (total && ko / total > 0.25) ? 'rouge' : ko ? 'orange' : 'vert';
-    const parts = [`${ok}/${total} sauvegardes réussies sur 24 h`];
-    if (ko) parts.push(`${ko} en échec`);
-    if (vOk + vKo) parts.push(`Veeam : ${vOk}/${vOk + vKo} jobs OK`);
+    const base = { id: 'sauvegardes', libelle: 'Sauvegardes', source: 'studio_irs', donnees_du: lu_le };
+    const irs = { irs_reussies_24h: ok, irs_echecs_24h: ko };
+    if (!veeam) {
+        // Repli : ancien calcul sur les compteurs du résumé.
+        const vOk = nb(r.veeamone?.jobs_ok), vKo = nb(r.veeamone?.jobs_failed);
+        const total = ok + ko;
+        const feu = !total && !(vOk + vKo) ? 'gris' : vKo || (total && ko / total > 0.25) ? 'rouge' : ko ? 'orange' : 'vert';
+        const parts = [`${ok}/${total} sauvegardes réussies sur 24 h`];
+        if (ko) parts.push(`${ko} en échec`);
+        if (vOk + vKo) parts.push(`Veeam : ${vOk}/${vOk + vKo} jobs OK`);
+        return { ...base, feu, resume: parts.join(' · '),
+            details: { reussies_24h: ok, echecs_24h: ko, pct_reussite_24h: pct(ok, total), veeam_jobs_ok: vOk, veeam_jobs_echec: vKo } };
+    }
+    const now = Date.now();
+    const jobs = veeam.jobs || [];
+    const jobsKo = jobs.filter((j) => /fail|error|échec/i.test(j.status || ''));
+    const jobsAvert = jobs.filter((j) => /warn/i.test(j.status || ''));
+    // VM en retard : dernière sauvegarde plus vieille que 2 × le RPO de son job (48 h au moins).
+    // Rouge si la VM est dans un job « CRITIQUE » et que l'arrêt est récent (moins de 30 jours) ;
+    // un arrêt plus ancien est un état installé (VM retirée, exclue ?) : orange, à régulariser.
+    const vms = veeam.protected_vms || [];
+    const enRetard = [];
+    for (const v of vms) {
+        const t = v.last_backup_at ? new Date(v.last_backup_at).getTime() : 0;
+        const ageH = t ? (now - t) / HEURE : Infinity;
+        if (ageH <= Math.max(48, 2 * rpoHeures(v.job_name))) continue;
+        const critique = /CRITIQUE/i.test(v.job_name || '') && !/NONCRITIQUE/i.test(v.job_name || '');
+        enRetard.push({ nom: v.name, job: v.job_name || null, derniere_sauvegarde: v.last_backup_at || null,
+            feu: critique && ageH < 30 * 24 ? 'rouge' : 'orange', critique });
+    }
+    enRetard.sort((a, b) => String(a.derniere_sauvegarde).localeCompare(String(b.derniere_sauvegarde)));
+    // Alarmes Veeam en erreur, non résolues, levées depuis moins de 7 jours.
+    const alarmes = (veeam.alarms || [])
+        .filter((a) => a.severity === 'error' && now - new Date(a.triggered_at).getTime() < 7 * 24 * HEURE)
+        .map((a) => ({ nom: a.name, objet: a.object_type || null, levee_le: a.triggered_at || null, feu: 'orange' }));
+
+    let feu = !jobs.length && !vms.length ? 'gris' : 'vert';
+    if (jobsAvert.length || alarmes.length || enRetard.length) feu = 'orange';
+    if (jobsKo.length || enRetard.some((v) => v.feu === 'rouge')) feu = 'rouge';
+    const aJour = vms.length - enRetard.length;
+    const parts = [`Veeam : ${jobs.length - jobsKo.length}/${jobs.length} jobs réussis`, `${aJour}/${vms.length} VM sauvegardées dans leur délai`];
+    if (jobsKo.length) parts.push(`${jobsKo.length} job(s) en échec (${jobsKo.map((j) => j.name).join(', ')})`);
+    if (enRetard.length) parts.push(`${enRetard.length} VM sans sauvegarde récente`);
+    if (alarmes.length) parts.push(`${alarmes.length} alarme(s) Veeam en erreur`);
     return {
-        id: 'sauvegardes', libelle: 'Sauvegardes', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
-        details: { reussies_24h: ok, echecs_24h: ko, pct_reussite_24h: pct(ok, total), veeam_jobs_ok: vOk, veeam_jobs_echec: vKo },
+        ...base, feu, resume: parts.join(' · '),
+        details: {
+            veeam_jobs_total: jobs.length, veeam_jobs_ok: jobs.length - jobsKo.length, veeam_jobs_echec: jobsKo.length,
+            vm_protegees: vms.length, vm_a_jour: aJour, vm_en_retard: enRetard.length,
+            vm_sans_sauvegarde_recente: enRetard, alarmes_veeam: alarmes,
+            jobs_en_echec: jobsKo.map((j) => ({ nom: j.name, etat: j.status, dernier_passage: j.last_run_at || null, feu: 'rouge' })),
+            ...irs,
+        },
     };
 }
 
