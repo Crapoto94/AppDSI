@@ -307,7 +307,8 @@ async function comptesAd() {
 
 async function indicateursKpi() {
     const si = require('./supext.si');
-    return Promise.all([certificats(), fraicheur(si), postesNuit(si), comptesAd()]);
+    // « Fraîcheur des sources » retirée du tableau de bord à la demande de la DSI (12/12/2026) ; fonction conservée.
+    return Promise.all([certificats(), postesNuit(si), comptesAd()]);
 }
 
-module.exports = { indicateursKpi, IDS_KPI: ['certificats', 'fraicheur', 'postes_nuit', 'comptes_ad'], heureParis, _certificats: certificats, _fraicheur: fraicheur, _postesNuit: postesNuit, _comptesAd: comptesAd };
+module.exports = { indicateursKpi, IDS_KPI: ['certificats', 'postes_nuit', 'comptes_ad'], heureParis, _certificats: certificats, _fraicheur: fraicheur, _postesNuit: postesNuit, _comptesAd: comptesAd };

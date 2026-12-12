@@ -297,7 +297,7 @@ const tousLesIndicateurs = async () => {
     const k = Object.fromEntries(kpi.map((i) => [i.id, i]));
     // Ordre d'affichage : infrastructure, réseau, services, puis sécurité.
     const parId = Object.fromEntries(si.map((i) => [i.id, i]));
-    return [parId.serveurs, parId.postes, k.postes_nuit, reseau, ...irs, applis, api, k.certificats, parId.sauvegardes, parId.virtualisation, parId.hyperviseur, parId.bases_de_donnees, parId.nas, parId.securite, k.comptes_ad, tickets, k.fraicheur].filter(Boolean);
+    return [parId.serveurs, parId.postes, k.postes_nuit, reseau, ...irs, applis, api, k.certificats, parId.sauvegardes, parId.virtualisation, parId.hyperviseur, parId.bases_de_donnees, parId.nas, parId.securite, k.comptes_ad, tickets].filter(Boolean);
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
