@@ -5,8 +5,8 @@
  *   - postes_nuit   : postes de travail restés allumés hors des heures ouvrées, avec leur attribution GLPI ;
  *   - comptes_ad    : comptes Active Directory (verrouillés, privilégiés, inactifs).
  *
- * Publiés : des nombres et des listes sans adresse IP ni numéro de série. Pour les comptes AD, aucun nom
- * de compte privilégié (cible d'attaque) : seulement des nombres. Pour les certificats d'agents, ni nom ni
+ * Publiés : des nombres et des listes sans adresse IP ni numéro de série. Pour les comptes AD : des nombres,
+ * et le nom des seuls comptes à privilèges inutilisés (demande de la DSI, 12/12/2026 ; mode expert de Supext). Pour les certificats d'agents, ni nom ni
  * e-mail du bénéficiaire : le produit, le service et la date d'expiration.
  * Postes hors horaires : nom du poste, usager GLPI, lieu (choix de la DSI, 12/12/2026).
  */
@@ -252,7 +252,7 @@ function lireComptesAd(cfg) {
         client.bind(cfg.bind_dn, cfg.bind_password, (e) => {
             if (e) return fin(e);
             client.search(cfg.base_dn, { scope: 'sub', filter: '(&(objectCategory=person)(objectClass=user))', paged: { pageSize: 500, pagePause: false },
-                attributes: ['userAccountControl', 'lockoutTime', 'lastLogonTimestamp', 'adminCount', 'whenCreated', 'pwdLastSet'] }, (e2, r) => {
+                attributes: ['sAMAccountName', 'userAccountControl', 'lockoutTime', 'lastLogonTimestamp', 'adminCount', 'whenCreated', 'pwdLastSet'] }, (e2, r) => {
                 if (e2) return fin(e2);
                 r.on('searchEntry', (en) => { const c = flattenLDAPEntry(en); if (c) out.push(c); });
                 r.on('error', (x) => (x && x.name === 'SizeLimitExceededError' ? fin() : fin(x)));
@@ -280,18 +280,22 @@ async function comptesAd() {
         const inactif = (c) => { const t = quand(c); return t ? now - t > AD_INACTIF_J * JOUR : now - cree(c) > AD_INACTIF_J * JOUR; };
         const verr = actifs.filter((c) => { const t = filetime(c.lockoutTime); return t && now - t < JOUR; }).length;
         const priv = actifs.filter((c) => String(c.adminCount) === '1');
-        const privInactifs = priv.filter(inactif).length;
+        const privInactifsListe = priv.filter(inactif).map((c) => {
+            const t = quand(c);
+            return { nom: c.sAMAccountName || '?', derniere_connexion: t ? t.toISOString().slice(0, 10) : 'jamais', feu: 'orange' };
+        }).sort((a, b) => a.derniere_connexion.localeCompare(b.derniere_connexion));
+        const privInactifs = privInactifsListe.length;
         const privSansExpiration = priv.filter((c) => (Number(c.userAccountControl) || 0) & 0x10000).length;
         const inactifs = actifs.filter(inactif).length;
         const feu = verr >= AD_VERR_ROUGE ? 'rouge' : verr >= AD_VERR_ORANGE || privInactifs ? 'orange' : 'vert';
         const pourquoi = [];
         if (verr >= AD_VERR_ORANGE) pourquoi.push(`${verr} comptes verrouillés en 24 h (seuil ${verr >= AD_VERR_ROUGE ? AD_VERR_ROUGE : AD_VERR_ORANGE}) : erreurs de mot de passe en série, possible attaque par pulvérisation de mots de passe`);
-        if (privInactifs) pourquoi.push(`${privInactifs} compte(s) à privilèges actif(s) mais inutilisé(s) depuis plus de ${AD_INACTIF_J} jours : à désactiver s'ils ne servent plus`);
+        if (privInactifs) pourquoi.push(`${privInactifs} compte(s) à privilèges actif(s) mais inutilisé(s) depuis plus de ${AD_INACTIF_J} jours, à désactiver s'ils ne servent plus : ${privInactifsListe.map((c) => `${c.nom} (${c.derniere_connexion === 'jamais' ? 'jamais connecté' : `dernière connexion ${c.derniere_connexion}`})`).join(', ')}`);
         return { ...base, feu, resume: `${actifs.length} comptes actifs · ${verr} verrouillé(s) en 24 h · ${priv.length} à privilèges (${privInactifs} inutilisé(s)) · ${inactifs} inactifs depuis ${AD_INACTIF_J} j`,
             donnees_du: new Date().toISOString(),
             details: { comptes_total: l.length, comptes_actifs: actifs.length, comptes_desactives: l.length - actifs.length, verrouilles_24h: verr,
                 comptes_privilegies: priv.length, privilegies_inactifs: privInactifs, privilegies_mdp_sans_expiration: privSansExpiration,
-                inactifs_90j: inactifs, _pourquoi: pourquoi } };
+                inactifs_90j: inactifs, privilegies_inactifs_liste: privInactifsListe, _pourquoi: pourquoi } };
     } catch (e) {
         console.warn('[supext] comptes AD :', e.message);
         return { ...base, feu: 'gris', resume: "État inconnu : l'Active Directory ne répond pas au DSIHUB.", donnees_du: null, details: { source: 'indisponible' } };
