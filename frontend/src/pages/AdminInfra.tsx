@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Server, RefreshCw, PlugZap, Save, CheckCircle2, XCircle, Network, Globe } from 'lucide-react';
+import { Server, RefreshCw, PlugZap, Save, CheckCircle2, XCircle, Network, Globe, Activity } from 'lucide-react';
 
 interface InfraApi {
   key: string;
@@ -14,6 +14,84 @@ interface InfraApi {
   last_sync_at?: string | null;
   last_sync_status?: string | null;
   last_sync_count?: number | null;
+}
+
+// API Ville en haute disponibilité : serveurs de l'APM (principal + secours annoncés par l'APM), en temps réel.
+interface ServeurApm { url: string; nom?: string | null; nom_apm?: string | null; role: 'principal' | 'secours'; source: string; utilise: boolean; ok: boolean | null; ms?: number; version?: string; verifie_le?: string; erreur?: string | null; depuis?: string | null }
+interface EtatApm { configure: boolean; en_secours?: boolean; actif?: string; sonde_secondes?: number; backends?: ServeurApm[]; evenements?: { date: string; type: string; message: string }[] }
+
+function ApmHaPanel({ token }: { token: string | null }) {
+  const [d, setD] = useState<EtatApm | null>(null);
+  const [err, setErr] = useState('');
+  const [pause, setPause] = useState(false);
+  async function charger(sonder = false) {
+    try {
+      const res = await axios.get('/api/infra/apm-ha', { params: sonder ? { sonder: 1 } : undefined, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      setD(res.data); setErr('');
+    } catch (e: unknown) { setErr(axios.isAxiosError(e) && e.response?.data?.message ? String(e.response.data.message) : 'État des serveurs indisponible'); }
+  }
+  useEffect(() => {
+    const premier = setTimeout(() => { charger(true); }, 0);
+    if (pause) return () => clearTimeout(premier);
+    const t = setInterval(() => { if (!document.hidden) charger(); }, 5000);
+    return () => { clearTimeout(premier); clearInterval(t); };
+  }, [pause]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (d && !d.configure) return null;
+  const fmt = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '—');
+  return (
+    <section aria-labelledby="apm-ha-titre" style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #f1f5f9' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <h4 id="apm-ha-titre" style={{ margin: 0, fontSize: 14, fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6 }}><Activity size={15} /> Serveurs de l'API Ville — temps réel</h4>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" style={btnSmall} onClick={() => setPause(p => !p)}>{pause ? 'Reprendre' : 'Mettre en pause'}</button>
+          <button type="button" style={btnSmall} onClick={() => charger(true)}><RefreshCw size={13} /> Tester maintenant</button>
+        </div>
+      </div>
+      <p style={{ margin: '6px 0 10px', fontSize: 12, color: '#64748b' }}>
+        Les secours sont annoncés par l'APM lui-même (rien à saisir). Si le serveur principal ne répond plus, le hub passe seul par un secours
+        et revient au principal dès qu'il répond ; un mail ou une action Sophos n'est jamais envoyé deux fois. Actualisé toutes les 5 s.
+      </p>
+      {err && <div role="alert" style={{ color: '#991b1b', fontSize: 13 }}>{err}</div>}
+      {d?.en_secours && (
+        <div role="status" style={{ padding: '8px 12px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 13, marginBottom: 10 }}>
+          Le serveur principal de l'API Ville ne répond pas : le hub passe par le serveur de secours <strong>{d.actif}</strong>.
+        </div>
+      )}
+      {d?.backends && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <caption style={{ textAlign: 'left', fontSize: 0, height: 0, overflow: 'hidden' }}>Serveurs de l'API Ville</caption>
+          <thead>
+            <tr style={{ textAlign: 'left', color: '#64748b', fontSize: 11, textTransform: 'uppercase' }}>
+              <th scope="col" style={th}>Rôle</th><th scope="col" style={th}>Adresse</th><th scope="col" style={th}>État</th>
+              <th scope="col" style={{ ...th, textAlign: 'right' }}>Réponse</th><th scope="col" style={th}>Version</th><th scope="col" style={th}>Vérifié le</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.backends.map(b => (
+              <tr key={b.url} style={{ borderTop: '1px solid #f1f5f9' }}>
+                <td style={td}><strong>{b.role === 'principal' ? 'Principal' : 'Secours'}</strong>{(b.nom_apm || b.nom) && <div style={{ color: '#64748b', fontSize: 12 }}>{b.nom_apm || b.nom}</div>}</td>
+                <td style={td}><code style={{ wordBreak: 'break-all' }}>{b.url}</code><div style={{ color: '#94a3b8', fontSize: 12 }}>{b.source === 'configuration' ? 'saisi ci-dessus' : "annoncé par l'APM"}</div></td>
+                <td style={td}>
+                  <span style={{ ...pastille, ...(b.ok === null ? pastilleGrise : b.ok ? pastilleVerte : pastilleRouge) }}>{b.ok === null ? 'Non testé' : b.ok ? 'Disponible' : 'Indisponible'}</span>
+                  {b.utilise && <div style={{ fontSize: 12, fontWeight: 700, marginTop: 3 }}>Utilisé par le hub</div>}
+                  {!b.ok && b.erreur && <div style={{ fontSize: 12, color: '#64748b' }}>{b.erreur}{b.depuis ? ` depuis ${fmt(b.depuis)}` : ''}</div>}
+                </td>
+                <td style={{ ...td, textAlign: 'right' }}>{b.ms != null ? `${b.ms} ms` : '—'}</td>
+                <td style={td}>{b.version ? `v${b.version}` : '—'}</td>
+                <td style={td}>{fmt(b.verifie_le)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!!d?.evenements?.length && (
+        <div style={{ marginTop: 10, fontSize: 12, color: '#475569' }}>
+          <div style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: 11, color: '#64748b' }}>Derniers événements</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{d.evenements.slice(0, 6).map((e, i) => <li key={i}>{fmt(e.date)} — {e.message}</li>)}</ul>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null; onSaved: (a: InfraApi) => void }) {
@@ -156,6 +234,8 @@ function ApiCard({ api, token, onSaved }: { api: InfraApi; token: string | null;
         )}
       </div>
 
+      {form.key === 'apm_ai' && <ApmHaPanel token={token} />}
+
       {(form.last_sync_at || form.last_sync_status) && (
         <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #f1f5f9', fontSize: 13, color: '#64748b' }}>
           Dernière synchro : <strong>{form.last_sync_at ? new Date(form.last_sync_at).toLocaleString('fr-FR') : '—'}</strong>
@@ -239,3 +319,10 @@ const btnBase: React.CSSProperties = { display: 'inline-flex', alignItems: 'cent
 const btnPrimary: React.CSSProperties = { ...btnBase, background: 'linear-gradient(135deg, #2563eb, #4f46e5)', color: '#fff' };
 const btnSecondary: React.CSSProperties = { ...btnBase, background: '#fff', color: '#334155', border: '1.5px solid #e2e8f0' };
 const btnDanger: React.CSSProperties = { ...btnBase, background: '#fff', color: '#b91c1c', border: '1.5px solid #fecaca' };
+const btnSmall: React.CSSProperties = { ...btnBase, padding: '6px 10px', fontSize: 12, background: '#fff', color: '#334155', border: '1.5px solid #e2e8f0' };
+const th: React.CSSProperties = { padding: '6px 8px', fontWeight: 700 };
+const td: React.CSSProperties = { padding: '8px', verticalAlign: 'top' };
+const pastille: React.CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 700 };
+const pastilleVerte: React.CSSProperties = { background: '#dcfce7', color: '#166534' };
+const pastilleRouge: React.CSSProperties = { background: '#fee2e2', color: '#991b1b' };
+const pastilleGrise: React.CSSProperties = { background: '#f1f5f9', color: '#475569' };

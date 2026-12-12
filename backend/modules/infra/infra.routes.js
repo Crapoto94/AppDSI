@@ -12,6 +12,7 @@ router.use(authenticateJWT);
 
 // ── Définitions d'API externes ─────────────────────────────────────
 router.get('/apis',                authenticateAdmin, ctrl.listApis);
+router.get('/apm-ha',              authenticateAdmin, ctrl.apmHa);
 router.put('/apis/:key',           authenticateAdmin, ctrl.updateApi);
 router.post('/apis/:key/test',     authenticateAdmin, ctrl.testApi);
 

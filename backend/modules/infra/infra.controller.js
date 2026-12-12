@@ -22,6 +22,19 @@ function publicApi(raw) {
 }
 
 module.exports = {
+    // API Ville en haute disponibilité : état en temps réel des serveurs de l'APM (principal et secours annoncés
+    // par l'APM), lu dans shared/apm_ha.js. ?sonder=1 relance une vérification immédiate.
+    apmHa: async (req, res) => {
+        try {
+            const cfg = await pgDb.get('SELECT base_url FROM hub.infra_apis WHERE key = ?', ['apm_ai']);
+            if (!cfg?.base_url) return res.json({ configure: false });
+            const ha = require('../../shared/apm_ha');
+            await ha.serveurs(cfg.base_url);
+            if (req.query.sonder) await ha.sonder();
+            const g = ha.etat().find((x) => x.principal === new URL(cfg.base_url).origin) || ha.etat()[0];
+            res.json({ configure: true, sonde_secondes: 15, ...g });
+        } catch (e) { res.status(500).json({ message: e.message }); }
+    },
     // GET /api/infra/apis
     listApis: async (req, res) => {
         try {

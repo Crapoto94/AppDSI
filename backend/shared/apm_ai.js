@@ -14,6 +14,10 @@
  *        (tokensReceived pendant status='running' ; status='completed' -> response ; 'error' -> error)
  */
 const { pgDb } = require('./database');
+const { apmFetch } = require('./apm_ha');
+
+// Génération asynchrone : le suivi (query-progress) doit interroger le backend APM qui a démarré la génération.
+const backendDeRequete = new Map();
 
 async function getConfig() {
     const cfg = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['apm_ai']);
@@ -47,11 +51,12 @@ function describeFetchError(error) {
     return error?.message || String(error);
 }
 
-/** Exécute fetch(url, options) en remplaçant une erreur réseau bas niveau (TypeError
- * "fetch failed") par un message exploitable — laisse passer toute autre erreur telle quelle. */
-async function safeFetch(url, options) {
+/** Appel de l'APM (shared/apm_ha.js : bascule sur le secours si le principal ne répond pas) en remplaçant une
+ * erreur réseau bas niveau (TypeError "fetch failed") par un message exploitable — laisse passer toute autre erreur. */
+async function safeFetch(url, options, opts) {
     try {
-        return await fetch(url, options);
+        const u = new URL(url);
+        return await apmFetch(u.origin, u.pathname + u.search, options, opts);
     } catch (error) {
         throw new Error(`Impossible de contacter l'API IA (APM) (${url}) — ${describeFetchError(error)}`);
     }
@@ -164,6 +169,8 @@ async function queryAiAsync(prompt, model) {
         if (!data?.queryId) {
             throw new Error("L'API IA (APM) n'a pas renvoyé de queryId — endpoint /query-async peut-être indisponible sur cette version de l'APM");
         }
+        backendDeRequete.set(data.queryId, resp.apmBackend);
+        setTimeout(() => backendDeRequete.delete(data.queryId), 30 * 60 * 1000).unref?.();
         return data.queryId;
     } finally {
         clearTimeout(timer);
@@ -185,7 +192,7 @@ async function getQueryProgress(queryId) {
         const resp = await safeFetch(url, {
             headers: { [headerName]: cfg.api_key, Accept: 'application/json' },
             signal: ctrl.signal,
-        });
+        }, { backend: backendDeRequete.get(queryId) });
         const rawText = await resp.text();
         if (!resp.ok) {
             throw new Error(`HTTP ${resp.status} depuis l'API IA (APM)${rawText ? ' — ' + rawText.slice(0, 300) : ''}`);

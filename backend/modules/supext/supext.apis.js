@@ -93,6 +93,19 @@ async function listeCibles() {
         if (!base) continue;
         const s = SONDES_INFRA[c.key];
         cibles.push({ nom: c.label || c.key, groupe: 'API externes du hub', mesurer: () => (s ? s({ ...c, base_url: base }) : joignable(base)) });
+        // API Ville en haute disponibilité : chaque serveur de l'APM (principal, secours annoncés par l'APM), sans URL publiée.
+        if (c.key === 'apm_ai') {
+            const serveurs = await require('../../shared/apm_ha').serveurs(base).catch(() => []);
+            for (const b of serveurs) {
+                const nom = b.role === 'principal' ? 'API Ville — serveur principal' : `API Ville — serveur de secours${b.nom ? ` (${b.nom})` : ''}`;
+                cibles.push({ nom: `${nom}${b.utilise ? ' — utilisé' : ''}`, groupe: 'API Ville (haute disponibilité)', mesurer: async () => {
+                    const r = await sonde(`${b.url}/api/version`);
+                    if (!r.status) return { feu: 'rouge', etat: 'injoignable', detail: r.erreur, ms: r.ms };
+                    if (r.status >= 400) return { feu: 'rouge', etat: 'erreur_serveur', detail: `HTTP ${r.status}`, ms: r.ms };
+                    return { feu: 'vert', etat: 'disponible', detail: r.data?.version ? `v${r.data.version}` : null, ms: r.ms };
+                } });
+            }
+        }
     }
     // 2. API configurées par variable d'environnement.
     try {
