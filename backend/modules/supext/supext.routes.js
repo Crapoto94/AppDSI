@@ -28,6 +28,7 @@ const studioIrs = require('../../shared/studio_irs');
 const { mesurerApis } = require('./supext.apis');
 const { indicateursSi, IDS_SI } = require('./supext.si');
 const { indicateurTickets } = require('./supext.tickets');
+const { indicateursKpi, IDS_KPI } = require('./supext.kpi');
 
 const router = express.Router();
 
@@ -292,10 +293,11 @@ async function indicateurApis() {
 
 const ORDRE = { rouge: 3, orange: 2, gris: 1, vert: 0 };
 const tousLesIndicateurs = async () => {
-    const [reseau, irs, applis, api, si, tickets] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis(), indicateursSi(), indicateurTickets()]);
+    const [reseau, irs, applis, api, si, tickets, kpi] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis(), indicateursSi(), indicateurTickets(), indicateursKpi()]);
+    const k = Object.fromEntries(kpi.map((i) => [i.id, i]));
     // Ordre d'affichage : infrastructure, réseau, services, puis sécurité.
     const parId = Object.fromEntries(si.map((i) => [i.id, i]));
-    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.hyperviseur, parId.bases_de_donnees, parId.nas, parId.securite, tickets].filter(Boolean);
+    return [parId.serveurs, parId.postes, k.postes_nuit, reseau, ...irs, applis, api, k.certificats, parId.sauvegardes, parId.virtualisation, parId.hyperviseur, parId.bases_de_donnees, parId.nas, parId.securite, k.comptes_ad, tickets, k.fraicheur].filter(Boolean);
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
@@ -318,9 +320,10 @@ router.get('/sante/:id', async (req, res) => {
             : id === 'applications' ? [await indicateurApplications()]
             : id === 'api' ? [await indicateurApis()]
             : id === 'tickets' ? [await indicateurTickets()]
+            : IDS_KPI.includes(id) ? await indicateursKpi()
             : IDS_SI.includes(id) ? await indicateursSi() : await indicateursStudioIrs();
         const ind = indicateurs.find((i) => i.id === id);
-        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', 'internet', 'pare_feu', 'lan', 'applications', 'api', ...IDS_SI, 'tickets'] });
+        if (!ind) return res.status(404).json({ error: 'Indicateur inconnu', disponibles: ['reseau', 'internet', 'pare_feu', 'lan', 'applications', 'api', ...IDS_SI, 'tickets', ...IDS_KPI] });
         res.set('Cache-Control', 'no-store').json({ genere_le: new Date().toISOString(), ...ind });
     } catch (e) {
         console.error('[supext] /sante/:id :', e.message);

@@ -565,4 +565,4 @@ async function indicateursSi() {
     }
 }
 
-module.exports = { indicateursSi, IDS_SI: Object.keys(CALCULS) };
+module.exports = { indicateursSi, IDS_SI: Object.keys(CALCULS), lire, estServeur };
