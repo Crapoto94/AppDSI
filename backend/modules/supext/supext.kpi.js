@@ -8,7 +8,8 @@
  * Publiés : des nombres et des listes sans adresse IP ni numéro de série. Pour les comptes AD : des nombres,
  * et le nom des seuls comptes à privilèges inutilisés (demande de la DSI, 12/12/2026 ; mode expert de Supext). Pour les certificats d'agents, ni nom ni
  * e-mail du bénéficiaire : le produit, le service et la date d'expiration.
- * Postes hors horaires : nom du poste, usager GLPI, lieu (choix de la DSI, 12/12/2026).
+ * Postes hors horaires : nom du poste, usager GLPI, lieu et adresse mail de l'usager (choix de la DSI, 12/12/2026 ;
+ * listes nominatives affichées et exportables en mode expert seulement).
  */
 const tls = require('tls');
 const net = require('net');
@@ -200,13 +201,44 @@ const attributions = memo(30 * 60000, async () => {
         const glpi = require('../parc/glpi-client');
         const l = await glpi.getAll('Computer');
         return { source: 'GLPI (direct)', parNom: new Map(l.map((c) => [String(c.name || '').toUpperCase(),
-            { usager: propre(c.users_id) || propre(c.contact), lieu: propre(c.locations_id), service: propre(c.groups_id) }])) };
+            { usager: propre(c.users_id) || propre(c.contact), contact: propre(c.contact), lieu: propre(c.locations_id), service: propre(c.groups_id) }])) };
     } catch (e) {
         console.warn('[supext] GLPI direct indisponible, copie du hub :', e.message);
         const l = await pgDb.all("SELECT upper(raw->>'name') n, raw->>'contact' c, raw->>'users_id' u, raw->>'locations_id' l, raw->>'groups_id' g FROM hub_parc.items WHERE itemtype = 'Computer'").catch(() => []);
-        return { source: 'copie GLPI du DSIHUB', parNom: new Map(l.map((r) => [r.n, { usager: propre(r.c) || propre(r.u), lieu: propre(r.l), service: propre(r.g) }])) };
+        return { source: 'copie GLPI du DSIHUB', parNom: new Map(l.map((r) => [r.n, { usager: propre(r.u) || propre(r.c), contact: propre(r.c), lieu: propre(r.l), service: propre(r.g) }])) };
     }
 });
+
+// ── Adresse mail d'un usager GLPI : table des usagers du hub, puis AD (identifiant ou nom complet),
+//    puis déduction « login@IVRY » → login@domaine. Les comptes des écoles n'ont pas d'adresse Ville.
+const sansAccent = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim();
+const cleNom = (v) => sansAccent(v).split(/\s+/).filter(Boolean).sort().join(' ');
+
+async function indexMails() {
+    const parCle = new Map();
+    for (const u of await pgDb.all('SELECT key, email FROM hub_parc.usagers WHERE email IS NOT NULL').catch(() => [])) parCle.set(`k:${String(u.key).toLowerCase()}`, u.email);
+    try {
+        for (const c of await comptesAdBruts()) {
+            if (!c.mail) continue;
+            if (c.sAMAccountName) parCle.set(`s:${String(c.sAMAccountName).toLowerCase()}`, c.mail);
+            if (c.displayName) parCle.set(`n:${cleNom(c.displayName)}`, c.mail);
+            if (c.sn && c.givenName) parCle.set(`n:${cleNom(`${c.sn} ${c.givenName}`)}`, c.mail);
+        }
+    } catch { /* AD indisponible : table du hub et déduction seulement */ }
+    return parCle;
+}
+
+function mailDe(index, ...valeurs) {
+    const { deriveEmailFromUsager } = require('../../shared/ad_helper');
+    for (const v of valeurs.filter(Boolean)) {
+        const s = String(v).trim();
+        const m = index.get(`k:${s.toLowerCase()}`) || (s.includes('@') ? index.get(`s:${s.split('@')[0].toLowerCase()}`) : index.get(`s:${s.toLowerCase()}`))
+            || index.get(`n:${cleNom(s)}`);
+        if (m) return m;
+    }
+    for (const v of valeurs.filter(Boolean)) { const d = deriveEmailFromUsager(v); if (d) return d; }
+    return null;
+}
 
 async function postesNuit(si) {
     const base = { id: 'postes_nuit', libelle: 'Postes allumés hors horaires', source: 'studio_irs' };
@@ -221,12 +253,13 @@ async function postesNuit(si) {
                 donnees_du: d.lu_le, details: { heures_ouvrees: true, postes_allumes: allumes.length, parc_total: parc.length, ville: allumes.length - ecoles, ecoles,
                     _pourquoi: [] } };
         }
-        const a = await attributions();
+        const [a, mails] = await Promise.all([attributions(), indexMails()]);
         const liste = allumes.map((x) => {
             const k = String(x.hostname || '').toUpperCase();
             const g = a.parNom.get(k) || a.parNom.get(k.split('.')[0]) || {};
             // Pas de feu par poste : un poste allumé n'est pas en défaut à lui seul ; le feu suit la part du parc.
-            return { nom: x.hostname, groupe: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || 'sans usager GLPI', lieu: g.lieu || null };
+            return { nom: x.hostname, groupe: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || 'sans usager GLPI', lieu: g.lieu || null,
+                email: g.usager ? mailDe(mails, g.usager, g.contact) : null };
         }).sort((p, q) => q.groupe.localeCompare(p.groupe) || String(p.nom).localeCompare(String(q.nom)));
         const pctParc = parc.length ? Math.round((liste.length / parc.length) * 1000) / 10 : 0;
         const feu = pctParc >= NUIT_ROUGE_PCT ? 'rouge' : pctParc >= NUIT_ORANGE_PCT ? 'orange' : 'vert';
@@ -256,7 +289,7 @@ function lireComptesAd(cfg) {
         client.bind(cfg.bind_dn, cfg.bind_password, (e) => {
             if (e) return fin(e);
             client.search(cfg.base_dn, { scope: 'sub', filter: '(&(objectCategory=person)(objectClass=user))', paged: { pageSize: 500, pagePause: false },
-                attributes: ['sAMAccountName', 'userAccountControl', 'lockoutTime', 'lastLogonTimestamp', 'adminCount', 'whenCreated', 'pwdLastSet'] }, (e2, r) => {
+                attributes: ['sAMAccountName', 'mail', 'displayName', 'sn', 'givenName', 'userAccountControl', 'lockoutTime', 'lastLogonTimestamp', 'adminCount', 'whenCreated', 'pwdLastSet'] }, (e2, r) => {
                 if (e2) return fin(e2);
                 r.on('searchEntry', (en) => { const c = flattenLDAPEntry(en); if (c) out.push(c); });
                 r.on('error', (x) => (x && x.name === 'SizeLimitExceededError' ? fin() : fin(x)));
