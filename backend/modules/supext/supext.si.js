@@ -479,7 +479,10 @@ function hyperviseur({ vsphere: v, lu_le }) {
         if (cpu >= HYP_CHARGE_PCT) { f = pire(f, 'orange'); motifs.push(`CPU à ${cpu} %`); }
         if (ram >= HYP_CHARGE_PCT) { f = pire(f, 'orange'); motifs.push(`RAM à ${ram} %`); }
         return { nom: court(h.name), modele: h.model || null, cluster: h.cluster || 'hors cluster (témoin)', feu: f,
-            etat: motifs.join(', ') || 'normal', cpu_pct: cpu, ram_pct: ram, ram_go: Math.round((h.memory_mb || 0) / 1024),
+            etat: motifs.join(', ') || 'normal', cpu_pct: cpu, ram_pct: ram,
+            cpu_coeurs: h.cpu_cores || null, cpu_ghz: h.cpu_cores && h.cpu_mhz ? Math.round(h.cpu_cores * h.cpu_mhz / 100) / 10 : null,
+            ram_utilisee_go: Math.round((h.memory_usage_mb || 0) / 1024), ram_go: Math.round((h.memory_mb || 0) / 1024),
+            vm: (v.vms || []).filter((x) => x.host === h.name && x.power_state === 'powered_on').length,
             derniere_mesure: h.synced_at || null };
     }).sort((a, b) => RANG[b.feu] - RANG[a.feu] || a.nom.localeCompare(b.nom, 'fr'));
     for (const n of noeuds.filter((x) => x.feu !== 'vert')) monte(n.feu, `${n.nom} : ${n.etat}`);
