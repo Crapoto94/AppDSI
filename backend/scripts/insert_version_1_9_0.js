@@ -3,13 +3,7 @@ const { pool } = require('../shared/database');
 const VERSION = '1.9.0';
 
 const changes = [
-  "<p><strong>Version 1.9</strong> — supervision externe Supext, nouvel outil Del-Ivry (BETA) dans le MagApp, cartographie du SI dans le Hub, tickets plus guidés (qualification, appels, prise en main à distance), méthode projets et pauses jeux en réunion de service.</p>",
-
-  "### Supervision externe Supext (nouveau)",
-  "• Le DSIHUB publie les feux de santé du SI pour Supext, tableau de bord hébergé hors du SI (supext.fbc.fr) qui reste consultable quand l'interne est tombé",
-  "• Accès par une clé de périmètre « supext » uniquement, en lecture seule, via le relais DMZ ; agrégats sans adresse IP ni numéro de série",
-  "• Indicateurs : réseau (switchs en direct), accès Internet, pare-feu, boucles, applications, API du hub, serveurs, postes, sauvegardes Veeam ONE, virtualisation, hyperviseur vSphere par nœud, bases de données, NAS, sécurité, certificats, comptes AD, postes allumés hors horaires, tickets",
-  "• « Pourquoi » de chaque feu, chiffres par parc Ville / Écoles pour les courbes, listes nominatives réservées au mode expert de Supext",
+  "<p><strong>Version 1.9</strong> — nouvel outil Del-Ivry (BETA) dans le MagApp, cartographie du SI dans le Hub, tickets plus guidés (qualification, appels, prise en main à distance), méthode projets et pauses jeux en réunion de service.</p>",
 
   "### Del-Ivry dans le MagApp (nouveau, BETA)",
   "• Ménage et repérage des données sensibles (RGPD) dans la boîte mail, sur l'ordinateur et dans le lecteur I:",
