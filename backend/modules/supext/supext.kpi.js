@@ -36,6 +36,10 @@ function memo(ms, fn) {
 const CERT_ORANGE_J = 30, CERT_ROUGE_J = 7, CERT_LE_ORANGE_J = 10, CERT_ABANDON_J = 30;
 // Domaines de la Ville : seuls leurs certificats colorent (un site tiers du catalogue ne dépend pas de la DSI).
 const NOS_DOMAINES = (env('SUPEXT_DOMAINES') || 'ivry94.fr,ivry.local').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+// Sites écartés du KPI à la demande de la DSI (12/12/2026) : alertes erronées. Ajout possible par
+// SUPEXT_CERTS_IGNORES (noms d'hôte séparés par des virgules).
+const CERTS_IGNORES = ['espaceconservatoire.ivry94.fr', 'pelehas-test.ivry.local', ...env('SUPEXT_CERTS_IGNORES').split(',')]
+    .map((h) => h.trim().toLowerCase()).filter(Boolean);
 const estANous = (h) => !h || net.isIP(h) || NOS_DOMAINES.some((d) => h.toLowerCase() === d || h.toLowerCase().endsWith(`.${d}`));
 const echeance = (j) => (j < 0 ? `expiré depuis ${-j} j` : j === 0 ? "expire dans moins d'un jour" : `expire dans ${j} j`);
 
@@ -69,7 +73,7 @@ async function ciblesTls() {
             if (!parHote.get(k).noms.includes(c.nom)) parHote.get(k).noms.push(c.nom);
         } catch { /* URL invalide */ }
     }
-    return [...parHote.values()].slice(0, 120);
+    return [...parHote.values()].filter((c) => !CERTS_IGNORES.includes(c.hote.toLowerCase())).slice(0, 120);
 }
 
 function lireCertificat({ hote, port }) {
