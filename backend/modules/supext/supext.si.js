@@ -220,6 +220,8 @@ function sauvegardes({ resume: r, veeam, lu_le }) {
             vm_sans_sauvegarde_recente: enRetard, alarmes_veeam: alarmes,
             jobs_en_echec: jobsKo.map((j) => ({ nom: j.name, etat: j.status, dernier_passage: j.last_run_at || null, feu: 'rouge' })),
             ...irs,
+            _surcharge: { feu_base: !jobs.length && !vms.length ? 'gris' : jobsAvert.length ? 'orange' : 'vert',
+                listes: ['vm_sans_sauvegarde_recente', 'alarmes_veeam', 'jobs_en_echec'] },
         },
     };
 }
@@ -329,7 +331,8 @@ function nas({ synology, connecteurs, lu_le }) {
     if (n('orange').length) parts.push(`${n('orange').length} à surveiller (${n('orange').map((x) => x.nom).join(', ')})`);
     return {
         ...base, feu, resume: parts.join(' · '),
-        details: { nas_total: liste.length, nas_ok: n('vert').length, nas_a_surveiller: n('orange').length, nas_en_defaut: n('rouge').length, nas: liste },
+        details: { nas_total: liste.length, nas_ok: n('vert').length, nas_a_surveiller: n('orange').length, nas_en_defaut: n('rouge').length, nas: liste,
+            _surcharge: { feu_base: 'vert', listes: ['nas'] } },
     };
 }
 
@@ -368,7 +371,7 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
         d.incidents_critiques_liste = incidents
             .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
             .slice(0, 20)
-            .map((i) => ({ nom: titreIncident(i, parId), feu: 'rouge', etat: ETAT_INCIDENT[i.status] || i.status,
+            .map((i) => ({ ref: i.id, nom: titreIncident(i, parId), feu: 'rouge', etat: ETAT_INCIDENT[i.status] || i.status,
                 ouvert_le: i.created_at || null, source: i.source === 'siem_event' ? 'SIEM' : i.source === 'alert' ? 'alerte' : i.source || null }));
     }
     if (vulns) {
@@ -385,6 +388,8 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     }
     // Rouge : incident critique ouvert ou événement SIEM critique. Orange : alerte critique active.
     const feu = d.incidents_critiques || d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert';
+    // Pour les faux positifs déclarés dans Supext : feu hors incidents, et liste qui le pilote.
+    if (incidents) d._surcharge = { feu_base: d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert', listes: ['incidents_critiques_liste'] };
     const parts = [];
     if (d.incidents_critiques) parts.push(`${d.incidents_critiques} incident(s) de sécurité critique(s)`);
     parts.push(`${d.alertes_critiques} alertes critiques`, `${d.vulnerabilites_critiques} vulnérabilités critiques`, `conformité ${d.score_conformite} %`);
