@@ -276,13 +276,33 @@ function sauvegardes({ resume: r, veeam, lu_le }) {
     };
 }
 
+/** Conteneurs du dernier relevé de chaque hôte : un conteneur recréé laisse dans Studio IRS une ligne
+ *  « fantôme » (ancien identifiant, plus jamais revue) qu'il ne faut pas compter ; par nom, le plus récent. */
+function conteneursActuels(liste) {
+    if (!Array.isArray(liste)) return null;
+    const t = (c) => Date.parse(c.last_seen_at || c.updated_at || '') || 0;
+    const dernier = new Map();
+    for (const c of liste) dernier.set(c.host_id ?? c.hostname, Math.max(dernier.get(c.host_id ?? c.hostname) || 0, t(c)));
+    const parNom = new Map();
+    for (const c of liste) {
+        const max = dernier.get(c.host_id ?? c.hostname) || 0;
+        if (max && t(c) < max - 15 * 60000) continue;
+        const k = `${c.host_id ?? c.hostname}/${c.name}`;
+        if (!parNom.has(k) || t(c) > t(parNom.get(k))) parNom.set(k, c);
+    }
+    return [...parNom.values()];
+}
+
 function virtualisation({ resume: r, lu_le, conteneurs }) {
     const vms = nb(r.vsphere?.vms_total), off = nb(r.vsphere?.vms_off);
-    const ct = nb(r.docker?.total), run = nb(r.docker?.running), stop = nb(r.docker?.stopped), ko = nb(r.docker?.unhealthy);
+    const ct = nb(r.docker?.total), run = nb(r.docker?.running), stop = nb(r.docker?.stopped);
+    const actuels = conteneursActuels(conteneurs);
+    const malades = actuels ? actuels.filter((c) => c.health === 'unhealthy' || /\(unhealthy\)/.test(c.status || ''))
+        .map((c) => ({ nom: c.name, hote: c.hostname || null, etat: c.status || 'unhealthy', feu: 'orange' })) : null;
+    // La liste (fantômes écartés) fait foi ; à défaut, le compteur du résumé Studio IRS.
+    const ko = malades ? malades.length : nb(r.docker?.unhealthy);
     // Une VM ou un conteneur arrêté peut l'être volontairement : seuls les conteneurs « unhealthy » colorent.
     const feu = !vms && !ct ? 'gris' : ko ? 'orange' : 'vert';
-    const malades = conteneurs ? conteneurs.filter((c) => c.health === 'unhealthy')
-        .map((c) => ({ nom: c.name, hote: c.hostname || null, etat: c.status || 'unhealthy', feu: 'orange' })) : null;
     const parts = [`${vms - off}/${vms} VM allumées`, `${run}/${ct} conteneurs actifs`];
     if (ko) parts.push(`${ko} conteneur(s) en mauvaise santé`);
     return {
