@@ -44,8 +44,9 @@ async function lire() {
             const conteneurs = await facultatif('read/docker/containers');
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
             const veeam = await lireVeeam(row, Array.isArray(connecteurs) ? connecteurs : []);
+            const vsphere = await lireVsphere(row, Array.isArray(connecteurs) ? connecteurs : []);
             cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null,
-                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], veeam,
+                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], veeam, vsphere,
                 conteneurs: Array.isArray(conteneurs) ? conteneurs : null, ...listes };
             return cache;
         })().finally(() => { enCours = null; });
@@ -67,6 +68,22 @@ async function lireVeeam(row, connecteurs) {
     }
     veeamCache = { at: Date.now(), data: data && Array.isArray(data.jobs) ? data : null };
     return veeamCache.data;
+}
+
+// Inventaire vSphere (nœuds, clusters, datastores, VM) : relu toutes les 60 s ; null si illisible.
+let vsphereCache = null;
+async function lireVsphere(row, connecteurs) {
+    if (vsphereCache && Date.now() - vsphereCache.at < LISTES_MS) return vsphereCache.data;
+    const c = connecteurs.find((x) => x.type === 'vsphere' && x.enabled !== false);
+    let data = null;
+    if (c) {
+        data = await studioIrs.read(row, `read/connectors/${c.id}/vsphere/inventory`).catch((e) => {
+            console.warn('[supext] Studio IRS inventaire vSphere illisible :', e.message);
+            return null;
+        });
+    }
+    vsphereCache = { at: Date.now(), data: data && Array.isArray(data.hosts) ? data : null };
+    return vsphereCache.data;
 }
 
 // Listes de sécurité : plus lourdes (jusqu'à 500 vulnérabilités), relues toutes les 60 s.
@@ -440,8 +457,77 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     return { id: 'securite', libelle: 'Sécurité', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le, details: d };
 }
 
-const CALCULS = { serveurs, postes, sauvegardes, virtualisation, bases_de_donnees: basesDeDonnees, nas, securite };
-const LIBELLES = { serveurs: 'Serveurs', postes: 'Postes de travail', sauvegardes: 'Sauvegardes', virtualisation: 'Virtualisation et conteneurs', bases_de_donnees: 'Bases de données', nas: 'NAS (stockage)', securite: 'Sécurité' };
+// Hyperviseur (vSphere / VxRail) : nœuds, clusters, charge, datastores.
+// Rouge : nœud déconnecté ou éteint, datastore plein (≥ 95 %). Orange : nœud chargé (CPU ou RAM ≥ 90 %),
+// datastore ≥ 85 %, HA ou DRS désactivé, cluster qui ne tient plus la perte d'un nœud (RAM), relevé ancien.
+const HYP_CHARGE_PCT = Number(process.env.SUPEXT_HYP_CHARGE_PCT) || 90;
+const HYP_DS_ORANGE = Number(process.env.SUPEXT_HYP_DS_ORANGE) || 85;
+const HYP_DS_ROUGE = Number(process.env.SUPEXT_HYP_DS_ROUGE) || 95;
+const court = (n) => String(n || '').split('.')[0];
+function hyperviseur({ vsphere: v, lu_le }) {
+    const base = { id: 'hyperviseur', libelle: 'Hyperviseur', source: 'studio_irs', donnees_du: lu_le };
+    if (!v) return { ...base, feu: 'gris', resume: "État inconnu : l'inventaire vSphere de Studio IRS est illisible.", details: { source: 'indisponible' } };
+    const pq = [];
+    let feu = 'vert';
+    const monte = (f, raison) => { feu = pire(feu, f); pq.push(raison); };
+    const noeuds = v.hosts.map((h) => {
+        const cpu = h.cpu_cores && h.cpu_mhz ? pct(h.cpu_usage_mhz, h.cpu_cores * h.cpu_mhz) : null;
+        const ram = h.memory_mb ? pct(h.memory_usage_mb, h.memory_mb) : null;
+        let f = 'vert'; const motifs = [];
+        if (h.connection_state !== 'connected') { f = 'rouge'; motifs.push(`nœud ${h.connection_state || 'déconnecté'}`); }
+        else if (h.power_state && h.power_state !== 'powered_on') { f = 'rouge'; motifs.push(`nœud ${h.power_state}`); }
+        if (cpu >= HYP_CHARGE_PCT) { f = pire(f, 'orange'); motifs.push(`CPU à ${cpu} %`); }
+        if (ram >= HYP_CHARGE_PCT) { f = pire(f, 'orange'); motifs.push(`RAM à ${ram} %`); }
+        return { nom: court(h.name), modele: h.model || null, cluster: h.cluster || 'hors cluster (témoin)', feu: f,
+            etat: motifs.join(', ') || 'normal', cpu_pct: cpu, ram_pct: ram, ram_go: Math.round((h.memory_mb || 0) / 1024),
+            derniere_mesure: h.synced_at || null };
+    }).sort((a, b) => RANG[b.feu] - RANG[a.feu] || a.nom.localeCompare(b.nom, 'fr'));
+    for (const n of noeuds.filter((x) => x.feu !== 'vert')) monte(n.feu, `${n.nom} : ${n.etat}`);
+    const datastores = (v.datastores || []).map((d) => {
+        const p = d.capacity_gb ? pct(d.capacity_gb - d.free_gb, d.capacity_gb) : null;
+        const f = p >= HYP_DS_ROUGE ? 'rouge' : p >= HYP_DS_ORANGE ? 'orange' : 'vert';
+        return { nom: d.name, type: d.ds_type || null, capacite_to: Math.round((d.capacity_gb || 0) / 102.4) / 10, remplissage_pct: p, feu: f };
+    }).sort((a, b) => b.capacite_to - a.capacite_to);
+    for (const d of datastores.filter((x) => x.feu !== 'vert')) monte(d.feu, `datastore ${d.nom} plein à ${d.remplissage_pct} %`);
+    // Par cluster : HA, DRS, et marge pour perdre un nœud (la RAM utilisée doit tenir sur les autres nœuds).
+    const clusters = (v.clusters || []).map((c) => {
+        const hs = v.hosts.filter((h) => h.cluster === c.name && h.connection_state === 'connected');
+        const totale = hs.reduce((s, h) => s + (h.memory_mb || 0), 0), utilisee = hs.reduce((s, h) => s + (h.memory_usage_mb || 0), 0);
+        const plusGros = Math.max(0, ...hs.map((h) => h.memory_mb || 0));
+        const margeGo = Math.round((totale - plusGros - utilisee) / 1024);
+        const cpuTot = hs.reduce((s, h) => s + (h.cpu_cores || 0) * (h.cpu_mhz || 0), 0), cpuUt = hs.reduce((s, h) => s + (h.cpu_usage_mhz || 0), 0);
+        let f = 'vert'; const motifs = [];
+        if (c.ha_enabled === false) { f = 'orange'; motifs.push('HA désactivée'); }
+        if (c.drs_enabled === false) { f = 'orange'; motifs.push('DRS désactivé'); }
+        if (hs.length > 1 && margeGo < 0) { f = 'orange'; motifs.push(`ne tient plus la perte d'un nœud (il manque ${-margeGo} Go de RAM)`); }
+        return { nom: c.name, noeuds: c.num_hosts ?? hs.length, ha: c.ha_enabled !== false, drs: c.drs_enabled !== false,
+            cpu_pct: pct(cpuUt, cpuTot), ram_pct: pct(utilisee, totale), marge_perte_noeud_go: margeGo, feu: f, etat: motifs.join(', ') || 'normal' };
+    });
+    for (const c of clusters.filter((x) => x.feu !== 'vert')) monte(c.feu, `cluster ${c.nom} : ${c.etat}`);
+    const releve = v.hosts.map((h) => h.synced_at).filter(Boolean).sort().pop();
+    if (!releve || Date.now() - new Date(releve).getTime() > 3600 * 1000) monte('orange', `inventaire vSphere non relevé depuis ${releve ? String(releve).slice(0, 16).replace('T', ' ') : 'toujours'}`);
+    const vms = v.vms || [], allumees = vms.filter((x) => x.power_state === 'powered_on').length;
+    const snaps = vms.filter((x) => x.snapshot_count > 0).length;
+    const ok = noeuds.filter((n) => n.feu !== 'rouge').length;
+    const c0 = clusters[0];
+    const vsan = datastores.find((d) => /vsan/i.test(d.type || ''));
+    const parts = [`${ok}/${noeuds.length} nœuds opérationnels`];
+    if (c0) parts.push(`cluster ${c0.ha ? 'HA' : 'sans HA'}${c0.drs ? ' + DRS' : ''} · CPU ${c0.cpu_pct} % · RAM ${c0.ram_pct} %`);
+    if (vsan) parts.push(`vSAN ${vsan.remplissage_pct} %`);
+    parts.push(`${allumees}/${vms.length} VM allumées`);
+    return {
+        ...base, feu, resume: parts.join(' · '), donnees_du: releve || lu_le,
+        details: {
+            noeuds_total: noeuds.length, noeuds_operationnels: ok, clusters_total: clusters.length,
+            cpu_cluster_pct: c0?.cpu_pct ?? null, ram_cluster_pct: c0?.ram_pct ?? null, marge_perte_noeud_go: c0?.marge_perte_noeud_go ?? null,
+            vsan_pct: vsan?.remplissage_pct ?? null, vm_total: vms.length, vm_allumees: allumees, vm_eteintes: vms.length - allumees,
+            vm_avec_snapshot: snaps, noeuds, clusters, datastores, _pourquoi: pq,
+        },
+    };
+}
+
+const CALCULS = { serveurs, postes, sauvegardes, virtualisation, hyperviseur, bases_de_donnees: basesDeDonnees, nas, securite };
+const LIBELLES = { serveurs: 'Serveurs', postes: 'Postes de travail', sauvegardes: 'Sauvegardes', virtualisation: 'Virtualisation et conteneurs', hyperviseur: 'Hyperviseur', bases_de_donnees: 'Bases de données', nas: 'NAS (stockage)', securite: 'Sécurité' };
 
 /** Indicateurs de la vue globale ; tous gris si Studio IRS ne répond pas. */
 async function indicateursSi() {

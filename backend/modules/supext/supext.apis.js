@@ -84,6 +84,9 @@ const SONDES_INFRA = {
 
 async function listeCibles() {
     const cibles = [];
+    // 0. Le DSIHUB lui-même (son API, lue en local : même conteneur).
+    const port = process.env.PORT || 3001;
+    cibles.push({ nom: 'API du DSIHUB', groupe: 'DSIHUB', mesurer: () => lecture(`http://127.0.0.1:${port}/api/health`, {}) });
     // 1. API externes déclarées dans le hub (dynamique).
     let infra = [];
     try { infra = await pgDb.all('SELECT * FROM hub.infra_apis WHERE enabled IS NOT FALSE ORDER BY label, key'); }
@@ -92,7 +95,7 @@ async function listeCibles() {
         const base = sansSlash(c.base_url || (c.key === 'studio_irs' ? env('STUDIO_IRS_URL') : ''));
         if (!base) continue;
         const s = SONDES_INFRA[c.key];
-        cibles.push({ nom: c.label || c.key, groupe: 'API externes du hub', mesurer: () => (s ? s({ ...c, base_url: base }) : joignable(base)) });
+        cibles.push({ nom: c.label || c.key, groupe: c.key === 'apm_ai' ? 'API Ville' : 'API externes', mesurer: () => (s ? s({ ...c, base_url: base }) : joignable(base)) });
         // API Ville en haute disponibilité : chaque serveur de l'APM (principal, secours annoncés par l'APM), sans URL publiée.
         if (c.key === 'apm_ai') {
             const serveurs = await require('../../shared/apm_ha').serveurs(base).catch(() => []);

@@ -269,11 +269,13 @@ async function indicateurApplications() {
     };
 }
 
-// ── API définies dans le DSIHUB ─────────────────────────────────────────────
+// ── API : le DSIHUB lui-même, l'API Ville, les API métier et les API externes ───
+const GROUPES_API = ['DSIHUB', 'API Ville', 'API Ville (haute disponibilité)', 'API métier', 'API externes', 'Applications vibecodées'];
 async function indicateurApis() {
-    const base = { id: 'api', libelle: 'API du DSIHUB', source: 'dsihub' };
+    const base = { id: 'api', libelle: 'API', source: 'dsihub' };
+    const rangGroupe = (g) => { const i = GROUPES_API.indexOf(g); return i < 0 ? 99 : i; };
     const apis = (await mesurerApis()).slice()
-        .sort((a, b) => (ORDRE[b.feu] - ORDRE[a.feu]) || a.groupe.localeCompare(b.groupe) || a.nom.localeCompare(b.nom, 'fr'));
+        .sort((a, b) => (ORDRE[b.feu] - ORDRE[a.feu]) || rangGroupe(a.groupe) - rangGroupe(b.groupe) || a.nom.localeCompare(b.nom, 'fr'));
     if (!apis.length) return { ...base, feu: 'gris', resume: 'Aucune API configurée dans le DSIHUB.', donnees_du: null, details: { apis: [] } };
     const n = (f) => apis.filter((a) => a.feu === f).length;
     const noms = (f) => apis.filter((a) => a.feu === f).map((a) => a.nom).join(', ');
@@ -293,7 +295,7 @@ const tousLesIndicateurs = async () => {
     const [reseau, irs, applis, api, si, tickets] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis(), indicateursSi(), indicateurTickets()]);
     // Ordre d'affichage : infrastructure, réseau, services, puis sécurité.
     const parId = Object.fromEntries(si.map((i) => [i.id, i]));
-    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.bases_de_donnees, parId.nas, parId.securite, tickets].filter(Boolean);
+    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.hyperviseur, parId.bases_de_donnees, parId.nas, parId.securite, tickets].filter(Boolean);
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
