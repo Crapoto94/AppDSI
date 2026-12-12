@@ -29,9 +29,15 @@ async function lire() {
         enCours = (async () => {
             const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
             if (!row || row.enabled === false) throw new Error("Studio IRS n'est pas activé (Admin → API externes)");
-            const [resume, hotes, listes] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row)]);
+            // Liste détaillée des bases : le compteur du résumé compte aussi les bases désactivées
+            // dans Studio IRS (une base désactivée en échec y apparaît « down »). En cas d'échec, null.
+            const bases = studioIrs.read(row, 'read/database/instances').catch((e) => {
+                console.warn('[supext] Studio IRS read/database/instances illisible :', e.message);
+                return null;
+            });
+            const [resume, hotes, listes, instances] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row), bases]);
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
-            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, ...listes };
+            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null, ...listes };
             return cache;
         })().finally(() => { enCours = null; });
     }
@@ -158,14 +164,26 @@ function virtualisation({ resume: r, lu_le }) {
     };
 }
 
-function basesDeDonnees({ resume: r, lu_le }) {
-    const t = nb(r.databases?.total), down = nb(r.databases?.down);
-    return {
-        id: 'bases_de_donnees', libelle: 'Bases de données', source: 'studio_irs',
-        feu: !t ? 'gris' : down ? 'rouge' : 'vert',
-        resume: `${t - down}/${t} bases joignables${down ? ` · ${down} injoignable(s)` : ''}`, donnees_du: lu_le,
-        details: { total: t, joignables: t - down, injoignables: down },
-    };
+function basesDeDonnees({ resume: r, instances, lu_le }) {
+    const base = { id: 'bases_de_donnees', libelle: 'Bases de données', source: 'studio_irs', donnees_du: lu_le };
+    if (!instances) {
+        // Repli sur le compteur du résumé (qui compte aussi les bases désactivées).
+        const t = nb(r.databases?.total), down = nb(r.databases?.down);
+        return { ...base, feu: !t ? 'gris' : down ? 'rouge' : 'vert',
+            resume: `${t - down}/${t} bases joignables${down ? ` · ${down} injoignable(s)` : ''}`,
+            details: { total: t, joignables: t - down, injoignables: down } };
+    }
+    // Une base désactivée dans Studio IRS n'est plus surveillée : elle n'est ni comptée ni en défaut.
+    const actives = instances.filter((i) => i.enabled !== false);
+    const desactivees = instances.length - actives.length;
+    const ko = actives.filter((i) => i.up !== true)
+        .map((i) => ({ nom: i.name, type: i.type || null, feu: 'rouge', derniere_mesure: i.collected_at || null }));
+    const t = actives.length;
+    const parts = [`${t - ko.length}/${t} bases joignables`];
+    if (ko.length) parts.push(`${ko.length} injoignable(s) (${ko.map((b) => b.nom).join(', ')})`);
+    if (desactivees) parts.push(`${desactivees} désactivée(s) dans Studio IRS (non surveillée(s))`);
+    return { ...base, feu: !t ? 'gris' : ko.length ? 'rouge' : 'vert', resume: parts.join(' · '),
+        details: { total: t, joignables: t - ko.length, injoignables: ko.length, desactivees, bases_injoignables: ko } };
 }
 
 function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
