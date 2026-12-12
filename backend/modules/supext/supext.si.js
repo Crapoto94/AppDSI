@@ -41,10 +41,12 @@ async function lire() {
                 return null;
             });
             const [resume, hotes, listes, instances, synology, connecteurs] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row), bases, facultatif('read/synology'), facultatif('read/connectors')]);
+            const conteneurs = await facultatif('read/docker/containers');
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
             const veeam = await lireVeeam(row, Array.isArray(connecteurs) ? connecteurs : []);
             cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null,
-                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], veeam, ...listes };
+                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], veeam,
+                conteneurs: Array.isArray(conteneurs) ? conteneurs : null, ...listes };
             return cache;
         })().finally(() => { enCours = null; });
     }
@@ -131,13 +133,21 @@ function serveurs({ hotes, lu_le }) {
     return {
         id: 'serveurs', libelle: 'Serveurs', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
         details: { total: srv.length, en_ligne: srv.length - hors.length, hors_ligne: hors.length, pct_en_ligne: pct(srv.length - hors.length, srv.length),
-            windows: parOs('windows'), linux: parOs('linux'), serveurs_hors_ligne: hors },
+            windows: parOs('windows'), linux: parOs('linux'), serveurs_hors_ligne: hors,
+            _pourquoi: recents.length ? [`Serveur(s) tombé(s) depuis moins de 24 h : ${recents.map((h) => h.nom).join(', ')}`] : [] },
     };
+}
+
+// Chiffres d'un ensemble de postes (parc entier, ville ou écoles).
+function chiffresPostes(p) {
+    const enLigne = p.filter((h) => h.status === 'online').length;
+    return { total: p.length, en_ligne: enLigne, hors_ligne: p.length - enLigne, pct_en_ligne: pct(enLigne, p.length),
+        windows_11: p.filter((h) => /windows 11/i.test(h.os_name || '')).length,
+        windows_10: p.filter((h) => /windows 10/i.test(h.os_name || '')).length };
 }
 
 function postes({ hotes, lu_le }) {
     const p = hotes.filter((h) => !estServeur(h));
-    const enLigne = p.filter((h) => h.status === 'online').length;
     const parcs = {};
     for (const h of p) {
         const k = h.tenant_name || 'Autre';
@@ -145,27 +155,32 @@ function postes({ hotes, lu_le }) {
         parcs[k].total++;
         if (h.status === 'online') parcs[k].en_ligne++;
     }
+    // Parc des écoles (tenant Studio IRS « Ecoles ») et parc de la ville (tous les autres).
     const estEcole = (h) => /^[ée]coles?$/i.test(String(h.tenant_name || '').trim());
-    const ecoles = p.filter(estEcole), ville = p.filter((h) => !estEcole(h));
-    const ecolesTotal = ecoles.length, ecolesEnLigne = ecoles.filter((h) => h.status === 'online').length;
-    const villeTotal = ville.length, villeEnLigne = ville.filter((h) => h.status === 'online').length;
-    const w10 = p.filter((h) => /windows 10/i.test(h.os_name || '')).length;
-    const w11 = p.filter((h) => /windows 11/i.test(h.os_name || '')).length;
+    const tout = chiffresPostes(p), ville = chiffresPostes(p.filter((h) => !estEcole(h))), ecoles = chiffresPostes(p.filter(estEcole));
     // Un poste éteint est normal (soir, week-end, congés) : le feu ne dépend pas du nombre en ligne.
     // Orange s'il reste des postes sous Windows 10 (fin de support Microsoft).
-    const feu = !p.length ? 'gris' : w10 ? 'orange' : 'vert';
-    const parts = [`${enLigne}/${p.length} postes allumés`];
-    if (w10) parts.push(`${w10} encore sous Windows 10`);
+    const feu = !p.length ? 'gris' : tout.windows_10 ? 'orange' : 'vert';
+    const parts = [`${tout.en_ligne}/${tout.total} postes allumés`];
+    if (tout.windows_10) parts.push(`${tout.windows_10} encore sous Windows 10`);
     return {
         id: 'postes', libelle: 'Postes de travail', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
-        details: { total: p.length, en_ligne: enLigne, hors_ligne: p.length - enLigne, pct_en_ligne: pct(enLigne, p.length),
-            windows_11: w11, windows_10: w10, parcs: Object.values(parcs).sort((a, b) => b.total - a.total),
-            // Parc des écoles (tenant Studio IRS « Ecoles ») et parc de la ville (tous les autres) : chiffrés à
-            // part pour que Supext puisse tracer les deux courbes.
-            ville_en_ligne: villeEnLigne, ville_total: villeTotal, ecoles_en_ligne: ecolesEnLigne, ecoles_total: ecolesTotal,
-            _separations: [{ libelle: 'Séparer écoles / ville', series: [
-                { metric: 'ville_en_ligne', total: 'ville_total', libelle: 'Ville' },
-                { metric: 'ecoles_en_ligne', total: 'ecoles_total', libelle: 'Écoles' }] }] },
+        details: {
+            ...tout, parcs: Object.values(parcs).sort((a, b) => b.total - a.total),
+            _pourquoi: tout.windows_10 ? [`${tout.windows_10} poste(s) encore sous Windows 10, dont le support Microsoft est terminé (ville : ${ville.windows_10}, écoles : ${ecoles.windows_10})`] : [],
+            // Séries d'historique par parc (masquées des tuiles : les tuiles suivent le parc choisi).
+            ville_en_ligne: ville.en_ligne, ville_total: ville.total, ecoles_en_ligne: ecoles.en_ligne, ecoles_total: ecoles.total,
+            // Choix de parc dans Supext : pilote les tuiles chiffrées et les courbes.
+            _parcs: {
+                choix: [
+                    { id: 'total', libelle: 'Total', defaut: false, metric: '', kpis: tout },
+                    { id: 'ville', libelle: 'Ville', defaut: true, metric: 'ville_en_ligne', kpis: ville },
+                    { id: 'ecoles', libelle: 'Écoles', defaut: true, metric: 'ecoles_en_ligne', kpis: ecoles },
+                ],
+                pct: { pct_en_ligne: ['en_ligne', 'total'] },
+                masquer: ['ville_en_ligne', 'ville_total', 'ecoles_en_ligne', 'ecoles_total'],
+            },
+        },
     };
 }
 
@@ -230,22 +245,34 @@ function sauvegardes({ resume: r, veeam, lu_le }) {
             vm_sans_sauvegarde_recente: enRetard, alarmes_veeam: alarmes,
             jobs_en_echec: jobsKo.map((j) => ({ nom: j.name, etat: j.status, dernier_passage: j.last_run_at || null, feu: 'rouge' })),
             ...irs,
+            _pourquoi: [
+                ...jobsKo.map((j) => `Job Veeam en échec : ${j.name}`),
+                ...enRetard.filter((v) => v.feu === 'rouge').map((v) => `VM d'un job critique plus sauvegardée : ${v.nom}`),
+                ...jobsAvert.map((j) => `Job Veeam en avertissement : ${j.name}`),
+                ...(enRetard.length ? [`${enRetard.length} VM sans sauvegarde depuis plus de 2 fois le délai de leur job (48 h au moins) : ${enRetard.slice(0, 6).map((v) => v.nom).join(', ')}${enRetard.length > 6 ? '…' : ''}`] : []),
+                ...alarmes.map((a) => `Alarme Veeam en erreur : ${a.nom}`),
+            ],
             _surcharge: { feu_base: !jobs.length && !vms.length ? 'gris' : jobsAvert.length ? 'orange' : 'vert',
+                pourquoi_base: jobsAvert.map((j) => `Job Veeam en avertissement : ${j.name}`),
                 listes: ['vm_sans_sauvegarde_recente', 'alarmes_veeam', 'jobs_en_echec'] },
         },
     };
 }
 
-function virtualisation({ resume: r, lu_le }) {
+function virtualisation({ resume: r, lu_le, conteneurs }) {
     const vms = nb(r.vsphere?.vms_total), off = nb(r.vsphere?.vms_off);
     const ct = nb(r.docker?.total), run = nb(r.docker?.running), stop = nb(r.docker?.stopped), ko = nb(r.docker?.unhealthy);
     // Une VM ou un conteneur arrêté peut l'être volontairement : seuls les conteneurs « unhealthy » colorent.
     const feu = !vms && !ct ? 'gris' : ko ? 'orange' : 'vert';
+    const malades = conteneurs ? conteneurs.filter((c) => c.health === 'unhealthy')
+        .map((c) => ({ nom: c.name, hote: c.hostname || null, etat: c.status || 'unhealthy', feu: 'orange' })) : null;
     const parts = [`${vms - off}/${vms} VM allumées`, `${run}/${ct} conteneurs actifs`];
     if (ko) parts.push(`${ko} conteneur(s) en mauvaise santé`);
     return {
         id: 'virtualisation', libelle: 'Virtualisation et conteneurs', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le,
-        details: { vm_total: vms, vm_allumees: vms - off, vm_eteintes: off, conteneurs_total: ct, conteneurs_actifs: run, conteneurs_arretes: stop, conteneurs_en_mauvaise_sante: ko },
+        details: { vm_total: vms, vm_allumees: vms - off, vm_eteintes: off, conteneurs_total: ct, conteneurs_actifs: run, conteneurs_arretes: stop, conteneurs_en_mauvaise_sante: ko,
+            ...(malades ? { conteneurs_en_mauvaise_sante_liste: malades } : {}),
+            _pourquoi: ko ? [`${ko} conteneur(s) Docker en mauvaise santé (contrôle de santé « unhealthy »)${malades?.length ? ' : ' + malades.map((c) => `${c.nom} sur ${c.hote}`).join(', ') : ''}`] : [] },
     };
 }
 
@@ -399,9 +426,16 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     // Rouge : incident critique ouvert ou événement SIEM critique. Orange : alerte critique active.
     const feu = d.incidents_critiques || d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert';
     // Pour les faux positifs déclarés dans Supext : feu hors incidents, et liste qui le pilote.
-    if (incidents) d._surcharge = { feu_base: d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert', listes: ['incidents_critiques_liste'] };
+    if (incidents) d._surcharge = { feu_base: d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert', listes: ['incidents_critiques_liste'],
+        pourquoi_base: [...(d.evenements_siem_critiques ? [`${d.evenements_siem_critiques} événement(s) SIEM critique(s)`] : []),
+            ...(d.alertes_critiques ? [`${d.alertes_critiques} alerte(s) critique(s) active(s) dans Studio IRS`] : [])] };
     const parts = [];
     if (d.incidents_critiques) parts.push(`${d.incidents_critiques} incident(s) de sécurité critique(s)`);
+    d._pourquoi = [
+        ...(d.incidents_critiques ? [`${d.incidents_critiques} incident(s) de sécurité critique(s) non clos dans Studio IRS${d.incidents_critiques_liste ? ' : ' + d.incidents_critiques_liste.map((i) => i.nom).join(' ; ') : ''}`] : []),
+        ...(d.evenements_siem_critiques ? [`${d.evenements_siem_critiques} événement(s) SIEM critique(s)`] : []),
+        ...(!d.incidents_critiques && !d.evenements_siem_critiques && d.alertes_critiques ? [`${d.alertes_critiques} alerte(s) critique(s) active(s) dans Studio IRS`] : []),
+    ];
     parts.push(`${d.alertes_critiques} alertes critiques`, `${d.vulnerabilites_critiques} vulnérabilités critiques`, `conformité ${d.score_conformite} %`);
     return { id: 'securite', libelle: 'Sécurité', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le, details: d };
 }
