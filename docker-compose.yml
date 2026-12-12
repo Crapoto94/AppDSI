@@ -30,8 +30,8 @@ services:
       - POSTGRES_HOST=10.103.130.106
       - POSTGRES_PORT=5432
       - POSTGRES_DB=ivry_admin
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-ivrypassword}
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER manquant dans .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
       - JWT_SECRET=${JWT_SECRET:-supersecretjwtkey}
       # Utilisée UNIQUEMENT par l'aperçu OnlyOffice (previewExplorerOnlyOffice) pour
       # que le conteneur "documentserver" récupère le fichier à afficher en direct,
