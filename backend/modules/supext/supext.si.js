@@ -333,6 +333,14 @@ function nas({ synology, connecteurs, lu_le }) {
     };
 }
 
+// Faux positifs connus des règles SIEM de Studio IRS :
+// - « suppressions ou renommages en rafale » sur des fichiers temporaires d'Outlook (~xxx.pst.tmp,
+//   .ost.tmp) : Outlook les crée puis les efface en compactant une archive PST sur un partage.
+const FAUX_POSITIFS = [
+    (i) => /suppressions ou renommages en rafale/i.test(i.title || '') && /\.(pst|ost)\.tmp/i.test(i.title || ''),
+];
+const fauxPositif = (i) => FAUX_POSITIFS.some((f) => f(i));
+
 function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     const d = {
         alertes_actives: nb(r.alerts?.firing), alertes_critiques: nb(r.alerts?.critical), alertes_avertissement: nb(r.alerts?.warning),
@@ -346,6 +354,16 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     };
     // Listes (null si Studio IRS ne les a pas fournies) : 20 incidents les plus récents, 10 CVE les plus répandues.
     if (incidents) {
+        // Studio IRS range aussi dans ses incidents critiques des alertes d'exploitation (RAM, swap, OOM,
+        // erreurs réseau : kind « exploitation ») et des faux positifs connus : seuls les vrais incidents
+        // de sécurité comptent ici ; les autres restent chiffrés pour information.
+        const techniques = incidents.filter((i) => i.kind && i.kind !== 'security');
+        const fauxPositifs = incidents.filter((i) => !techniques.includes(i) && fauxPositif(i));
+        incidents = incidents.filter((i) => !techniques.includes(i) && !fauxPositifs.includes(i));
+        d.incidents_critiques_studio_irs = d.incidents_critiques;
+        d.incidents_critiques = incidents.length;
+        d.alertes_techniques_ecartees = techniques.length;
+        d.faux_positifs_ecartes = fauxPositifs.length;
         const parId = new Map(hotes.map((h) => [h.id, h]));
         d.incidents_critiques_liste = incidents
             .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
@@ -368,7 +386,7 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     // Rouge : incident critique ouvert ou événement SIEM critique. Orange : alerte critique active.
     const feu = d.incidents_critiques || d.evenements_siem_critiques ? 'rouge' : d.alertes_critiques ? 'orange' : 'vert';
     const parts = [];
-    if (d.incidents_critiques) parts.push(`${d.incidents_critiques} incident(s) critique(s)`);
+    if (d.incidents_critiques) parts.push(`${d.incidents_critiques} incident(s) de sécurité critique(s)`);
     parts.push(`${d.alertes_critiques} alertes critiques`, `${d.vulnerabilites_critiques} vulnérabilités critiques`, `conformité ${d.score_conformite} %`);
     return { id: 'securite', libelle: 'Sécurité', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le, details: d };
 }
