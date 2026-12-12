@@ -32,7 +32,7 @@ services:
       - POSTGRES_DB=ivry_admin
       - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER manquant dans .env}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
-      - JWT_SECRET=${JWT_SECRET:-supersecretjwtkey}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET manquant dans .env}
       # Utilisée UNIQUEMENT par l'aperçu OnlyOffice (previewExplorerOnlyOffice) pour
       # que le conteneur "documentserver" récupère le fichier à afficher en direct,
       # via le réseau Docker interne — jamais par le certificat auto-signé du
