@@ -225,13 +225,14 @@ async function postesNuit(si) {
         const liste = allumes.map((x) => {
             const k = String(x.hostname || '').toUpperCase();
             const g = a.parNom.get(k) || a.parNom.get(k.split('.')[0]) || {};
-            return { nom: x.hostname, parc: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || null, lieu: g.lieu || null, feu: 'orange' };
-        }).sort((p, q) => p.parc.localeCompare(q.parc) || String(p.nom).localeCompare(String(q.nom)));
+            // Pas de feu par poste : un poste allumé n'est pas en défaut à lui seul ; le feu suit la part du parc.
+            return { nom: x.hostname, groupe: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || 'sans usager GLPI', lieu: g.lieu || null };
+        }).sort((p, q) => q.groupe.localeCompare(p.groupe) || String(p.nom).localeCompare(String(q.nom)));
         const pctParc = parc.length ? Math.round((liste.length / parc.length) * 1000) / 10 : 0;
         const feu = pctParc >= NUIT_ROUGE_PCT ? 'rouge' : pctParc >= NUIT_ORANGE_PCT ? 'orange' : 'vert';
-        return { ...base, feu, resume: `${liste.length} postes allumés ${h.weekend ? 'le week-end' : `après ${HEURE_FIN} h`}, ${String(pctParc).replace('.', ',')} % du parc (${liste.length - ecoles} Ville, ${ecoles} Écoles) · ${liste.filter((x) => !x.usager).length} sans usager GLPI`,
+        return { ...base, feu, resume: `${liste.length} postes allumés ${h.weekend ? 'le week-end' : `après ${HEURE_FIN} h`}, ${String(pctParc).replace('.', ',')} % du parc (${liste.length - ecoles} Ville, ${ecoles} Écoles) · ${liste.filter((x) => x.usager === 'sans usager GLPI').length} sans usager GLPI`,
             donnees_du: d.lu_le,
-            details: { heures_ouvrees: false, postes_allumes: liste.length, parc_total: parc.length, pct_parc: pctParc, ville: liste.length - ecoles, ecoles, sans_usager: liste.filter((x) => !x.usager).length,
+            details: { heures_ouvrees: false, postes_allumes: liste.length, parc_total: parc.length, pct_parc: pctParc, ville: liste.length - ecoles, ecoles, sans_usager: liste.filter((x) => x.usager === 'sans usager GLPI').length,
                 source_attribution: a.source, postes_allumes_liste: liste,
                 _pourquoi: feu === 'vert' ? [] : [`${liste.length} postes allumés hors des heures ouvrées (${HEURE_DEBUT} h – ${HEURE_FIN} h en semaine), soit ${pctParc} % du parc : seuil ${feu === 'rouge' ? `rouge de ${NUIT_ROUGE_PCT}` : `orange de ${NUIT_ORANGE_PCT}`} % atteint`] } };
     } catch (e) {
