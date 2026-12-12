@@ -35,9 +35,15 @@ async function lire() {
                 console.warn('[supext] Studio IRS read/database/instances illisible :', e.message);
                 return null;
             });
-            const [resume, hotes, listes, instances] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row), bases]);
+            // NAS Synology et connecteurs (nom du NAS, dernière erreur de collecte). En cas d'échec, null.
+            const facultatif = (path) => studioIrs.read(row, path).catch((e) => {
+                console.warn(`[supext] Studio IRS ${path} illisible :`, e.message);
+                return null;
+            });
+            const [resume, hotes, listes, instances, synology, connecteurs] = await Promise.all([studioIrs.read(row, 'dashboard/summary'), studioIrs.read(row, 'hosts'), lireListes(row), bases, facultatif('read/synology'), facultatif('read/connectors')]);
             if (!resume || typeof resume !== 'object' || !Array.isArray(hotes)) throw new Error('Réponse inattendue de Studio IRS');
-            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null, ...listes };
+            cache = { at: Date.now(), lu_le: new Date().toISOString(), resume, hotes, instances: Array.isArray(instances) ? instances : null,
+                synology: Array.isArray(synology) ? synology : null, connecteurs: Array.isArray(connecteurs) ? connecteurs : [], ...listes };
             return cache;
         })().finally(() => { enCours = null; });
     }
@@ -186,6 +192,80 @@ function basesDeDonnees({ resume: r, instances, lu_le }) {
         details: { total: t, joignables: t - ko.length, injoignables: ko.length, desactivees, bases_injoignables: ko } };
 }
 
+// ── NAS Synology ───────────────────────────────────────────────────────────
+// Studio IRS met un NAS « critical » dès qu'un disque a des erreurs de lecture irrécupérables
+// (unc_errors), compteur cumulé depuis la mise en service, même quand DSM juge le disque normal.
+// Pour ne pas afficher de rouge permanent, ces compteurs ne colorent qu'au-delà d'un seuil.
+const NAS_ORANGE_PCT = parseFloat(process.env.SUPEXT_NAS_ORANGE_PCT) || 85;      // volume plein à… → orange
+const NAS_ROUGE_PCT = parseFloat(process.env.SUPEXT_NAS_ROUGE_PCT) || 95;        // volume plein à… → rouge
+const NAS_UNC_ORANGE = parseInt(process.env.SUPEXT_NAS_UNC_ORANGE, 10) || 100;   // erreurs de lecture sur un disque → orange
+const NAS_RELEVE_MAX_MS = 60 * 60 * 1000;                                       // relevé plus vieux : NAS non relevé
+const RANG = { vert: 0, gris: 1, orange: 2, rouge: 3 };
+const pire = (a, b) => (RANG[b] > RANG[a] ? b : a);
+const IP_OU_URL = /(https?:\/\/)?\b\d{1,3}(?:\.\d{1,3}){3}(:\d+)?\S*/g;
+
+function unNas(n, connecteur, now) {
+    const nom = connecteur?.name || n.hostname || 'NAS';
+    const releve = n.collected_at && !String(n.collected_at).startsWith('0001') ? n.collected_at : null;
+    const frais = releve && now - new Date(releve).getTime() < NAS_RELEVE_MAX_MS;
+    const volumes = (n.volumes || []).map((v) => ({
+        nom: v.display_name || v.volume_id, etat: v.status || null,
+        pct: v.total_bytes ? Math.round((v.used_bytes / v.total_bytes) * 1000) / 10 : null,
+    }));
+    const disques = n.disks || [];
+    const disquesKo = disques.filter((d) => (d.status && d.status !== 'normal') || (d.smart_status && !['normal', 'ok'].includes(d.smart_status)));
+    const erreursLecture = disques.reduce((t, d) => t + (Number(d.unc_errors) || 0), 0);
+    const pireDisque = disques.reduce((m, d) => Math.max(m, Number(d.unc_errors) || 0), 0);
+    const pctMax = volumes.reduce((m, v) => Math.max(m, v.pct ?? 0), 0);
+
+    let feu = 'vert';
+    const motifs = [];
+    if (!frais) {
+        // Studio IRS ne lit plus ce NAS : défaut de supervision, pas forcément panne du NAS.
+        feu = 'orange';
+        const err = connecteur?.last_error ? String(connecteur.last_error) : '';
+        motifs.push(releve ? `non relevé depuis le ${releve.slice(0, 10)}` : 'jamais relevé par Studio IRS');
+        if (err) motifs.push(/auth/i.test(err) && /400|login/i.test(err) ? 'connexion refusée (identifiants)' : /deadline|timeout/i.test(err) ? 'ne répond pas' : 'erreur de connexion');
+    }
+    // Volumes d'un NAS non relevé : date inconnue, cités pour information sans colorer.
+    if (!frais && volumes.length) motifs.push(`dernier remplissage connu ${pctMax} %`);
+    for (const v of frais ? volumes : []) {
+        if (v.etat && !['normal', 'attention'].includes(v.etat)) { feu = pire(feu, 'rouge'); motifs.push(`volume ${v.nom} ${v.etat}`); }
+        else if (v.etat === 'attention') { feu = pire(feu, 'orange'); motifs.push(`volume ${v.nom} à surveiller`); }
+        if (v.pct >= NAS_ROUGE_PCT) { feu = pire(feu, 'rouge'); motifs.push(`volume ${v.nom} plein à ${v.pct} %`); }
+        else if (v.pct >= NAS_ORANGE_PCT) { feu = pire(feu, 'orange'); motifs.push(`volume ${v.nom} plein à ${v.pct} %`); }
+    }
+    if (frais && disquesKo.length) { feu = pire(feu, 'rouge'); motifs.push(`${disquesKo.length} disque(s) en défaut`); }
+    if (frais && pireDisque >= NAS_UNC_ORANGE) { feu = pire(feu, 'orange'); motifs.push(`un disque cumule ${pireDisque} erreurs de lecture`); }
+    // Publié : nom du NAS, modèle, remplissage, nombre de disques — jamais d'adresse IP ni de numéro de série.
+    return {
+        nom, modele: n.model || null, feu, etat: motifs.join(', ') || 'normal',
+        remplissage_pct: volumes.length ? pctMax : null, disques: disques.length || null,
+        erreurs_lecture: erreursLecture, derniere_mesure: releve,
+    };
+}
+
+function nas({ synology, connecteurs, lu_le }) {
+    const base = { id: 'nas', libelle: 'NAS (stockage)', source: 'studio_irs', donnees_du: lu_le };
+    if (!synology) return { ...base, feu: 'gris', resume: 'État inconnu : la liste des NAS de Studio IRS est illisible.', details: { source: 'indisponible' } };
+    const parId = new Map(connecteurs.map((c) => [c.id, c]));
+    const now = Date.now();
+    const liste = synology
+        .filter((n) => parId.get(n.connector_id)?.enabled !== false)
+        .map((n) => unNas(n, parId.get(n.connector_id), now))
+        .sort((a, b) => RANG[b.feu] - RANG[a.feu] || a.nom.localeCompare(b.nom, 'fr'));
+    if (!liste.length) return { ...base, feu: 'gris', resume: 'Aucun NAS supervisé dans Studio IRS.', details: { nas_total: 0, nas: [] } };
+    const n = (f) => liste.filter((x) => x.feu === f);
+    const feu = liste.reduce((f, x) => pire(f, x.feu), 'vert');
+    const parts = [`${n('vert').length}/${liste.length} NAS sans anomalie`];
+    if (n('rouge').length) parts.push(`${n('rouge').length} en défaut (${n('rouge').map((x) => x.nom).join(', ')})`);
+    if (n('orange').length) parts.push(`${n('orange').length} à surveiller (${n('orange').map((x) => x.nom).join(', ')})`);
+    return {
+        ...base, feu, resume: parts.join(' · '),
+        details: { nas_total: liste.length, nas_ok: n('vert').length, nas_a_surveiller: n('orange').length, nas_en_defaut: n('rouge').length, nas: liste },
+    };
+}
+
 function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     const d = {
         alertes_actives: nb(r.alerts?.firing), alertes_critiques: nb(r.alerts?.critical), alertes_avertissement: nb(r.alerts?.warning),
@@ -226,8 +306,8 @@ function securite({ resume: r, lu_le, hotes, incidents, vulns }) {
     return { id: 'securite', libelle: 'Sécurité', source: 'studio_irs', feu, resume: parts.join(' · '), donnees_du: lu_le, details: d };
 }
 
-const CALCULS = { serveurs, postes, sauvegardes, virtualisation, bases_de_donnees: basesDeDonnees, securite };
-const LIBELLES = { serveurs: 'Serveurs', postes: 'Postes de travail', sauvegardes: 'Sauvegardes', virtualisation: 'Virtualisation et conteneurs', bases_de_donnees: 'Bases de données', securite: 'Sécurité' };
+const CALCULS = { serveurs, postes, sauvegardes, virtualisation, bases_de_donnees: basesDeDonnees, nas, securite };
+const LIBELLES = { serveurs: 'Serveurs', postes: 'Postes de travail', sauvegardes: 'Sauvegardes', virtualisation: 'Virtualisation et conteneurs', bases_de_donnees: 'Bases de données', nas: 'NAS (stockage)', securite: 'Sécurité' };
 
 /** Indicateurs de la vue globale ; tous gris si Studio IRS ne répond pas. */
 async function indicateursSi() {

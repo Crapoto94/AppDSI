@@ -17,7 +17,7 @@
  *   - applications : health checks de Studio IRS (/health-checks), un feu par application ;
  *                une application ajoutée dans Studio IRS apparaît automatiquement.
  *   - api : disponibilité des API définies dans le DSIHUB (supext.apis.js), un feu par API.
- *   - serveurs, postes, sauvegardes, virtualisation, bases_de_donnees, securite : vue globale
+ *   - serveurs, postes, sauvegardes, virtualisation, bases_de_donnees, nas, securite : vue globale
  *                du SI lue dans Studio IRS (supext.si.js).
  *   - tickets : tickets majeurs et backlog du module Tickets du hub (supext.tickets.js), nombres seulement.
  */
@@ -293,7 +293,7 @@ const tousLesIndicateurs = async () => {
     const [reseau, irs, applis, api, si, tickets] = await Promise.all([indicateurReseau(), indicateursStudioIrs(), indicateurApplications(), indicateurApis(), indicateursSi(), indicateurTickets()]);
     // Ordre d'affichage : infrastructure, réseau, services, puis sécurité.
     const parId = Object.fromEntries(si.map((i) => [i.id, i]));
-    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.bases_de_donnees, parId.securite, tickets].filter(Boolean);
+    return [parId.serveurs, parId.postes, reseau, ...irs, applis, api, parId.sauvegardes, parId.virtualisation, parId.bases_de_donnees, parId.nas, parId.securite, tickets].filter(Boolean);
 };
 
 // GET /api/supext/sante — tous les indicateurs + feu global (le pire).
