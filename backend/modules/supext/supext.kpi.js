@@ -183,7 +183,8 @@ async function fraicheur(si) {
 }
 
 // ═════════════════════════ Postes allumés hors horaires ════════════════════
-const HEURE_DEBUT = 7, HEURE_FIN = 20, SEUIL_POSTES_NUIT = 30;
+// Seuils en % du parc de postes (par défaut ; Supext les surcharge depuis son administration).
+const HEURE_DEBUT = 7, HEURE_FIN = 20, NUIT_ORANGE_PCT = 10, NUIT_ROUGE_PCT = 20;
 
 function heureParis(d = new Date()) {
     const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
@@ -212,11 +213,12 @@ async function postesNuit(si) {
     try {
         const d = await si.lire();
         const h = heureParis();
-        const allumes = d.hotes.filter((x) => !si.estServeur(x) && x.status === 'online');
+        const parc = d.hotes.filter((x) => !si.estServeur(x));
+        const allumes = parc.filter((x) => x.status === 'online');
         const ecoles = allumes.filter((x) => /ecole/i.test(x.tenant_name || '')).length;
         if (h.ouvre) {
             return { ...base, feu: 'vert', resume: `Heures ouvrées · ${allumes.length} postes allumés · relevé hors horaires à partir de ${HEURE_FIN} h`,
-                donnees_du: d.lu_le, details: { heures_ouvrees: true, postes_allumes: allumes.length, ville: allumes.length - ecoles, ecoles,
+                donnees_du: d.lu_le, details: { heures_ouvrees: true, postes_allumes: allumes.length, parc_total: parc.length, ville: allumes.length - ecoles, ecoles,
                     _pourquoi: [] } };
         }
         const a = await attributions();
@@ -225,12 +227,13 @@ async function postesNuit(si) {
             const g = a.parNom.get(k) || a.parNom.get(k.split('.')[0]) || {};
             return { nom: x.hostname, parc: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || null, lieu: g.lieu || null, feu: 'orange' };
         }).sort((p, q) => p.parc.localeCompare(q.parc) || String(p.nom).localeCompare(String(q.nom)));
-        const feu = liste.length > SEUIL_POSTES_NUIT ? 'orange' : 'vert';
-        return { ...base, feu, resume: `${liste.length} postes allumés ${h.weekend ? 'le week-end' : `après ${HEURE_FIN} h`} (${liste.length - ecoles} Ville, ${ecoles} Écoles) · ${liste.filter((x) => !x.usager).length} sans usager GLPI`,
+        const pctParc = parc.length ? Math.round((liste.length / parc.length) * 1000) / 10 : 0;
+        const feu = pctParc >= NUIT_ROUGE_PCT ? 'rouge' : pctParc >= NUIT_ORANGE_PCT ? 'orange' : 'vert';
+        return { ...base, feu, resume: `${liste.length} postes allumés ${h.weekend ? 'le week-end' : `après ${HEURE_FIN} h`}, ${String(pctParc).replace('.', ',')} % du parc (${liste.length - ecoles} Ville, ${ecoles} Écoles) · ${liste.filter((x) => !x.usager).length} sans usager GLPI`,
             donnees_du: d.lu_le,
-            details: { heures_ouvrees: false, postes_allumes: liste.length, ville: liste.length - ecoles, ecoles, sans_usager: liste.filter((x) => !x.usager).length,
+            details: { heures_ouvrees: false, postes_allumes: liste.length, parc_total: parc.length, pct_parc: pctParc, ville: liste.length - ecoles, ecoles, sans_usager: liste.filter((x) => !x.usager).length,
                 source_attribution: a.source, postes_allumes_liste: liste,
-                _pourquoi: feu === 'vert' ? [] : [`${liste.length} postes allumés hors des heures ouvrées (${HEURE_DEBUT} h – ${HEURE_FIN} h en semaine), au-delà du seuil de ${SEUIL_POSTES_NUIT}`] } };
+                _pourquoi: feu === 'vert' ? [] : [`${liste.length} postes allumés hors des heures ouvrées (${HEURE_DEBUT} h – ${HEURE_FIN} h en semaine), soit ${pctParc} % du parc : seuil ${feu === 'rouge' ? `rouge de ${NUIT_ROUGE_PCT}` : `orange de ${NUIT_ORANGE_PCT}`} % atteint`] } };
     } catch (e) {
         console.warn('[supext] postes hors horaires :', e.message);
         return { ...base, feu: 'gris', resume: 'État inconnu : Studio IRS ne répond pas au DSIHUB.', donnees_du: null, details: { source: 'indisponible' } };
