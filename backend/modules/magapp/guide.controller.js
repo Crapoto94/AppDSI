@@ -1,4 +1,4 @@
-const { pgDb } = require('../../shared/database');
+const { pgDb, pool } = require('../../shared/database');
 const path = require('path');
 const storage = require('../../shared/storage');
 
@@ -64,6 +64,47 @@ module.exports = {
         } catch (e) {
             console.warn('[MAGAPP] guide comptage:', e.message);
             res.status(500).json({ message: 'Erreur de comptage' });
+        }
+    },
+
+    /**
+     * Statistiques de lecture (administration du magasin) : ouvertures du guide entre deux dates (comptées comme
+     * les clics sur sa tuile), lecteurs distincts, ouvertures anonymes, courbe par jour et détail par agent avec
+     * son avis. du / au : AAAA-MM-JJ inclus (30 derniers jours par défaut).
+     */
+    stats: async (req, res) => {
+        const jour = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+        const au = jour(req.query.au) || new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' });
+        const du = jour(req.query.du) || new Date(Date.now() - 29 * 86400000).toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' });
+        try {
+            const app = await pgDb.get('SELECT id FROM magapp.apps WHERE url = ?', [APP_URL]);
+            if (!app) return res.json({ du, au, total: 0, lecteurs: 0, anonymes: 0, parJour: [], agents: [] });
+            const params = [app.id, du, au];
+            const periode = "c.app_id = $1 AND c.clicked_at >= $2::date AND c.clicked_at < $3::date + INTERVAL '1 day'";
+            const anonyme = "(c.username IS NULL OR c.username = '' OR LOWER(c.username) = 'anonyme')";
+            const [tot, jours, agents] = await Promise.all([
+                pool.query(`SELECT COUNT(*)::int AS total,
+                                   COUNT(DISTINCT LOWER(c.username)) FILTER (WHERE NOT ${anonyme})::int AS lecteurs,
+                                   COUNT(*) FILTER (WHERE ${anonyme})::int AS anonymes
+                            FROM magapp.clicks c WHERE ${periode}`, params),
+                pool.query(`SELECT to_char(c.clicked_at::date, 'YYYY-MM-DD') AS jour, COUNT(*)::int AS ouvertures
+                            FROM magapp.clicks c WHERE ${periode} GROUP BY 1 ORDER BY 1`, params),
+                pool.query(`SELECT LOWER(c.username) AS username, MAX(u.displayname) AS nom, MAX(u.email) AS email,
+                                   COUNT(*)::int AS ouvertures,
+                                   to_char(MIN(c.clicked_at), 'YYYY-MM-DD"T"HH24:MI:SS') AS premiere,
+                                   to_char(MAX(c.clicked_at), 'YYYY-MM-DD"T"HH24:MI:SS') AS derniere,
+                                   MAX(r.rating) AS avis
+                            FROM magapp.clicks c
+                            LEFT JOIN magapp.users u ON LOWER(u.username) = LOWER(c.username)
+                            LEFT JOIN magapp.guide_ratings r ON LOWER(r.username) = LOWER(c.username)
+                            WHERE ${periode} AND NOT ${anonyme}
+                            GROUP BY LOWER(c.username)
+                            ORDER BY COUNT(*) DESC, MAX(c.clicked_at) DESC`, params),
+            ]);
+            res.json({ du, au, ...tot.rows[0], parJour: jours.rows, agents: agents.rows });
+        } catch (e) {
+            console.error('[MAGAPP] guide stats:', e.message);
+            res.status(500).json({ message: 'Erreur de lecture des statistiques du guide' });
         }
     },
 

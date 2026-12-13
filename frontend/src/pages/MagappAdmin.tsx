@@ -296,6 +296,7 @@ const MagappAdmin: React.FC = () => {
   const [filterPM, setFilterPM] = useState<string>('all');
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [clicksTimeline, setClicksTimeline] = useState<{ week: string; clicks: number; users: number }[]>([]);
+  const [timelineVersion, setTimelineVersion] = useState(0);
   const [allContracts, setAllContracts] = useState<any[]>([]);
   const [infoModal, setInfoModal] = useState<{ title: string } | null>(null);
   const [infoItems, setInfoItems] = useState<{ primary: string; secondary?: string; right?: string }[]>([]);
@@ -404,10 +405,9 @@ const MagappAdmin: React.FC = () => {
         });
       }
       if (mercatorRes.ok) setMercatorApps(await mercatorRes.json());
-      fetch('/api/magapp/clicks-timeline', { headers })
-        .then(r => r.ok ? r.json() : [])
-        .then(d => setClicksTimeline(Array.isArray(d) ? d : []))
-        .catch(() => {});
+      // Courbe d'usages : rechargée par l'effet ci-dessous, pour le logiciel sélectionné (jamais la courbe globale
+      // sous le nom d'un logiciel).
+      setTimelineVersion(v => v + 1);
       fetchLibrary();
     } catch (e) { console.error(e); }
   };
@@ -754,18 +754,23 @@ const MagappAdmin: React.FC = () => {
 
   useEffect(() => { fetchData(); fetchApps(); fetchVersions(); fetchSubscriptions(); fetchIdeas(); }, []);
 
-  // Courbe d'usages filtrée par le logiciel sélectionné (ou globale si aucun).
+  // Courbe d'usages filtrée par le logiciel sélectionné (ou globale si aucun). Une réponse arrivée après un changement
+  // de sélection est ignorée (sinon la courbe d'un autre logiciel, ou la globale, s'afficherait sous ce nom).
   useEffect(() => {
+    let actuel = true;
+    setClicksTimeline([]);
     const url = selectedAppId ? `/api/magapp/clicks-timeline?app_id=${selectedAppId}` : '/api/magapp/clicks-timeline';
     fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
       .then(r => r.ok ? r.json() : [])
-      .then(d => setClicksTimeline(Array.isArray(d) ? d : []))
+      .then(d => { if (actuel) setClicksTimeline(Array.isArray(d) ? d : []); })
       .catch(() => {});
-  }, [selectedAppId]);
+    return () => { actuel = false; };
+  }, [selectedAppId, timelineVersion]);
 
   // Liste détaillée au clic sur un KPI du panneau (utilisateurs, docs, contrats, commandes).
   const openAppList = async (kind: 'users' | 'docs' | 'contracts' | 'orders', app: AppItem) => {
-    const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+    // Une date déjà au format français (JJ/MM/AAAA…) est gardée telle quelle : new Date() la lirait en mois/jour.
+    const fmtDate = (d?: string) => !d ? '' : /^\d{2}\/\d{2}\/\d{4}/.test(d) ? d.slice(0, 10) : new Date(d).toLocaleDateString('fr-FR');
     if (kind === 'contracts') {
       const items = allContracts.filter((c: any) => c.app_id === app.id)
         .map((c: any) => ({ primary: c.objet || c.raison_sociale || `Contrat #${c.id}`, secondary: c.raison_sociale || c.tiers_nom || '', right: c.date_fin ? `échéance ${fmtDate(c.date_fin)}` : '' }));

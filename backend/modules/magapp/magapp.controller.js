@@ -1189,13 +1189,8 @@ const MagAppController = {
                 if (user.last_connection) {
                     try {
                         let date = user.last_connection instanceof Date ? user.last_connection : new Date(user.last_connection + (String(user.last_connection).includes('Z') ? '' : 'Z'));
-                        const parisDate = new Date(date.getTime() + 2 * 60 * 60 * 1000);
-                        const day = String(parisDate.getUTCDate()).padStart(2, '0');
-                        const month = String(parisDate.getUTCMonth() + 1).padStart(2, '0');
-                        const year = parisDate.getUTCFullYear();
-                        const hours = String(parisDate.getUTCHours()).padStart(2, '0');
-                        const minutes = String(parisDate.getUTCMinutes()).padStart(2, '0');
-                        formattedDate = `${day}/${month}/${year} ${hours}:${minutes}`;
+                        // Heure de Paris (heure d'été comme d'hiver), au format JJ/MM/AAAA HH:MM
+                        formattedDate = date.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
                     } catch (e) {
                         formattedDate = user.last_connection;
                     }
