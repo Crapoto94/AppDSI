@@ -45,6 +45,8 @@ const APPS = [
     { cle: 'oss111', nom: 'OSS-111', url: `${DOCKER}:3203`, description: 'Suivi des demandes des usagers (OSS-111).' },
     { cle: 'sub', nom: 'Subventions', url: `${DOCKER}:3260`, description: 'Gestion des subventions de la Ville.' },
     { cle: 'tbfinances', nom: 'Portail Finances', url: `${DOCKER}:5040`, description: 'Tableaux de bord et portail des finances.' },
+    { cle: 'ivria', nom: 'IvrIA', url: 'https://10.103.130.106:9460', description: "Assistant d'intelligence artificielle de la Ville." },
+    { cle: 'iambassadeurs', nom: 'IAmbassadeurs', url: 'https://iambassadeurs.ivry.local/', description: "Charte éthique de l'IA et réseau des ambassadeurs." },
 ];
 
 // Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
