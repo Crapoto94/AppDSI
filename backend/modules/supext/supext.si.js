@@ -565,4 +565,37 @@ async function indicateursSi() {
     }
 }
 
-module.exports = { indicateursSi, IDS_SI: Object.keys(CALCULS), lire, estServeur };
+// ── Dernier utilisateur connecté d'un poste, d'après l'inventaire de l'agent Studio IRS
+// (hosts/{id}/hardware → inventory.last_logon). L'agent ne refait cet inventaire que toutes les quelques heures :
+// c'est le DERNIER utilisateur ouvert sur le poste, pas forcément une session encore ouverte. Cache 30 min par poste ;
+// les postes pas encore lus le sont en tâche de fond (au plus 4 s d'attente par relevé, 8 lectures à la fois).
+const DERNIER_UTILISATEUR_MS = 30 * 60 * 1000;
+const dernierUtilisateurCache = new Map(); // id d'hôte → { at, v: { username, collecte_le, vu_le } | null }
+let lecturesUtilisateurs = null;
+
+async function lireDerniersUtilisateurs(ids) {
+    const row = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['studio_irs']);
+    if (!row || row.enabled === false) return;
+    for (let i = 0; i < ids.length; i += 8) {
+        await Promise.all(ids.slice(i, i + 8).map(async (id) => {
+            try {
+                const hw = await studioIrs.read(row, `hosts/${id}/hardware`);
+                const l = hw?.inventory?.last_logon || {};
+                dernierUtilisateurCache.set(id, { at: Date.now(), v: l.username ? { username: String(l.username), collecte_le: hw.collected_at || null, vu_le: l.last_seen || null } : null });
+            } catch { dernierUtilisateurCache.set(id, { at: Date.now(), v: null }); }
+        }));
+    }
+}
+
+/** Map id d'hôte → { username, collecte_le, vu_le } (ou null) pour les hôtes demandés, depuis le cache. */
+async function derniersUtilisateurs(ids, attenteMs = 4000) {
+    const aLire = ids.filter((id) => { const c = dernierUtilisateurCache.get(id); return !c || Date.now() - c.at > DERNIER_UTILISATEUR_MS; });
+    if (aLire.length && !lecturesUtilisateurs) {
+        lecturesUtilisateurs = lireDerniersUtilisateurs(aLire).catch((e) => console.warn('[supext] derniers utilisateurs Studio IRS :', e.message))
+            .finally(() => { lecturesUtilisateurs = null; });
+    }
+    if (lecturesUtilisateurs) await Promise.race([lecturesUtilisateurs, new Promise((r) => setTimeout(r, attenteMs))]);
+    return new Map(ids.map((id) => [id, dernierUtilisateurCache.get(id)?.v ?? null]));
+}
+
+module.exports = { indicateursSi, IDS_SI: Object.keys(CALCULS), lire, estServeur, derniersUtilisateurs };

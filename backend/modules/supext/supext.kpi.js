@@ -187,6 +187,12 @@ async function fraicheur(si) {
 // Seuils en % du parc de postes (par défaut ; Supext les surcharge depuis son administration).
 const HEURE_DEBUT = 7, HEURE_FIN = 20, NUIT_ORANGE_PCT = 10, NUIT_ROUGE_PCT = 20;
 
+/** « 13/12/2026 08:14 » à l'heure de Paris (null si absente ou illisible). */
+function dateParis(iso) {
+    const t = iso ? Date.parse(iso) : NaN;
+    return Number.isFinite(t) ? new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '') : null;
+}
+
 function heureParis(d = new Date()) {
     const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
         .formatToParts(d).map((x) => [x.type, x.value]));
@@ -253,13 +259,17 @@ async function postesNuit(si) {
                 donnees_du: d.lu_le, details: { heures_ouvrees: true, postes_allumes: allumes.length, parc_total: parc.length, ville: allumes.length - ecoles, ecoles,
                     _pourquoi: [] } };
         }
-        const [a, mails] = await Promise.all([attributions(), indexMails()]);
+        const [a, mails, derniers] = await Promise.all([attributions(), indexMails(),
+            si.derniersUtilisateurs ? si.derniersUtilisateurs(allumes.map((x) => x.id)).catch(() => new Map()) : new Map()]);
         const liste = allumes.map((x) => {
             const k = String(x.hostname || '').toUpperCase();
             const g = a.parNom.get(k) || a.parNom.get(k.split('.')[0]) || {};
+            const du = derniers.get(x.id);
             // Pas de feu par poste : un poste allumé n'est pas en défaut à lui seul ; le feu suit la part du parc.
             return { nom: x.hostname, groupe: /ecole/i.test(x.tenant_name || '') ? 'Écoles' : 'Ville', usager: g.usager || 'sans usager GLPI', lieu: g.lieu || null,
-                email: g.usager ? mailDe(mails, g.usager, g.contact) : null };
+                email: g.usager ? mailDe(mails, g.usager, g.contact) : null,
+                // Dernier utilisateur ouvert sur le poste (inventaire Studio IRS), pas forcément une session encore ouverte.
+                dernier_utilisateur: du?.username || null, collecte_le: dateParis(du?.collecte_le || du?.vu_le) };
         }).sort((p, q) => q.groupe.localeCompare(p.groupe) || String(p.nom).localeCompare(String(q.nom)));
         const pctParc = parc.length ? Math.round((liste.length / parc.length) * 1000) / 10 : 0;
         const feu = pctParc >= NUIT_ROUGE_PCT ? 'rouge' : pctParc >= NUIT_ORANGE_PCT ? 'orange' : 'vert';
