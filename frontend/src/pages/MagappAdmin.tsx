@@ -1515,6 +1515,15 @@ const MagappAdmin: React.FC = () => {
                                 <span>Application vibecodée</span>
                               </label>
                               {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label className="toggle-field-v2" title="Dans le magasin, seuls les vibecodeurs de l'application peuvent l'ouvrir ; les autres agents voient la tuile sans pouvoir cliquer">
+                                  <span className="toggle-switch-v2">
+                                    <input type="checkbox" checked={!!(editingApp ? editingApp.prive : newApp.prive)} onChange={e => editingApp ? setEditingApp({...editingApp, prive: e.target.checked ? 1 : 0}) : setNewApp({...newApp, prive: e.target.checked ? 1 : 0})} />
+                                    <span className="toggle-slider-v2" />
+                                  </span>
+                                  <span>Privée (réservée à ses vibecodeurs)</span>
+                                </label>
+                              ) : null}
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
                                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '.8rem', fontWeight: 600, width: '100%' }}>
                                   Vibecodeur(s)
                                   <input type="text" placeholder="Prénom Nom, Prénom Nom" value={(editingApp ? editingApp.vibecodeurs : newApp.vibecodeurs) || ''}
@@ -1528,15 +1537,6 @@ const MagappAdmin: React.FC = () => {
                                   <input type="url" placeholder="https://…" value={(editingApp ? editingApp.depot : newApp.depot) || ''}
                                     onChange={e => editingApp ? setEditingApp({...editingApp, depot: e.target.value}) : setNewApp({...newApp, depot: e.target.value})}
                                     style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
-                                </label>
-                              ) : null}
-                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
-                                <label className="toggle-field-v2" title="Dans le magasin, seuls les vibecodeurs de l'application peuvent l'ouvrir ; les autres agents voient la tuile sans pouvoir cliquer">
-                                  <span className="toggle-switch-v2">
-                                    <input type="checkbox" checked={!!(editingApp ? editingApp.prive : newApp.prive)} onChange={e => editingApp ? setEditingApp({...editingApp, prive: e.target.checked ? 1 : 0}) : setNewApp({...newApp, prive: e.target.checked ? 1 : 0})} />
-                                    <span className="toggle-slider-v2" />
-                                  </span>
-                                  <span>Privée (réservée à ses vibecodeurs)</span>
                                 </label>
                               ) : null}
                             </div>
