@@ -67,6 +67,8 @@ interface AppItem {
   email_createur: string;
   lien_mercator: string;
   url_test?: string;
+  // Rubriques supplémentaires (ex. VibeCoding pour une application vibecodée, vue par la DSI seulement)
+  extra_category_ids?: number[];
   doc_count?: number;
 }
 
@@ -812,10 +814,12 @@ function App() {
 
   const appsByCategory: Record<number, AppItem[]> = {};
   filteredApps.forEach(app => {
-    if (!appsByCategory[app.category_id]) {
-      appsByCategory[app.category_id] = [];
+    for (const cat of new Set([app.category_id, ...(app.extra_category_ids || [])])) {
+      if (!appsByCategory[cat]) {
+        appsByCategory[cat] = [];
+      }
+      appsByCategory[cat].push(app);
     }
-    appsByCategory[app.category_id].push(app);
   });
 
   const handleAppClick = async (app: AppItem) => {

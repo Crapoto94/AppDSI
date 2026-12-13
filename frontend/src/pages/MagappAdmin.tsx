@@ -48,6 +48,7 @@ interface AppItem {
   future_maintenance_count?: number;
   ongoing_maintenance_count?: number;
   dsi_only?: number;
+  vibecode?: boolean | number;
   orders_amount?: number;
   orders_count?: number;
 }
@@ -226,7 +227,8 @@ const MagappAdmin: React.FC = () => {
     app_type: 'web',
     present_magapp: 'non',
     present_onboard: 'non',
-    dsi_only: 0
+    dsi_only: 0,
+    vibecode: 0
   });
 
   const [docs, setDocs] = useState<AppDoc[]>([]);
@@ -843,7 +845,8 @@ const MagappAdmin: React.FC = () => {
             lien_mercator: '',
             mercator_id: null,
             mercator_name: '',
-            dsi_only: 0
+            dsi_only: 0,
+            vibecode: 0
           });
         }
       } else {
@@ -1124,6 +1127,7 @@ const MagappAdmin: React.FC = () => {
       'MagApp': app.present_magapp === 'oui' ? 'Oui' : 'Non',
       'OnBoard': app.present_onboard === 'oui' ? 'Oui' : 'Non',
       'Réservée DSI': app.dsi_only ? 'Oui' : 'Non',
+      'Vibecodée': app.vibecode ? 'Oui' : 'Non',
       'Email créateur': app.email_createur || '',
       'Chef de projet': app.project_manager_name || '',
       'Application Mercator': app.mercator_name || '',
@@ -1385,6 +1389,7 @@ const MagappAdmin: React.FC = () => {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: selApp.present_magapp === 'oui' ? '#dcfce7' : '#f1f5f9', color: selApp.present_magapp === 'oui' ? '#166534' : '#64748b', fontSize: '.74rem', fontWeight: 700 }}>● {selApp.present_magapp === 'oui' ? 'Publiée' : 'Masquée'}</span>
                           {selApp.dsi_only ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#1e293b', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}><ShieldAlert size={13} /> DSI</span> : null}
+                          {selApp.vibecode ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}>Vibecodée</span> : null}
                           {(selApp.ongoing_maintenance_count || 0) > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef2f2', color: '#dc2626', fontSize: '.74rem', fontWeight: 700 }}><Wrench size={13} /> Maintenance</span>}
                           {selApp.mercator_id ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#ecfeff', color: '#0e7490', fontSize: '.74rem', fontWeight: 700 }}>Mercator</span> : null}
                         </div>
@@ -1494,6 +1499,13 @@ const MagappAdmin: React.FC = () => {
                                   <span className="toggle-slider-v2" />
                                 </span>
                                 <span>Réservée DSI</span>
+                              </label>
+                              <label className="toggle-field-v2" title="L'application apparaît aussi dans la rubrique VibeCoding du magasin (visible de la DSI seulement), en plus de sa rubrique">
+                                <span className="toggle-switch-v2">
+                                  <input type="checkbox" checked={!!(editingApp ? editingApp.vibecode : newApp.vibecode)} onChange={e => editingApp ? setEditingApp({...editingApp, vibecode: e.target.checked ? 1 : 0}) : setNewApp({...newApp, vibecode: e.target.checked ? 1 : 0})} />
+                                  <span className="toggle-slider-v2" />
+                                </span>
+                                <span>Application vibecodée</span>
                               </label>
                             </div>
                           </div>

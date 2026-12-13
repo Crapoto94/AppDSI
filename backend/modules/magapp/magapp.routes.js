@@ -15,7 +15,7 @@ const uploadMemory = multer({ storage: multer.memoryStorage() });
 // Routes mounted at /api/magapp
 const magappBaseRouter = express.Router();
 
-magappBaseRouter.get('/categories', MagAppController.getCategories);
+magappBaseRouter.get('/categories', tryAuthenticateJWT, MagAppController.getCategories);
 magappBaseRouter.post('/categories', authenticateMagappControl, MagAppController.createCategory);
 magappBaseRouter.put('/categories/:id', authenticateMagappControl, MagAppController.updateCategory);
 magappBaseRouter.delete('/categories/:id', authenticateMagappControl, MagAppController.deleteCategory);

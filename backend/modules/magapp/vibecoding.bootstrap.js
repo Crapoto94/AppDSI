@@ -9,6 +9,11 @@ const { pgDb } = require('../../shared/database');
  * application n'a déjà ce lien. Ensuite, tout se gère depuis l'administration du magasin.
  * Attention : une tuile supprimée à la main est recréée au démarrage suivant ; pour qu'elle ne revienne
  * pas, retirer aussi son entrée de la liste ci-dessous.
+ *
+ * Case « Application vibecodée » (colonne magapp.apps.vibecode) : une application cochée apparaît AUSSI dans la
+ * rubrique VibeCoding, en plus de sa rubrique de base ; cette rubrique n'est visible que de la DSI (magapp.controller).
+ * À l'ajout de la colonne (une seule fois), les applications ci-dessous et EXTRAS sont cochées et réservées à la DSI ;
+ * ensuite, la case se gère dans l'administration du magasin (elle n'est plus réimposée au démarrage).
  */
 const DOCKER = 'http://10.103.130.106';
 const CATEGORIE = 'VibeCoding';
@@ -39,9 +44,29 @@ const APPS = [
     { cle: 'fernandleger', nom: 'Galerie Fernand Léger', url: 'https://fernandleger.ivry94.fr/', description: 'Site de la galerie municipale Fernand Léger.' },
 ];
 
+// Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
+const EXTRAS = ['Magasin d\'Applications', 'VibeODP', 'Studio RH'];
+
 const sansBarre = (u) => u.replace(/\/+$/, '');
 
+// Ajoute la colonne vibecode si elle manque ; renvoie true si elle vient d'être créée (premier démarrage).
+async function colonneVibecode() {
+    const existe = await pgDb.get(
+        `SELECT 1 AS ok FROM information_schema.columns WHERE table_schema = 'magapp' AND table_name = 'apps' AND column_name = 'vibecode'`, []
+    );
+    if (existe) return false;
+    await pgDb.run('ALTER TABLE magapp.apps ADD COLUMN IF NOT EXISTS vibecode BOOLEAN DEFAULT FALSE', []);
+    return true;
+}
+
+// Rubrique VibeCoding (créée si besoin) : son id, ou null.
+async function categorieVibeCoding() {
+    const c = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
+    return c ? c.id : null;
+}
+
 async function bootstrapVibeCoding() {
+    const nouvelleColonne = await colonneVibecode();
     let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
     if (!categorie) {
         await pgDb.run(
@@ -61,13 +86,24 @@ async function bootstrapVibeCoding() {
         );
         if (existe) continue;
         await pgDb.run(
-            `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 'Web', 'oui', 'non')`,
+            `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard, vibecode, dsi_only)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'Web', 'oui', 'non', TRUE, TRUE)`,
             [a.nom, categorie.id, a.description, a.url, `/img/vibecoding-${a.cle}.png`, i + 1]
         );
         ajoutees++;
     }
     if (ajoutees) console.log(`[VIBECODING] ${ajoutees} application(s) ajoutée(s) au magasin`);
+    if (nouvelleColonne) {
+        // Une seule fois : coche « vibecodée » et réserve à la DSI les applications de la rubrique, de la liste et EXTRAS.
+        const urls = APPS.map((a) => sansBarre(a.url));
+        const noms = [...APPS.map((a) => a.nom.toLowerCase()), ...EXTRAS.map((n) => n.toLowerCase())];
+        const r = await pgDb.run(
+            `UPDATE magapp.apps SET vibecode = TRUE, dsi_only = TRUE
+             WHERE category_id = ? OR RTRIM(url, '/') = ANY(?) OR LOWER(name) = ANY(?)`,
+            [categorie.id, urls, noms]
+        );
+        console.log(`[VIBECODING] ${r?.changes ?? '?'} application(s) cochée(s) « vibecodée » et réservée(s) à la DSI`);
+    }
 }
 
-module.exports = { bootstrapVibeCoding, APPS };
+module.exports = { bootstrapVibeCoding, categorieVibeCoding, APPS, EXTRAS };
