@@ -69,6 +69,8 @@ interface AppItem {
   url_test?: string;
   // Rubriques supplémentaires (ex. VibeCoding pour une application vibecodée, vue par la DSI seulement)
   extra_category_ids?: number[];
+  vibecode?: boolean;
+  vibecodeurs?: string;
   doc_count?: number;
 }
 
@@ -3955,6 +3957,9 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
             <span>{app.name}</span>
 
           </div>
+          {app.vibecode && app.vibecodeurs ? (
+            <div style={{ fontSize: '.72rem', color: '#64748b', fontWeight: 500, marginTop: 2 }}>Vibecodée par {app.vibecodeurs}</div>
+          ) : null}
           {healthStatus === 'ok' && <CheckCircle2 size={14} color="#22c55e" />}
           {healthStatus === 'fail' && <XCircle size={14} color="#ef4444" />}
         </span>

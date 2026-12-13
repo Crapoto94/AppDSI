@@ -23,7 +23,7 @@ const APPS = [
     { cle: 'vibeconges', nom: 'VibeCongés', url: 'https://conges.ivry.local/', description: 'Demandes, validation et suivi des congés des agents.' },
     { cle: 'vibeplanning', nom: 'VibePlanning', url: `${DOCKER}:8131`, description: 'Plannings des équipes, relevés mensuels et règles RH.' },
     { cle: 'vibeplanno', nom: 'VibePlanno', url: `${DOCKER}:8141`, description: 'Planning de présence des services (reprise de Planno).' },
-    { cle: 'vibelocatif', nom: 'VibeLocatif', url: 'https://vibelocatif.ivry.local/', description: 'Gestion locative : logements, baux, loyers et états des lieux.' },
+    { cle: 'vibelocatif', vibecodeurs: 'Marc Chevalier, Nadir Chemame', nom: 'VibeLocatif', url: 'https://vibelocatif.ivry.local/', description: 'Gestion locative : logements, baux, loyers et états des lieux.' },
     { cle: 'vibedelib', nom: 'VibeDélib', url: 'https://vibedelib.ivry.local/', description: 'Préparation et suivi des délibérations et des séances.' },
     { cle: 'apm', nom: 'APM (API Ville)', url: 'https://apm.ivry.local/', description: "Console de l'API centrale de la Ville : clés, services et supervision." },
     { cle: 'dmarc', nom: 'DMARC Analyzer', url: 'https://dmarc.ivry.local/', description: 'Analyse des rapports DMARC des domaines de la Ville.' },
@@ -38,19 +38,28 @@ const APPS = [
     { cle: 'ivrydb', nom: 'IvryDB', url: 'https://ivrydb.ivry.local/', description: 'Administration et exploration des bases de données.' },
     { cle: 'planformation', nom: 'Plan de formation', url: 'https://formation.ivry.local/', description: 'Recensement et traitement des besoins de formation.' },
     { cle: 'rhstudio', nom: 'RH Studio', url: 'https://studiorh.ivry.local/', description: 'Consultation des données des agents (RH).' },
-    { cle: 'studioirs', nom: 'Studio IRS', url: 'https://studioirs.ivry.local/', description: 'Suivi des postes de travail et de leur utilisation.' },
+    { cle: 'studioirs', vibecodeurs: 'Djamel Gaultier', nom: 'Studio IRS', url: 'https://studioirs.ivry.local/', description: 'Suivi des postes de travail et de leur utilisation.' },
     { cle: 'vibeconnect', nom: 'VibeConnect', url: 'https://vibeconnect.ivry.local/', description: 'Administration de la connexion aux postes par carte (VibeConnect).' },
     { cle: 'supext', nom: 'Supext', url: 'https://supext.fbc.fr/', description: "État du système d'information (supervision)." },
     { cle: 'fernandleger', nom: 'Galerie Fernand Léger', url: 'https://fernandleger.ivry94.fr/', description: 'Site de la galerie municipale Fernand Léger.' },
-    { cle: 'oss111', nom: 'OSS-111', url: `${DOCKER}:3203`, description: 'Suivi des demandes des usagers (OSS-111).' },
+    { cle: 'oss111', vibecodeurs: 'François Presset, Marc Chevalier', nom: 'OSS-111', url: `${DOCKER}:3203`, description: 'Suivi des demandes des usagers (OSS-111).' },
     { cle: 'sub', nom: 'Subventions', url: `${DOCKER}:3260`, description: 'Gestion des subventions de la Ville.' },
     { cle: 'tbfinances', nom: 'Portail Finances', url: `${DOCKER}:5040`, description: 'Tableaux de bord et portail des finances.' },
     { cle: 'ivria', nom: 'IvrIA', url: 'https://10.103.130.106:9460', description: "Assistant d'intelligence artificielle de la Ville." },
-    { cle: 'iambassadeurs', nom: 'IAmbassadeurs', url: 'https://iambassadeurs.ivry.local/', description: "Charte éthique de l'IA et réseau des ambassadeurs." },
+    { cle: 'iambassadeurs', vibecodeurs: 'Marc Chevalier, Martin Masson', nom: 'IAmbassadeurs', url: 'https://iambassadeurs.ivry.local/', description: "Charte éthique de l'IA et réseau des ambassadeurs." },
+    { cle: 'interactivry', vibecodeurs: 'Lucas Rigoulat', nom: "Interact'Ivry", url: 'https://interact.ivry94.fr/', description: 'Quiz interactifs pour les réunions et les animations.' },
+    { cle: 'cindoc', nom: 'CINDOC Explorer', url: `${DOCKER}:8087`, description: 'Consultation des documents numérisés CINDOC.' },
+    { cle: 'depfactures', nom: 'Éclairage public — factures', url: `${DOCKER}:8321`, description: "Suivi des factures d'énergie de l'éclairage public." },
+    { cle: 'astechexplorer', nom: 'ASTECH Explorer', url: `${DOCKER}:8099`, description: 'Exploration des données du patrimoine et des interventions ASTECH.' },
 ];
 
 // Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
 const EXTRAS = ['Magasin d\'Applications', 'VibeODP', 'Studio RH', 'DSI Hub'];
+
+// Vibecodeur(s) d'une application : défaut pour toute application vibecodée de la liste ou d'EXTRAS, sauf exceptions.
+const VIBECODEUR_DEFAUT = 'Marc Chevalier';
+// Applications déjà au magasin ailleurs, à cocher « vibecodées » (sans changer leur visibilité) avec leurs vibecodeurs.
+const AUTRES_VIBECODEES = [{ nom: 'Calendrier Cyber', vibecodeurs: 'Thibault Contamine, Vincent Fillaux' }];
 
 const sansBarre = (u) => u.replace(/\/+$/, '');
 
@@ -64,6 +73,16 @@ async function colonneVibecode() {
     return true;
 }
 
+// Colonne vibecodeurs (noms des agents qui ont vibecodé l'application, en clair) ; true si elle vient d'être créée.
+async function colonneVibecodeurs() {
+    const existe = await pgDb.get(
+        `SELECT 1 AS ok FROM information_schema.columns WHERE table_schema = 'magapp' AND table_name = 'apps' AND column_name = 'vibecodeurs'`, []
+    );
+    if (existe) return false;
+    await pgDb.run("ALTER TABLE magapp.apps ADD COLUMN IF NOT EXISTS vibecodeurs TEXT DEFAULT ''", []);
+    return true;
+}
+
 // Rubrique VibeCoding (créée si besoin) : son id, ou null.
 async function categorieVibeCoding() {
     const c = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
@@ -72,6 +91,7 @@ async function categorieVibeCoding() {
 
 async function bootstrapVibeCoding() {
     const nouvelleColonne = await colonneVibecode();
+    const colonneVibecodeursCreee = await colonneVibecodeurs();
     let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
     if (!categorie) {
         await pgDb.run(
@@ -91,9 +111,9 @@ async function bootstrapVibeCoding() {
         );
         if (existe) continue;
         await pgDb.run(
-            `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard, vibecode, dsi_only)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 'Web', 'oui', 'non', TRUE, TRUE)`,
-            [a.nom, categorie.id, a.description, a.url, `/img/vibecoding-${a.cle}.png`, i + 1]
+            `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard, vibecode, dsi_only, vibecodeurs)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'Web', 'oui', 'non', TRUE, TRUE, ?)`,
+            [a.nom, categorie.id, a.description, a.url, `/img/vibecoding-${a.cle}.png`, i + 1, a.vibecodeurs || VIBECODEUR_DEFAUT]
         );
         ajoutees++;
     }
@@ -109,6 +129,24 @@ async function bootstrapVibeCoding() {
         );
         console.log(`[VIBECODING] ${r?.changes ?? '?'} application(s) cochée(s) « vibecodée » et réservée(s) à la DSI`);
     }
+    if (colonneVibecodeursCreee) {
+        for (const o of AUTRES_VIBECODEES) {
+            await pgDb.run('UPDATE magapp.apps SET vibecode = TRUE WHERE LOWER(name) = LOWER(?)', [o.nom]);
+        }
+    }
+    // Vibecodeurs non renseignés : ceux de la liste (ou le défaut). Une valeur saisie dans l'administration n'est jamais écrasée.
+    let renseignes = 0;
+    const vides = "vibecode AND COALESCE(TRIM(vibecodeurs), '') = ''";
+    for (const a of APPS) {
+        const r = await pgDb.run(`UPDATE magapp.apps SET vibecodeurs = ? WHERE ${vides} AND (RTRIM(url, '/') = ? OR (category_id = ? AND LOWER(name) = LOWER(?)))`,
+            [a.vibecodeurs || VIBECODEUR_DEFAUT, sansBarre(a.url), categorie.id, a.nom]);
+        renseignes += r?.changes || 0;
+    }
+    for (const o of [...EXTRAS.map((nom) => ({ nom, vibecodeurs: VIBECODEUR_DEFAUT })), ...AUTRES_VIBECODEES]) {
+        const r = await pgDb.run(`UPDATE magapp.apps SET vibecodeurs = ? WHERE ${vides} AND LOWER(name) = LOWER(?)`, [o.vibecodeurs, o.nom]);
+        renseignes += r?.changes || 0;
+    }
+    if (renseignes) console.log(`[VIBECODING] vibecodeurs renseignés pour ${renseignes} application(s)`);
 }
 
 module.exports = { bootstrapVibeCoding, categorieVibeCoding, APPS, EXTRAS };

@@ -49,6 +49,7 @@ interface AppItem {
   ongoing_maintenance_count?: number;
   dsi_only?: number;
   vibecode?: boolean | number;
+  vibecodeurs?: string;
   orders_amount?: number;
   orders_count?: number;
 }
@@ -1128,6 +1129,7 @@ const MagappAdmin: React.FC = () => {
       'OnBoard': app.present_onboard === 'oui' ? 'Oui' : 'Non',
       'Réservée DSI': app.dsi_only ? 'Oui' : 'Non',
       'Vibecodée': app.vibecode ? 'Oui' : 'Non',
+      'Vibecodeur(s)': app.vibecodeurs || '',
       'Email créateur': app.email_createur || '',
       'Chef de projet': app.project_manager_name || '',
       'Application Mercator': app.mercator_name || '',
@@ -1389,7 +1391,7 @@ const MagappAdmin: React.FC = () => {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: selApp.present_magapp === 'oui' ? '#dcfce7' : '#f1f5f9', color: selApp.present_magapp === 'oui' ? '#166534' : '#64748b', fontSize: '.74rem', fontWeight: 700 }}>● {selApp.present_magapp === 'oui' ? 'Publiée' : 'Masquée'}</span>
                           {selApp.dsi_only ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#1e293b', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}><ShieldAlert size={13} /> DSI</span> : null}
-                          {selApp.vibecode ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}>Vibecodée</span> : null}
+                          {selApp.vibecode ? <span title={selApp.vibecodeurs ? `Vibecodée par ${selApp.vibecodeurs}` : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}>Vibecodée{selApp.vibecodeurs ? ` par ${selApp.vibecodeurs}` : ''}</span> : null}
                           {(selApp.ongoing_maintenance_count || 0) > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef2f2', color: '#dc2626', fontSize: '.74rem', fontWeight: 700 }}><Wrench size={13} /> Maintenance</span>}
                           {selApp.mercator_id ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#ecfeff', color: '#0e7490', fontSize: '.74rem', fontWeight: 700 }}>Mercator</span> : null}
                         </div>
@@ -1507,6 +1509,14 @@ const MagappAdmin: React.FC = () => {
                                 </span>
                                 <span>Application vibecodée</span>
                               </label>
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '.8rem', fontWeight: 600, width: '100%' }}>
+                                  Vibecodeur(s)
+                                  <input type="text" placeholder="Prénom Nom, Prénom Nom" value={(editingApp ? editingApp.vibecodeurs : newApp.vibecodeurs) || ''}
+                                    onChange={e => editingApp ? setEditingApp({...editingApp, vibecodeurs: e.target.value}) : setNewApp({...newApp, vibecodeurs: e.target.value})}
+                                    style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
+                                </label>
+                              ) : null}
                             </div>
                           </div>
                           <div className="form-group-v2">
