@@ -50,7 +50,7 @@ const APPS = [
 ];
 
 // Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
-const EXTRAS = ['Magasin d\'Applications', 'VibeODP', 'Studio RH'];
+const EXTRAS = ['Magasin d\'Applications', 'VibeODP', 'Studio RH', 'DSI Hub'];
 
 const sansBarre = (u) => u.replace(/\/+$/, '');
 
