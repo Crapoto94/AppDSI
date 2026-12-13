@@ -101,7 +101,7 @@ async function serviceCodesByLabel() {
 
 // Fonctionnalités (colonnes magapp.settings.show_*) pouvant être réservées à quelques agents
 const FEATURE_KEYS = ['tickets', 'subscriptions', 'health_check', 'create_buttons', 'ideas', 'rencontres', 'library', 'consommables', 'chat_live',
-    'transcript_manager', 'parapheur', 'pdf_tools', 'tool_incident', 'tool_demande', 'tasks', 'notes', 'reunions', 'agent_search', 'virement_credits', 'mes_factures', 'entretiens_pro', 'assistant_finances', 'del_ivry'];
+    'transcript_manager', 'parapheur', 'pdf_tools', 'tool_incident', 'tool_demande', 'tasks', 'notes', 'reunions', 'agent_search', 'virement_credits', 'mes_factures', 'entretiens_pro', 'assistant_finances', 'del_ivry', 'mes_conges'];
 
 const MagAppController = {
     // GET /api/magapp/agent-search?q= — BETA « Recherche d'agent » : annuaire RH Studio (lecture seule).
@@ -989,6 +989,7 @@ const MagAppController = {
                 result.show_mes_factures_original = result.show_mes_factures;
                 result.show_assistant_finances_original = result.show_assistant_finances;
                 result.show_del_ivry_original = !!result.show_del_ivry;
+                result.show_mes_conges_original = !!result.show_mes_conges;
                 result.show_entretiens_pro_original = result.show_entretiens_pro;
 
                 result.show_tickets = true;
@@ -1019,6 +1020,8 @@ const MagAppController = {
                 result.show_mes_factures = true;
                 result.show_assistant_finances = true;
                 result.show_del_ivry = true;
+                // « Mes congés » : visible seulement si l'agent a une fiche dans VibeCongés (contrôle du MagApp, /api/mes-conges/acces).
+                result.show_mes_conges = true;
                 result.show_entretiens_pro = true;
                 // Chat : le toggle admin l'active pour TOUT LE MONDE ; désactivé, il reste visible pour les
                 // beta testeurs (show_chat_live_original conserve la valeur publiée, pour le badge BETA).
@@ -1046,6 +1049,7 @@ const MagAppController = {
                 result.show_mes_factures_original = result.show_mes_factures;
                 result.show_assistant_finances_original = result.show_assistant_finances;
                 result.show_del_ivry_original = !!result.show_del_ivry;
+                result.show_mes_conges_original = !!result.show_mes_conges;
                 result.show_entretiens_pro_original = result.show_entretiens_pro;
 
                 // Fonctionnalités BETA attribuées nommément à cet agent (/admin/magapp, « Accès par fonctionnalité ») :
@@ -1131,10 +1135,10 @@ const MagAppController = {
     },
 
     updateSettings: async (req, res) => {
-        const { show_tickets, show_subscriptions, show_health_check, show_create_buttons, show_ideas, show_rencontres, show_library, show_consommables, show_chat_live, show_transcript_manager, show_parapheur, show_pdf_tools, show_tool_incident, show_tool_demande, show_tasks, show_notes, show_reunions, show_agent_search, show_virement_credits, show_mes_factures, show_entretiens_pro, show_assistant_finances, show_del_ivry } = req.body;
+        const { show_tickets, show_subscriptions, show_health_check, show_create_buttons, show_ideas, show_rencontres, show_library, show_consommables, show_chat_live, show_transcript_manager, show_parapheur, show_pdf_tools, show_tool_incident, show_tool_demande, show_tasks, show_notes, show_reunions, show_agent_search, show_virement_credits, show_mes_factures, show_entretiens_pro, show_assistant_finances, show_del_ivry, show_mes_conges } = req.body;
         try {
-            await pgDb.run('UPDATE magapp.settings SET show_tickets = ?, show_subscriptions = ?, show_health_check = ?, show_create_buttons = ?, show_ideas = ?, show_rencontres = ?, show_library = ?, show_consommables = ?, show_chat_live = ?, show_transcript_manager = ?, show_parapheur = ?, show_pdf_tools = ?, show_tool_incident = ?, show_tool_demande = ?, show_tasks = ?, show_notes = ?, show_reunions = ?, show_agent_search = ?, show_virement_credits = ?, show_mes_factures = ?, show_entretiens_pro = ?, show_assistant_finances = ?, show_del_ivry = ? WHERE id = 1',
-                [!!show_tickets, !!show_subscriptions, !!show_health_check, !!show_create_buttons, !!show_ideas, !!show_rencontres, !!show_library, !!show_consommables, !!show_chat_live, !!show_transcript_manager, !!show_parapheur, !!show_pdf_tools, !!show_tool_incident, !!show_tool_demande, !!show_tasks, !!show_notes, !!show_reunions, !!show_agent_search, !!show_virement_credits, !!show_mes_factures, !!show_entretiens_pro, !!show_assistant_finances, !!show_del_ivry]);
+            await pgDb.run('UPDATE magapp.settings SET show_tickets = ?, show_subscriptions = ?, show_health_check = ?, show_create_buttons = ?, show_ideas = ?, show_rencontres = ?, show_library = ?, show_consommables = ?, show_chat_live = ?, show_transcript_manager = ?, show_parapheur = ?, show_pdf_tools = ?, show_tool_incident = ?, show_tool_demande = ?, show_tasks = ?, show_notes = ?, show_reunions = ?, show_agent_search = ?, show_virement_credits = ?, show_mes_factures = ?, show_entretiens_pro = ?, show_assistant_finances = ?, show_del_ivry = ?, show_mes_conges = ? WHERE id = 1',
+                [!!show_tickets, !!show_subscriptions, !!show_health_check, !!show_create_buttons, !!show_ideas, !!show_rencontres, !!show_library, !!show_consommables, !!show_chat_live, !!show_transcript_manager, !!show_parapheur, !!show_pdf_tools, !!show_tool_incident, !!show_tool_demande, !!show_tasks, !!show_notes, !!show_reunions, !!show_agent_search, !!show_virement_credits, !!show_mes_factures, !!show_entretiens_pro, !!show_assistant_finances, !!show_del_ivry, !!show_mes_conges]);
             res.json({ message: 'Settings updated' });
         } catch (error) {
             console.error('[MAGAPP] Error updating settings:', error.message);
