@@ -50,6 +50,7 @@ interface AppItem {
   dsi_only?: number;
   vibecode?: boolean | number;
   vibecodeurs?: string;
+  depot?: string;
   orders_amount?: number;
   orders_count?: number;
 }
@@ -1130,6 +1131,7 @@ const MagappAdmin: React.FC = () => {
       'Réservée DSI': app.dsi_only ? 'Oui' : 'Non',
       'Vibecodée': app.vibecode ? 'Oui' : 'Non',
       'Vibecodeur(s)': app.vibecodeurs || '',
+      'Dépôt de code': app.depot || '',
       'Email créateur': app.email_createur || '',
       'Chef de projet': app.project_manager_name || '',
       'Application Mercator': app.mercator_name || '',
@@ -1514,6 +1516,14 @@ const MagappAdmin: React.FC = () => {
                                   Vibecodeur(s)
                                   <input type="text" placeholder="Prénom Nom, Prénom Nom" value={(editingApp ? editingApp.vibecodeurs : newApp.vibecodeurs) || ''}
                                     onChange={e => editingApp ? setEditingApp({...editingApp, vibecodeurs: e.target.value}) : setNewApp({...newApp, vibecodeurs: e.target.value})}
+                                    style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
+                                </label>
+                              ) : null}
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '.8rem', fontWeight: 600, width: '100%' }}>
+                                  Dépôt de code
+                                  <input type="url" placeholder="https://…" value={(editingApp ? editingApp.depot : newApp.depot) || ''}
+                                    onChange={e => editingApp ? setEditingApp({...editingApp, depot: e.target.value}) : setNewApp({...newApp, depot: e.target.value})}
                                     style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
                                 </label>
                               ) : null}

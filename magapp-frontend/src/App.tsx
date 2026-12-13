@@ -20,7 +20,7 @@ import DelIvry from './components/DelIvry/DelIvry';
 import DelIvryVeille from './components/DelIvry/Veille';
 import NotificationBell from './components/NotificationBell';
 import { HelpButton } from './components/HelpButton';
-import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container, CalendarDays } from 'lucide-react';
+import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container, CalendarDays, Github, GitBranch } from 'lucide-react';
 import MesConges from './components/MesConges';
 import EpVille from './ep/EpVille';
 import { clearActAs, getActAs } from './ep/actAs';
@@ -71,6 +71,7 @@ interface AppItem {
   extra_category_ids?: number[];
   vibecode?: boolean;
   vibecodeurs?: string;
+  depot?: string;
   doc_count?: number;
 }
 
@@ -3967,6 +3968,15 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
                   {nom.split(/[\s-]+/).filter(Boolean).map(m => m[0]).join('').slice(0, 2).toUpperCase()}
                 </span>
               ))}
+              {app.depot ? (
+                <span role="link" tabIndex={0} title={`${/github\.com/i.test(app.depot) ? 'Dépôt GitHub' : 'Dépôt de code (Gitea)'} : ${app.depot}`} aria-label={`Ouvrir le dépôt de code de ${app.name} (nouvelle fenêtre)`}
+                  onClick={e => { e.preventDefault(); e.stopPropagation(); window.open(app.depot, '_blank', 'noopener'); }}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); window.open(app.depot, '_blank', 'noopener'); } }}
+                  style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginLeft: 4,
+                    background: '#24292f', color: '#fff', border: '2px solid #fff', cursor: 'pointer' }}>
+                  {/github\.com/i.test(app.depot) ? <Github size={13} /> : <GitBranch size={13} />}
+                </span>
+              ) : null}
             </span>
           ) : null}
           {healthStatus === 'ok' && <CheckCircle2 size={14} color="#22c55e" />}

@@ -83,6 +83,43 @@ async function colonneVibecodeurs() {
     return true;
 }
 
+// Dépôt de code de chaque application vibecodée (relevé dans les dossiers du serveur Docker), par nom de tuile.
+const DEPOTS = new Map([
+    ['VibeCongés', 'http://10.103.130.36:3000/machevalier/VibeConges'],
+    ['VibePlanning', 'http://10.103.130.36:3000/machevalier/VibePlanning'],
+    ['VibePlanno', 'http://10.103.130.36:3000/machevalier/VibePlanno'],
+    ['VibeLocatif', 'http://10.103.130.36:3000/machevalier/VibeLOCATIF'],
+    ['VibeDélib', 'http://10.103.130.36:3000/machevalier/VibeDELIB'],
+    ['APM (API Ville)', 'http://10.103.130.36:3000/machevalier/APIvry'],
+    ['DMARC Analyzer', 'http://10.103.130.36:3000/machevalier/dmarc'],
+    ['Suivi des engagements du mandat', 'https://github.com/Crapoto94/mandat'],
+    ['Stats Elise', 'https://github.com/Crapoto94/Analyse-Elise'],
+    ['Observatoire', 'https://github.com/Crapoto94/observatoire'],
+    ['JULTO (GRU)', 'https://github.com/Crapoto94/GRU'],
+    ['Gestion de crise', 'https://github.com/Crapoto94/gestioncrise'],
+    ['Agora Stats', 'https://github.com/Crapoto94/Agora'],
+    ['Analyse mail', 'https://github.com/Crapoto94/Analyse-mail'],
+    ['VibeODP', 'http://10.103.130.36:3000/machevalier/VibeODP'],
+    ['IvryDB', 'https://github.com/Crapoto94/IvryDB'],
+    ['Plan de formation', 'https://github.com/Crapoto94/plan_formation'],
+    ['Studio RH', 'https://github.com/Crapoto94/Studio-RH'],
+    ['VibeConnect', 'http://10.103.130.36:3000/machevalier/VibeConnect'],
+    ['OSS-111', 'https://github.com/Toupete/oss111'],
+    ['Subventions', 'https://github.com/Crapoto94/sub'],
+    ['Portail Finances', 'http://10.103.130.36:3000/machevalier/TB_Finances'],
+    ['IAmbassadeurs', 'https://github.com/Crapoto94/imabassadeurs'],
+    ["Interact'Ivry", 'http://10.103.130.36:3000/lrigoulat/InteractIvry'],
+    ['CINDOC Explorer', 'http://10.103.130.36:3000/machevalier/CINDOC_Explorer'],
+    ['ASTECH Explorer', 'https://github.com/Crapoto94/astech-explorer'],
+    ["Magasin d'Applications", 'https://github.com/Crapoto94/AppDSI'],
+    ['DSI Hub', 'https://github.com/Crapoto94/AppDSI'],
+]);
+
+// Colonne depot (adresse du dépôt de code) ; créée si elle manque.
+async function colonneDepot() {
+    await pgDb.run("ALTER TABLE magapp.apps ADD COLUMN IF NOT EXISTS depot TEXT DEFAULT ''", []);
+}
+
 // Rubrique VibeCoding (créée si besoin) : son id, ou null.
 async function categorieVibeCoding() {
     const c = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
@@ -92,6 +129,7 @@ async function categorieVibeCoding() {
 async function bootstrapVibeCoding() {
     const nouvelleColonne = await colonneVibecode();
     const colonneVibecodeursCreee = await colonneVibecodeurs();
+    await colonneDepot();
     let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
     if (!categorie) {
         await pgDb.run(
@@ -147,6 +185,13 @@ async function bootstrapVibeCoding() {
         renseignes += r?.changes || 0;
     }
     if (renseignes) console.log(`[VIBECODING] vibecodeurs renseignés pour ${renseignes} application(s)`);
+    // Dépôt de code non renseigné : celui du relevé. Une adresse saisie dans l'administration n'est jamais écrasée.
+    let depots = 0;
+    for (const [nom, depot] of DEPOTS) {
+        const r = await pgDb.run(`UPDATE magapp.apps SET depot = ? WHERE vibecode AND COALESCE(TRIM(depot), '') = '' AND LOWER(name) = LOWER(?)`, [depot, nom]);
+        depots += r?.changes || 0;
+    }
+    if (depots) console.log(`[VIBECODING] dépôt de code renseigné pour ${depots} application(s)`);
 }
 
 module.exports = { bootstrapVibeCoding, categorieVibeCoding, APPS, EXTRAS };
