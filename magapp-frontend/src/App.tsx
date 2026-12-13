@@ -3969,11 +3969,9 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
                 </span>
               ))}
               {app.depot ? (
-                <span role="link" tabIndex={0} title={`${/github\.com/i.test(app.depot) ? 'Dépôt GitHub' : 'Dépôt de code (Gitea)'} : ${app.depot}`} aria-label={`Ouvrir le dépôt de code de ${app.name} (nouvelle fenêtre)`}
-                  onClick={e => { e.preventDefault(); e.stopPropagation(); window.open(app.depot, '_blank', 'noopener'); }}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); window.open(app.depot, '_blank', 'noopener'); } }}
+                <span title={`${/github\.com/i.test(app.depot) ? 'Dépôt GitHub' : 'Dépôt de code (Gitea)'} : ${app.depot}`}
                   style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginLeft: 4,
-                    background: '#24292f', color: '#fff', border: '2px solid #fff', cursor: 'pointer' }}>
+                    background: '#24292f', color: '#fff', border: '2px solid #fff' }}>
                   {/github\.com/i.test(app.depot) ? <Github size={13} /> : <GitBranch size={13} />}
                 </span>
               ) : null}
