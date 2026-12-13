@@ -3958,7 +3958,16 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
 
           </div>
           {app.vibecode && app.vibecodeurs ? (
-            <div style={{ fontSize: '.72rem', color: '#64748b', fontWeight: 500, marginTop: 2 }}>Vibecodée par {app.vibecodeurs}</div>
+            <span style={{ display: 'inline-flex', marginLeft: 6, flexShrink: 0 }} aria-label={`Vibecodée par ${app.vibecodeurs}`}>
+              {app.vibecodeurs.split(',').map(n => n.trim()).filter(Boolean).map((nom, i) => (
+                <span key={nom} title={`Vibecodée par ${nom}`}
+                  style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '.62rem', fontWeight: 700, color: '#fff', border: '2px solid #fff', marginLeft: i ? -6 : 0,
+                    background: ['#283c9b', '#7a2f7d', '#cd232d', '#0e7490', '#b45309'][[...nom].reduce((h, c) => h + c.charCodeAt(0), 0) % 5] }}>
+                  {nom.split(/[\s-]+/).filter(Boolean).map(m => m[0]).join('').slice(0, 2).toUpperCase()}
+                </span>
+              ))}
+            </span>
           ) : null}
           {healthStatus === 'ok' && <CheckCircle2 size={14} color="#22c55e" />}
           {healthStatus === 'fail' && <XCircle size={14} color="#ef4444" />}
