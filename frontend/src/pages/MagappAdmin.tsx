@@ -51,6 +51,7 @@ interface AppItem {
   vibecode?: boolean | number;
   vibecodeurs?: string;
   depot?: string;
+  prive?: boolean | number;
   orders_amount?: number;
   orders_count?: number;
 }
@@ -361,7 +362,7 @@ const MagappAdmin: React.FC = () => {
     try {
       const headers = { 'Authorization': `Bearer ${token}` };
       const [appsRes, catsRes, statsRes, pgSettingsRes, settingsRes, mercatorRes] = await Promise.all([
-        fetch('/api/magapp/apps', { headers }),
+        fetch('/api/magapp/apps?admin=1', { headers }),
         fetch('/api/magapp/categories', { headers }),
         fetch('/api/magapp/stats', { headers }),
         fetch('/api/postgres-settings', { headers }),
@@ -414,7 +415,7 @@ const MagappAdmin: React.FC = () => {
   const fetchApps = async () => {
     try {
       const [appsRes, contratsRes] = await Promise.all([
-        fetch('/api/magapp/apps', { headers: { 'Authorization': `Bearer ${token}` } }),
+        fetch('/api/magapp/apps?admin=1', { headers: { 'Authorization': `Bearer ${token}` } }),
         fetch('/api/contrats', { headers: { 'Authorization': `Bearer ${token}` } })
       ]);
 
@@ -1132,6 +1133,7 @@ const MagappAdmin: React.FC = () => {
       'Vibecodée': app.vibecode ? 'Oui' : 'Non',
       'Vibecodeur(s)': app.vibecodeurs || '',
       'Dépôt de code': app.depot || '',
+      'Privée': app.prive ? 'Oui' : 'Non',
       'Email créateur': app.email_createur || '',
       'Chef de projet': app.project_manager_name || '',
       'Application Mercator': app.mercator_name || '',
@@ -1393,6 +1395,7 @@ const MagappAdmin: React.FC = () => {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: selApp.present_magapp === 'oui' ? '#dcfce7' : '#f1f5f9', color: selApp.present_magapp === 'oui' ? '#166534' : '#64748b', fontSize: '.74rem', fontWeight: 700 }}>● {selApp.present_magapp === 'oui' ? 'Publiée' : 'Masquée'}</span>
                           {selApp.dsi_only ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#1e293b', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}><ShieldAlert size={13} /> DSI</span> : null}
+                          {selApp.prive ? <span title="Seuls ses vibecodeurs peuvent l'ouvrir depuis le magasin" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef3c7', color: '#92400e', fontSize: '.74rem', fontWeight: 700 }}>🔒 Privée</span> : null}
                           {selApp.vibecode ? <span title={selApp.vibecodeurs ? `Vibecodée par ${selApp.vibecodeurs}` : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}>Vibecodée{selApp.vibecodeurs ? ` par ${selApp.vibecodeurs}` : ''}</span> : null}
                           {(selApp.ongoing_maintenance_count || 0) > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef2f2', color: '#dc2626', fontSize: '.74rem', fontWeight: 700 }}><Wrench size={13} /> Maintenance</span>}
                           {selApp.mercator_id ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#ecfeff', color: '#0e7490', fontSize: '.74rem', fontWeight: 700 }}>Mercator</span> : null}
@@ -1525,6 +1528,15 @@ const MagappAdmin: React.FC = () => {
                                   <input type="url" placeholder="https://…" value={(editingApp ? editingApp.depot : newApp.depot) || ''}
                                     onChange={e => editingApp ? setEditingApp({...editingApp, depot: e.target.value}) : setNewApp({...newApp, depot: e.target.value})}
                                     style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
+                                </label>
+                              ) : null}
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label className="toggle-field-v2" title="Dans le magasin, seuls les vibecodeurs de l'application peuvent l'ouvrir ; les autres agents voient la tuile sans pouvoir cliquer">
+                                  <span className="toggle-switch-v2">
+                                    <input type="checkbox" checked={!!(editingApp ? editingApp.prive : newApp.prive)} onChange={e => editingApp ? setEditingApp({...editingApp, prive: e.target.checked ? 1 : 0}) : setNewApp({...newApp, prive: e.target.checked ? 1 : 0})} />
+                                    <span className="toggle-slider-v2" />
+                                  </span>
+                                  <span>Privée (réservée à ses vibecodeurs)</span>
                                 </label>
                               ) : null}
                             </div>

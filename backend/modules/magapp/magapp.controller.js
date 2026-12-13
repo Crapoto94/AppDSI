@@ -9,6 +9,17 @@ const ldap = require('ldapjs');
 const magappAlerts = require('../../shared/magapp_alerts');
 const storage = require('../../shared/storage');
 
+// Vibecodeur d'une application ? La liste (« Prénom Nom, Prénom Nom » ou identifiants) est comparée au nom affiché
+// et à l'identifiant de l'agent connecté, sans accents, sans casse et quel que soit l'ordre prénom / nom.
+function motsNom(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+}
+function estVibecodeur(user, vibecodeurs) {
+    if (!user) return false;
+    const moi = [motsNom(user.displayName), motsNom(user.username), motsNom(String(user.email || '').split('@')[0])].filter(Boolean);
+    return String(vibecodeurs || '').split(/[,;]/).map(motsNom).filter(Boolean).some(n => moi.includes(n));
+}
+
 function formatLocal(d) {
     const y = d.getFullYear();
     const M = String(d.getMonth() + 1).padStart(2, '0');
@@ -264,6 +275,11 @@ const MagAppController = {
             if (!isMagappAdmin) {
                 apps = apps.filter(a => !a.dsi_only);
             }
+            // Application privée : seuls ses vibecodeurs l'ouvrent ; pour les autres, l'adresse n'est pas envoyée
+            // (l'administration du magasin la reçoit avec ?admin=1, pour pouvoir modifier la fiche).
+            const pourAdministration = isMagappAdmin && req.query.admin === '1';
+            apps = apps.map(a => (a.prive && !pourAdministration && !estVibecodeur(req.user, a.vibecodeurs)
+                ? { ...a, url: '', url_test: '', prive_bloque: true } : a));
             // Application vibecodée : elle apparaît AUSSI dans la rubrique VibeCoding (en plus de sa rubrique de base),
             // pour la DSI seulement. extra_category_ids est lu par le magasin (magapp-frontend).
             if (isMagappAdmin) {
@@ -311,12 +327,12 @@ const MagAppController = {
 
     createApp: async (req, res) => {
         try {
-            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot } = req.body;
+            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive } = req.body;
 
             const result = await pgDb.run(`
-                INSERT INTO magapp_apps (name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, !!vibecode, String(vibecodeurs || '').trim(), String(depot || '').trim()]);
+                INSERT INTO magapp_apps (name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, !!vibecode, String(vibecodeurs || '').trim(), String(depot || '').trim(), !!prive]);
 
             res.json({ id: result.lastID, message: 'Application créée' });
         } catch (err) {
@@ -328,13 +344,13 @@ const MagAppController = {
     updateApp: async (req, res) => {
         try {
             const { id } = req.params;
-            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot } = req.body;
+            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive } = req.body;
 
             await pgDb.run(`
                 UPDATE magapp_apps
-                SET name = ?, category_id = ?, description = ?, url = ?, url_test = ?, icon = ?, display_order = ?, is_maintenance = ?, maintenance_start = ?, maintenance_end = ?, app_type = ?, present_magapp = ?, present_onboard = ?, email_createur = ?, mercator_id = ?, mercator_name = ?, project_manager_username = ?, project_manager_name = ?, dsi_only = ?, vibecode = COALESCE(?, vibecode), vibecodeurs = COALESCE(?, vibecodeurs), depot = COALESCE(?, depot)
+                SET name = ?, category_id = ?, description = ?, url = ?, url_test = ?, icon = ?, display_order = ?, is_maintenance = ?, maintenance_start = ?, maintenance_end = ?, app_type = ?, present_magapp = ?, present_onboard = ?, email_createur = ?, mercator_id = ?, mercator_name = ?, project_manager_username = ?, project_manager_name = ?, dsi_only = ?, vibecode = COALESCE(?, vibecode), vibecodeurs = COALESCE(?, vibecodeurs), depot = COALESCE(?, depot), prive = COALESCE(?, prive)
                 WHERE id = ?
-            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, vibecode === undefined ? null : !!vibecode, vibecodeurs === undefined ? null : String(vibecodeurs || '').trim(), depot === undefined ? null : String(depot || '').trim(), id]);
+            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, vibecode === undefined ? null : !!vibecode, vibecodeurs === undefined ? null : String(vibecodeurs || '').trim(), depot === undefined ? null : String(depot || '').trim(), prive === undefined ? null : !!prive, id]);
 
             res.json({ message: 'Application mise à jour' });
         } catch (err) {

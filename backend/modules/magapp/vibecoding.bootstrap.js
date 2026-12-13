@@ -130,6 +130,8 @@ async function bootstrapVibeCoding() {
     const nouvelleColonne = await colonneVibecode();
     const colonneVibecodeursCreee = await colonneVibecodeurs();
     await colonneDepot();
+    // Application privée : seuls ses vibecodeurs peuvent l'ouvrir depuis le magasin (magapp.controller).
+    await pgDb.run('ALTER TABLE magapp.apps ADD COLUMN IF NOT EXISTS prive BOOLEAN DEFAULT FALSE', []);
     let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
     if (!categorie) {
         await pgDb.run(

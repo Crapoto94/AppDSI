@@ -20,7 +20,7 @@ import DelIvry from './components/DelIvry/DelIvry';
 import DelIvryVeille from './components/DelIvry/Veille';
 import NotificationBell from './components/NotificationBell';
 import { HelpButton } from './components/HelpButton';
-import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container, CalendarDays, Github, GitBranch } from 'lucide-react';
+import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container, CalendarDays, Github, GitBranch, Lock } from 'lucide-react';
 import MesConges from './components/MesConges';
 import EpVille from './ep/EpVille';
 import { clearActAs, getActAs } from './ep/actAs';
@@ -72,6 +72,9 @@ interface AppItem {
   vibecode?: boolean;
   vibecodeurs?: string;
   depot?: string;
+  prive?: boolean;
+  // Application privée que l'agent connecté ne peut pas ouvrir (il n'en est pas vibecodeur) : pas d'adresse reçue
+  prive_bloque?: boolean;
   doc_count?: number;
 }
 
@@ -3927,19 +3930,20 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       <a 
-        href={isMaint ? undefined : app.url} 
-        target={isMaint ? undefined : "_blank"} 
+        href={isMaint || app.prive_bloque ? undefined : app.url} 
+        target={isMaint || app.prive_bloque ? undefined : "_blank"} 
         rel="noopener noreferrer" 
         className={`app-card ${isMaint ? 'maintenance' : ''} ${healthClass}`}
-        title={isMaint ? `En maintenance du ${formatDate(app.maintenance_start)} au ${formatDate(app.maintenance_end)}` : app.description}
+        title={isMaint ? `En maintenance du ${formatDate(app.maintenance_start)} au ${formatDate(app.maintenance_end)}` : app.prive_bloque ? 'Application privée : seuls ses vibecodeurs peuvent l\'ouvrir' : app.description}
+        aria-disabled={app.prive_bloque || undefined}
         onClick={(e) => { 
-          if (isMaint) {
+          if (isMaint || app.prive_bloque) {
             e.preventDefault(); 
           } else {
             handleAppClick(app);
           }
         }}
-        style={{ cursor: isMaint ? 'not-allowed' : 'pointer', flexGrow: 1 }}
+        style={{ cursor: isMaint || app.prive_bloque ? 'not-allowed' : 'pointer', flexGrow: 1 }}
       >
         <div className="health-bar"></div>
         <div className="app-icon-container">
@@ -3958,9 +3962,16 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
             <span>{app.name}</span>
 
           </div>
-          {app.vibecode && app.vibecodeurs ? (
-            <span style={{ display: 'inline-flex', marginLeft: 6, flexShrink: 0 }} aria-label={`Vibecodée par ${app.vibecodeurs}`}>
-              {app.vibecodeurs.split(',').map(n => n.trim()).filter(Boolean).map((nom, i) => (
+          {app.vibecode && (app.vibecodeurs || app.prive) ? (
+            <span style={{ display: 'inline-flex', marginLeft: 6, flexShrink: 0 }} aria-label={app.vibecodeurs ? `Vibecodée par ${app.vibecodeurs}` : undefined}>
+              {app.prive ? (
+                <span title={app.prive_bloque ? "Application privée : seuls ses vibecodeurs peuvent l'ouvrir" : 'Application privée : vous en êtes vibecodeur'}
+                  style={{ height: 24, padding: '0 8px', borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 4,
+                    background: '#fef3c7', color: '#92400e', fontSize: '.62rem', fontWeight: 700, border: '2px solid #fff' }}>
+                  <Lock size={11} /> Privé
+                </span>
+              ) : null}
+              {(app.vibecodeurs || '').split(',').map(n => n.trim()).filter(Boolean).map((nom, i) => (
                 <span key={nom} title={`Vibecodée par ${nom}`}
                   style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: '.62rem', fontWeight: 700, color: '#fff', border: '2px solid #fff', marginLeft: i ? -6 : 0,
