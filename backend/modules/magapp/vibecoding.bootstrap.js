@@ -42,6 +42,9 @@ const APPS = [
     { cle: 'vibeconnect', nom: 'VibeConnect', url: 'https://vibeconnect.ivry.local/', description: 'Administration de la connexion aux postes par carte (VibeConnect).' },
     { cle: 'supext', nom: 'Supext', url: 'https://supext.fbc.fr/', description: "État du système d'information (supervision)." },
     { cle: 'fernandleger', nom: 'Galerie Fernand Léger', url: 'https://fernandleger.ivry94.fr/', description: 'Site de la galerie municipale Fernand Léger.' },
+    { cle: 'oss111', nom: 'OSS-111', url: `${DOCKER}:3203`, description: 'Suivi des demandes des usagers (OSS-111).' },
+    { cle: 'sub', nom: 'Subventions', url: `${DOCKER}:3260`, description: 'Gestion des subventions de la Ville.' },
+    { cle: 'tbfinances', nom: 'Portail Finances', url: `${DOCKER}:5040`, description: 'Tableaux de bord et portail des finances.' },
 ];
 
 // Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
