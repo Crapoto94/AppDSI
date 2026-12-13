@@ -1,0 +1,71 @@
+const { pgDb } = require('../../shared/database');
+
+/**
+ * Rubrique « VibeCoding » du magasin d'applications : les applications développées par la DSI
+ * (socle VibeCore et applications assistées par IA), chacune avec son logo (magapp_img/vibecoding-*.png)
+ * et le lien vers son interface sur le serveur Docker.
+ *
+ * Idempotent : la rubrique est créée si elle n'existe pas, une tuile n'est ajoutée que si aucune
+ * application n'a déjà ce lien. Ensuite, tout se gère depuis l'administration du magasin.
+ * Attention : une tuile supprimée à la main est recréée au démarrage suivant ; pour qu'elle ne revienne
+ * pas, retirer aussi son entrée de la liste ci-dessous.
+ */
+const DOCKER = 'http://10.103.130.106';
+const CATEGORIE = 'VibeCoding';
+
+// url : nom de domaine (vérifié) ou, à défaut, l'interface sur le serveur Docker. Ne pas utiliser planno.ivry.local (ancien Planno).
+const APPS = [
+    { cle: 'vibeconges', nom: 'VibeCongés', url: 'https://conges.ivry.local/', description: 'Demandes, validation et suivi des congés des agents.' },
+    { cle: 'vibeplanning', nom: 'VibePlanning', url: `${DOCKER}:8131`, description: 'Plannings des équipes, relevés mensuels et règles RH.' },
+    { cle: 'vibeplanno', nom: 'VibePlanno', url: `${DOCKER}:8141`, description: 'Planning de présence des services (reprise de Planno).' },
+    { cle: 'vibelocatif', nom: 'VibeLocatif', url: 'https://vibelocatif.ivry.local/', description: 'Gestion locative : logements, baux, loyers et états des lieux.' },
+    { cle: 'vibedelib', nom: 'VibeDélib', url: 'https://vibedelib.ivry.local/', description: 'Préparation et suivi des délibérations et des séances.' },
+    { cle: 'apm', nom: 'APM (API Ville)', url: 'https://apm.ivry.local/', description: "Console de l'API centrale de la Ville : clés, services et supervision." },
+    { cle: 'dmarc', nom: 'DMARC Analyzer', url: 'https://dmarc.ivry.local/', description: 'Analyse des rapports DMARC des domaines de la Ville.' },
+    { cle: 'mandat', nom: 'Suivi des engagements du mandat', url: 'https://mandat.ivry.local/', description: "État d'avancement des engagements du mandat." },
+    { cle: 'statselise', nom: 'Stats Elise', url: 'https://stat-elise-dev.ivry.local/login', description: 'Statistiques du courrier et des parapheurs Elise.' },
+    { cle: 'observatoire', nom: 'Observatoire', url: 'https://observatoire.ivry.local/', description: "Conception des indicateurs de l'observatoire municipal." },
+    { cle: 'gru', nom: 'JULTO (GRU)', url: 'https://julto.ivry.local/login', description: 'Gestion des relations avec les usagers.' },
+    { cle: 'gestioncrise', nom: 'Gestion de crise', url: `${DOCKER}:4611`, description: "Plateforme de gestion de crise et de continuité d'activité." },
+    { cle: 'agora', nom: 'Agora Stats', url: 'https://stats_agora.ivry.local/', description: "Statistiques de l'accueil et des démarches Agora." },
+    { cle: 'analysemail', nom: 'Analyse mail', url: 'https://analyse-mail.ivry.local/', description: 'Analyse de sécurité des courriels suspects.' },
+    { cle: 'odp', nom: 'ODP Manager', url: 'https://odp.ivry.local/', description: "Redevances d'occupation du domaine public." },
+    { cle: 'ivrydb', nom: 'IvryDB', url: 'https://ivrydb.ivry.local/', description: 'Administration et exploration des bases de données.' },
+    { cle: 'planformation', nom: 'Plan de formation', url: 'https://formation.ivry.local/', description: 'Recensement et traitement des besoins de formation.' },
+    { cle: 'rhstudio', nom: 'RH Studio', url: `${DOCKER}:5010`, description: 'Consultation des données des agents (RH).' },
+    { cle: 'supext', nom: 'Supext', url: 'https://supext.fbc.fr/', description: "État du système d'information (supervision)." },
+    { cle: 'fernandleger', nom: 'Galerie Fernand Léger', url: 'https://fernandleger.ivry94.fr/', description: 'Site de la galerie municipale Fernand Léger.' },
+];
+
+const sansBarre = (u) => u.replace(/\/+$/, '');
+
+async function bootstrapVibeCoding() {
+    let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
+    if (!categorie) {
+        await pgDb.run(
+            'INSERT INTO magapp.categories (name, icon, display_order) VALUES (?, ?, (SELECT COALESCE(MAX(display_order), 0) + 1 FROM magapp.categories))',
+            [CATEGORIE, '💻']
+        );
+        categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name = ? ORDER BY id LIMIT 1', [CATEGORIE]);
+        console.log('[VIBECODING] rubrique « VibeCoding » créée');
+    }
+    let ajoutees = 0;
+    for (const [i, a] of APPS.entries()) {
+        const url = sansBarre(a.url);
+        // Déjà au magasin (même adresse, avec ou sans « / » final, ou même nom dans la rubrique) : on n'y touche pas.
+        const existe = await pgDb.get(
+            `SELECT id FROM magapp.apps WHERE RTRIM(url, '/') = ? OR (category_id = ? AND LOWER(name) = LOWER(?))`,
+            [url, categorie.id, a.nom]
+        );
+        if (existe) continue;
+        await pgDb.run(
+            `INSERT INTO magapp.apps (name, category_id, description, url, icon, display_order, is_maintenance, app_type, present_magapp, present_onboard)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'Web', 'oui', 'non')`,
+            [a.nom, categorie.id, a.description, a.url, `/img/vibecoding-${a.cle}.png`, i + 1]
+        );
+        ajoutees++;
+    }
+    if (ajoutees) console.log(`[VIBECODING] ${ajoutees} application(s) ajoutée(s) au magasin`);
+}
+
+module.exports = { bootstrapVibeCoding, APPS };

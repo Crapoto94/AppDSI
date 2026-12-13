@@ -3482,6 +3482,14 @@ setupDb().then(async database => {
         console.error('[MOBILITE BOOTSTRAP] échec:', e.message);
     }
 
+    // Amorçage rubrique « VibeCoding » du magasin : applications de la DSI avec logo et lien Docker (idempotent)
+    try {
+        const { bootstrapVibeCoding } = require('./modules/magapp/vibecoding.bootstrap');
+        await bootstrapVibeCoding();
+    } catch (e) {
+        console.error('[VIBECODING BOOTSTRAP] échec:', e.message);
+    }
+
     // Amorçage base documentaire tickets : rattache les tutos existants à hub_docs (idempotent)
     try {
         const { bootstrapKnowledgeDocs } = require('./modules/tickets/knowledge.bootstrap');
