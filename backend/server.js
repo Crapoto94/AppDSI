@@ -2497,6 +2497,7 @@ app.use('/api/assistant-finances', require('./modules/assistant-finances/routes'
 // MagApp « Del-Ivry » : ménage et analyse RGPD de la boîte mail, du poste et du lecteur I: de l'agent
 app.use('/api/del-ivry', require('./modules/del-ivry/del-ivry.routes'));
 app.use('/api/mes-conges', require('./modules/mes-conges/mes-conges.routes')); // tuile « Mes congés » du MagApp (widget de VibeCongés)
+app.use('/api/sdsi', require('./modules/sdsi/sdsi.routes')); // tuile « SDSI » du MagApp (application externe, identité du MagApp)
 app.use('/api/budget-prep', require('./modules/budget-prep/budget-prep.routes'));
 app.use('/api/demandes-commande', require('./modules/demandes-commande/demandes-commande.routes'));
 app.use('/api/boite-idees', require('./modules/boite-idees/boite-idees.routes'));
