@@ -20,6 +20,25 @@ function estVibecodeur(user, vibecodeurs) {
     return String(vibecodeurs || '').split(/[,;]/).map(motsNom).filter(Boolean).some(n => moi.includes(n));
 }
 
+// Agent de la DSI ? Référence : la liste des agents du calendrier DSI (hub_calendrier.agents_dsi), par identifiant
+// ou par e-mail, hors agents partis. Sert aux applications « Réservée DSI » du magasin.
+async function estAgentDsi(user) {
+    if (!user || (!user.username && !user.email)) return false;
+    try {
+        const r = await pool.query(
+            `SELECT 1 FROM hub_calendrier.agents_dsi
+             WHERE (LOWER(username) = LOWER($1) OR (COALESCE($2, '') <> '' AND LOWER(email) = LOWER($2)))
+               AND (date_depart IS NULL OR date_depart >= CURRENT_DATE)
+             LIMIT 1`,
+            [String(user.username || ''), String(user.email || '')]
+        );
+        return r.rows.length > 0;
+    } catch (e) {
+        console.error('[MAGAPP] agents DSI:', e.message);
+        return false;
+    }
+}
+
 function formatLocal(d) {
     const y = d.getFullYear();
     const M = String(d.getMonth() + 1).padStart(2, '0');
@@ -257,7 +276,7 @@ const MagAppController = {
                 FROM magapp_apps a
                 ORDER BY a.name ASC
             `);
-            // Hide DSI-only apps for non-admin users (admin = global admin OR user with magapp tile)
+            // Admin du magasin = rôle admin global OU tuile /admin/magapp
             let isMagappAdmin = isAdminLike(req.user);
             if (!isMagappAdmin && req.user && req.user.id) {
                 try {
@@ -272,7 +291,8 @@ const MagAppController = {
                     console.error('[MAGAPP] Error checking tile for DSI-only filter:', e.message);
                 }
             }
-            if (!isMagappAdmin) {
+            // « Réservée DSI » : visible des administrateurs du magasin et des agents de la DSI.
+            if (!isMagappAdmin && !(await estAgentDsi(req.user))) {
                 apps = apps.filter(a => !a.dsi_only);
             }
             // Application privée : seuls ses vibecodeurs l'ouvrent ; pour les autres, l'adresse n'est pas envoyée

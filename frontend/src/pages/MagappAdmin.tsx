@@ -1505,7 +1505,7 @@ const MagappAdmin: React.FC = () => {
                                 </span>
                                 <span>OnBoard</span>
                               </label>
-                              <label className="toggle-field-v2">
+                              <label className="toggle-field-v2" title="Visible dans le magasin des seuls agents de la DSI (liste des agents du calendrier DSI) et des administrateurs du magasin">
                                 <span className="toggle-switch-v2">
                                   <input type="checkbox" checked={!!(editingApp ? editingApp.dsi_only : newApp.dsi_only)} onChange={e => editingApp ? setEditingApp({...editingApp, dsi_only: e.target.checked ? 1 : 0}) : setNewApp({...newApp, dsi_only: e.target.checked ? 1 : 0})} />
                                   <span className="toggle-slider-v2" />
