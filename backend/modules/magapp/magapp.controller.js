@@ -196,8 +196,9 @@ const MagAppController = {
     getCategories: async (req, res) => {
         try {
             let categories = await pgDb.all('SELECT * FROM magapp_categories ORDER BY display_order ASC, name ASC');
-            // La rubrique VibeCoding (applications vibecodées) n'est visible que de la DSI.
-            if (!(await isMagappAdmin(req))) categories = categories.filter(c => !/^vibe ?coding$/i.test(String(c.name || '').trim()));
+            // La rubrique VibeCoding (applications vibecodées) n'est visible que de la DSI :
+            // administrateurs du magasin et agents de la DSI (même règle que « Réservée DSI »).
+            if (!(await isMagappAdmin(req)) && !(await estAgentDsi(req.user))) categories = categories.filter(c => !/^vibe ?coding$/i.test(String(c.name || '').trim()));
             res.json(categories);
         } catch (err) {
             console.error('[MAGAPP] Error fetching categories:', err.message);
@@ -292,7 +293,8 @@ const MagAppController = {
                 }
             }
             // « Réservée DSI » : visible des administrateurs du magasin et des agents de la DSI.
-            if (!isMagappAdmin && !(await estAgentDsi(req.user))) {
+            const voitDsi = isMagappAdmin || (await estAgentDsi(req.user));
+            if (!voitDsi) {
                 apps = apps.filter(a => !a.dsi_only);
             }
             // Application privée : seuls ses vibecodeurs l'ouvrent ; pour les autres, l'adresse n'est pas envoyée
@@ -302,7 +304,7 @@ const MagAppController = {
                 ? { ...a, url: '', url_test: '', prive_bloque: true } : a));
             // Application vibecodée : elle apparaît AUSSI dans la rubrique VibeCoding (en plus de sa rubrique de base),
             // pour la DSI seulement. extra_category_ids est lu par le magasin (magapp-frontend).
-            if (isMagappAdmin) {
+            if (voitDsi) {
                 try {
                     const vibe = await require('./vibecoding.bootstrap').categorieVibeCoding();
                     if (vibe) apps = apps.map(a => (a.vibecode && a.category_id !== vibe ? { ...a, extra_category_ids: [vibe] } : a));
