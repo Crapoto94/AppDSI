@@ -15,7 +15,7 @@ const uploadMemory = multer({ storage: multer.memoryStorage() });
 // Routes mounted at /api/magapp
 const magappBaseRouter = express.Router();
 
-magappBaseRouter.get('/categories', MagAppController.getCategories);
+magappBaseRouter.get('/categories', tryAuthenticateJWT, MagAppController.getCategories);
 magappBaseRouter.post('/categories', authenticateMagappControl, MagAppController.createCategory);
 magappBaseRouter.put('/categories/:id', authenticateMagappControl, MagAppController.updateCategory);
 magappBaseRouter.delete('/categories/:id', authenticateMagappControl, MagAppController.deleteCategory);
@@ -234,6 +234,7 @@ magappBaseRouter.get('/guide/pdf', GuideController.pdf);
 magappBaseRouter.get('/guide/viewer', GuideController.viewer);
 magappBaseRouter.use('/guide/lib', express.static(GuideController.PDFJS_DIR, { maxAge: '1d' }));
 magappBaseRouter.post('/guide/opened', tryAuthenticateJWT, GuideController.opened);
+magappBaseRouter.get('/guide/stats', authenticateMagappControl, GuideController.stats);
 magappBaseRouter.get('/guide/rating', authenticateJWT, GuideController.myRating);
 magappBaseRouter.post('/guide/rating', authenticateJWT, GuideController.rate);
 magappBaseRouter.post('/guide', authenticateMagappControl, uploadMemory.single('file'), GuideController.upload);

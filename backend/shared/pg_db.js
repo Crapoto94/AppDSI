@@ -1971,6 +1971,8 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_assistant_finances BOOLEAN DEFAULT false`);
       // Del-Ivry : ménage et RGPD de la boîte mail, du poste et du lecteur I: (BETA tant que décoché)
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_del_ivry BOOLEAN DEFAULT false`);
+      // « Mes congés » (VibeCongés) : décoché = agents BETA seulement ; dans tous les cas, seulement les agents qui ont une fiche de congés.
+      await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_mes_conges BOOLEAN DEFAULT false`);
       // Assistant finances : consignes données par les agents (« Éduquer l'IA »)
       await client.query('CREATE SCHEMA IF NOT EXISTS finance');
       await client.query(`CREATE TABLE IF NOT EXISTS finance.assistant_regles (

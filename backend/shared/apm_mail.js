@@ -12,8 +12,11 @@
  *   body : { to, subject, content, attachments?, from_name?, from_email?, cc?, bcc? }
  *   `to`, `cc`, `bcc` : une adresse, ou plusieurs séparées par `,` / `;` (tableau accepté ici).
  *   cc = copie visible, bcc = copie cachée (Cci) — nécessite l'APM à jour (cf. GUIDE_NOUVELLE_APP_VILLE.md).
+ * Haute disponibilité : envoi par shared/apm_ha.js (bascule sur le secours si le principal est injoignable ;
+ * jamais rejoué si le principal a pu recevoir le mail).
  */
 const { pgDb } = require('./database');
+const { apmFetch } = require('./apm_ha');
 
 async function getConfig() {
     let cfg = await pgDb.get('SELECT * FROM hub.infra_apis WHERE key = ?', ['apm_mail']);
@@ -50,7 +53,8 @@ async function sendMail({ to, subject, content, attachments = [], fromName, from
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 120000);
     try {
-        const resp = await fetch(buildUrl(cfg), {
+        const u = new URL(buildUrl(cfg));
+        const resp = await apmFetch(u.origin, u.pathname, {
             method: 'POST',
             headers: { [headerName]: cfg.api_key, 'Content-Type': 'application/json' },
             body: JSON.stringify(body),

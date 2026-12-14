@@ -14,6 +14,7 @@
 const axios = require('axios');
 const { getSqlite } = require('../../shared/database');
 const apm = require('../../shared/apm_ai');
+const { apmFetch } = require('../../shared/apm_ha');
 const { ollamaHost } = require('../entretiens/ai.service');
 
 const LOCAL_CHAT = ['ollama', 'vllm'];
@@ -31,7 +32,8 @@ async function setting(key) {
 async function apmCall(path, init = {}, timeoutMs = 180000) {
     const cfg = await apm.getConfig();
     const base = String(cfg.base_url).replace(/\/+$/, '') + String(cfg.endpoint || '/api/v1/ai').replace(/\/+$/, '');
-    const resp = await fetch(`${base}${path}`, {
+    const u = new URL(`${base}${path}`);
+    const resp = await apmFetch(u.origin, u.pathname + u.search, {
         ...init,
         headers: { [cfg.header_name || 'X-API-KEY']: cfg.api_key, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
         signal: AbortSignal.timeout(timeoutMs),

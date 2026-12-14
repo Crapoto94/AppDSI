@@ -20,7 +20,8 @@ import DelIvry from './components/DelIvry/DelIvry';
 import DelIvryVeille from './components/DelIvry/Veille';
 import NotificationBell from './components/NotificationBell';
 import { HelpButton } from './components/HelpButton';
-import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container } from 'lucide-react';
+import { ArrowLeftRight, Receipt, ClipboardCheck, Sparkles, Container, CalendarDays, Github, GitBranch, Lock } from 'lucide-react';
+import MesConges from './components/MesConges';
 import EpVille from './ep/EpVille';
 import { clearActAs, getActAs } from './ep/actAs';
 import CrisisForum, { FORUM_PIN_WIDTH, FORUM_OVERLAY_WIDTH } from './components/CrisisForum';
@@ -66,6 +67,14 @@ interface AppItem {
   email_createur: string;
   lien_mercator: string;
   url_test?: string;
+  // Rubriques supplémentaires (ex. VibeCoding pour une application vibecodée, vue par la DSI seulement)
+  extra_category_ids?: number[];
+  vibecode?: boolean;
+  vibecodeurs?: string;
+  depot?: string;
+  prive?: boolean;
+  // Application privée que l'agent connecté ne peut pas ouvrir (il n'en est pas vibecodeur) : pas d'adresse reçue
+  prive_bloque?: boolean;
   doc_count?: number;
 }
 
@@ -186,7 +195,7 @@ function App() {
   const [showEmail, setShowEmail] = useState(false);
   const [healthResults, setHealthResults] = useState<Record<number, 'ok' | 'fail'>>({});
   const [isTesting, setIsTesting] = useState(false);
-  const [settings, setSettings] = useState({ show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, show_library: false, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_library_original: false, show_rencontres_original: false, show_consommables: true, show_consommables_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false, show_del_ivry: false, show_del_ivry_original: false });
+  const [settings, setSettings] = useState({ show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, show_library: false, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_library_original: false, show_rencontres_original: false, show_consommables: true, show_consommables_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false, show_del_ivry: false, show_del_ivry_original: false, show_mes_conges: false, show_mes_conges_original: false });
   const [hasRencontresAccess, setHasRencontresAccess] = useState(false);
   const [hasConsommablesAccess, setHasConsommablesAccess] = useState(false);
   const [activeVersion, setActiveVersion] = useState<{ id: number; version_number: string; release_notes_html: string; release_date: string } | null>(null);
@@ -241,6 +250,9 @@ function App() {
   const [delIvryVue, setDelIvryVue] = useState<string | null>(() => new URLSearchParams(window.location.search).get('delivry'));
   const [showDelIvry, setShowDelIvry] = useState(() => !!new URLSearchParams(window.location.search).get('delivry'));
   const [delIvryAllowed, setDelIvryAllowed] = useState(false);
+  // BETA « Mes congés » (VibeCongés) : seulement les agents qui ont une fiche de congés, même BETA (/api/mes-conges/acces)
+  const [showMesConges, setShowMesConges] = useState(false);
+  const [mesCongesAllowed, setMesCongesAllowed] = useState(false);
   // Assistant finances (IA locale) : mêmes droits que « Mes factures »
   const [showAssistantFinances, setShowAssistantFinances] = useState(false);
   const [assistantFinancesAllowed, setAssistantFinancesAllowed] = useState(false);
@@ -327,6 +339,14 @@ function App() {
     axios.get('/api/del-ivry/access', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => setDelIvryAllowed(!!r.data?.allowed))
       .catch(() => setDelIvryAllowed(false));
+  }, [windowLogin]);
+
+  useEffect(() => {
+    if (!windowLogin) { setMesCongesAllowed(false); return; }
+    const token = localStorage.getItem('token') || '';
+    axios.get('/api/mes-conges/acces', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => setMesCongesAllowed(!!r.data?.allowed))
+      .catch(() => setMesCongesAllowed(false));
   }, [windowLogin]);
 
   useEffect(() => {
@@ -595,14 +615,14 @@ function App() {
         fetchSafe(`${apiBase}/magapp/categories`, []),
         fetchSafe(`${apiBase}/magapp/apps`, []),
         fetchSafe(`${apiBase}/magapp/favorites?username=${username}`, []),
-        fetchSafe(`${apiBase}/magapp/settings?username=${encodeURIComponent(username)}${email ? '&email=' + encodeURIComponent(email) : ''}`, { show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false }),
+        fetchSafe(`${apiBase}/magapp/settings?username=${encodeURIComponent(username)}${email ? '&email=' + encodeURIComponent(email) : ''}`, { show_tickets: true, show_subscriptions: true, show_health_check: true, show_create_buttons: true, show_ideas: true, show_rencontres: true, is_beta_user: false, show_tickets_original: true, show_subscriptions_original: true, show_health_check_original: true, show_create_buttons_original: true, show_ideas_original: true, show_chat_live: false, show_transcript_manager: false, show_transcript_manager_original: false, show_parapheur: false, show_parapheur_original: false, show_pdf_tools: false, show_pdf_tools_original: false, show_tool_incident: true, show_tool_incident_original: true, show_tool_demande: true, show_tool_demande_original: true, show_tasks: false, show_tasks_original: false, show_notes: false, show_notes_original: false, show_reunions: false, show_reunions_original: false, show_agent_search: false, show_agent_search_original: false, show_virement_credits: false, show_virement_credits_original: false, show_mes_factures: false, show_assistant_finances: false, show_mes_factures_original: false, show_assistant_finances_original: false, show_entretiens_pro: false, show_entretiens_pro_original: false, show_mes_conges: false, show_mes_conges_original: false }),
         fetchSafe(`${apiBase}/tiles`, [])
       ]);
 
       setCategories((cats || []).sort((a: Category, b: Category) => (a.display_order || 0) - (b.display_order || 0)));
       setApps((appsData || []).sort((a: AppItem, b: AppItem) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })));
       setFavorites(favs);
-      setSettings({...settingsData, is_beta_user: settingsData.is_beta_user || false, show_tickets_original: settingsData.show_tickets_original ?? settingsData.show_tickets, show_subscriptions_original: settingsData.show_subscriptions_original ?? settingsData.show_subscriptions, show_health_check_original: settingsData.show_health_check_original ?? settingsData.show_health_check, show_create_buttons_original: settingsData.show_create_buttons_original ?? settingsData.show_create_buttons, show_ideas_original: settingsData.show_ideas_original ?? settingsData.show_ideas, show_rencontres_original: settingsData.show_rencontres_original ?? settingsData.show_rencontres, show_consommables_original: settingsData.show_consommables_original ?? settingsData.show_consommables ?? true, show_chat_live: settingsData.show_chat_live ?? false, show_transcript_manager: settingsData.show_transcript_manager ?? false, show_transcript_manager_original: settingsData.show_transcript_manager_original ?? false, show_parapheur: settingsData.show_parapheur ?? false, show_parapheur_original: settingsData.show_parapheur_original ?? false, show_pdf_tools: settingsData.show_pdf_tools ?? false, show_pdf_tools_original: settingsData.show_pdf_tools_original ?? false, show_tool_incident: settingsData.show_tool_incident ?? true, show_tool_incident_original: settingsData.show_tool_incident_original ?? true, show_tool_demande: settingsData.show_tool_demande ?? true, show_tool_demande_original: settingsData.show_tool_demande_original ?? true, show_tasks: settingsData.show_tasks ?? false, show_tasks_original: settingsData.show_tasks_original ?? false, show_notes: settingsData.show_notes ?? false, show_notes_original: settingsData.show_notes_original ?? false, show_reunions: settingsData.show_reunions ?? false, show_reunions_original: settingsData.show_reunions_original ?? false, show_agent_search: settingsData.show_agent_search ?? false, show_agent_search_original: settingsData.show_agent_search_original ?? false, show_virement_credits: settingsData.show_virement_credits ?? false, show_virement_credits_original: settingsData.show_virement_credits_original ?? false, show_mes_factures: settingsData.show_mes_factures ?? false, show_assistant_finances: settingsData.show_assistant_finances ?? false, show_mes_factures_original: settingsData.show_mes_factures_original ?? false, show_assistant_finances_original: settingsData.show_assistant_finances_original ?? false, show_entretiens_pro: settingsData.show_entretiens_pro ?? false, show_entretiens_pro_original: settingsData.show_entretiens_pro_original ?? false, show_del_ivry: settingsData.show_del_ivry ?? false, show_del_ivry_original: settingsData.show_del_ivry_original ?? false});
+      setSettings({...settingsData, is_beta_user: settingsData.is_beta_user || false, show_tickets_original: settingsData.show_tickets_original ?? settingsData.show_tickets, show_subscriptions_original: settingsData.show_subscriptions_original ?? settingsData.show_subscriptions, show_health_check_original: settingsData.show_health_check_original ?? settingsData.show_health_check, show_create_buttons_original: settingsData.show_create_buttons_original ?? settingsData.show_create_buttons, show_ideas_original: settingsData.show_ideas_original ?? settingsData.show_ideas, show_rencontres_original: settingsData.show_rencontres_original ?? settingsData.show_rencontres, show_consommables_original: settingsData.show_consommables_original ?? settingsData.show_consommables ?? true, show_chat_live: settingsData.show_chat_live ?? false, show_transcript_manager: settingsData.show_transcript_manager ?? false, show_transcript_manager_original: settingsData.show_transcript_manager_original ?? false, show_parapheur: settingsData.show_parapheur ?? false, show_parapheur_original: settingsData.show_parapheur_original ?? false, show_pdf_tools: settingsData.show_pdf_tools ?? false, show_pdf_tools_original: settingsData.show_pdf_tools_original ?? false, show_tool_incident: settingsData.show_tool_incident ?? true, show_tool_incident_original: settingsData.show_tool_incident_original ?? true, show_tool_demande: settingsData.show_tool_demande ?? true, show_tool_demande_original: settingsData.show_tool_demande_original ?? true, show_tasks: settingsData.show_tasks ?? false, show_tasks_original: settingsData.show_tasks_original ?? false, show_notes: settingsData.show_notes ?? false, show_notes_original: settingsData.show_notes_original ?? false, show_reunions: settingsData.show_reunions ?? false, show_reunions_original: settingsData.show_reunions_original ?? false, show_agent_search: settingsData.show_agent_search ?? false, show_agent_search_original: settingsData.show_agent_search_original ?? false, show_virement_credits: settingsData.show_virement_credits ?? false, show_virement_credits_original: settingsData.show_virement_credits_original ?? false, show_mes_factures: settingsData.show_mes_factures ?? false, show_assistant_finances: settingsData.show_assistant_finances ?? false, show_mes_factures_original: settingsData.show_mes_factures_original ?? false, show_assistant_finances_original: settingsData.show_assistant_finances_original ?? false, show_entretiens_pro: settingsData.show_entretiens_pro ?? false, show_entretiens_pro_original: settingsData.show_entretiens_pro_original ?? false, show_del_ivry: settingsData.show_del_ivry ?? false, show_del_ivry_original: settingsData.show_del_ivry_original ?? false, show_mes_conges: settingsData.show_mes_conges ?? false, show_mes_conges_original: settingsData.show_mes_conges_original ?? false});
       setHasRencontresAccess(settingsData.has_rencontres_access || false);
       setHasConsommablesAccess(settingsData.has_consumables_access || false);
       setTiles((tilesData || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0)));
@@ -800,10 +820,12 @@ function App() {
 
   const appsByCategory: Record<number, AppItem[]> = {};
   filteredApps.forEach(app => {
-    if (!appsByCategory[app.category_id]) {
-      appsByCategory[app.category_id] = [];
+    for (const cat of new Set([app.category_id, ...(app.extra_category_ids || [])])) {
+      if (!appsByCategory[cat]) {
+        appsByCategory[cat] = [];
+      }
+      appsByCategory[cat].push(app);
     }
-    appsByCategory[app.category_id].push(app);
   });
 
   const handleAppClick = async (app: AppItem) => {
@@ -1927,6 +1949,17 @@ function App() {
                 />
               )}
 
+              {windowLogin && mesCongesAllowed && (settings.show_mes_conges || settings.is_beta_user) && (
+                <ToolCard
+                  icon={<CalendarDays size={22} color="#0f2a66" />}
+                  bg="#dbe1ff"
+                  title="Mes congés"
+                  description="Mes soldes et mon calendrier, faire une demande, historique de mes demandes"
+                  beta={settings.show_mes_conges && !settings.show_mes_conges_original}
+                  onClick={() => { setShowTools(false); setShowMesConges(true); }}
+                />
+              )}
+
               {windowLogin && delIvryAllowed && (settings.show_del_ivry || settings.is_beta_user) && (
                 <ToolCard
                   icon={<Container size={22} color="#0f3d56" />}
@@ -2012,6 +2045,7 @@ function App() {
       )}
 
       {showPdfTools && <PdfToolsHub onClose={() => setShowPdfTools(false)} author={displayName !== 'bel.le inconnu.e' ? displayName : undefined} />}
+      {showMesConges && mesCongesAllowed && <MesConges beta={settings.show_mes_conges && !settings.show_mes_conges_original} onClose={() => setShowMesConges(false)} />}
       {showMesFactures && <MesFactures beta={settings.show_mes_factures && !settings.show_mes_factures_original} onClose={() => setShowMesFactures(false)} />}
       {windowLogin && delIvryAllowed && <DelIvryVeille />}
       {showDelIvry && delIvryAllowed && <DelIvry vueInitiale={delIvryVue} onClose={() => { setShowDelIvry(false); setDelIvryVue(null); if (window.location.search.includes('delivry=')) window.history.replaceState(null, '', window.location.pathname); }} />}
@@ -3905,19 +3939,20 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       <a 
-        href={isMaint ? undefined : app.url} 
-        target={isMaint ? undefined : "_blank"} 
+        href={isMaint || app.prive_bloque ? undefined : app.url} 
+        target={isMaint || app.prive_bloque ? undefined : "_blank"} 
         rel="noopener noreferrer" 
         className={`app-card ${isMaint ? 'maintenance' : ''} ${healthClass}`}
-        title={isMaint ? `En maintenance du ${formatDate(app.maintenance_start)} au ${formatDate(app.maintenance_end)}` : app.description}
+        title={isMaint ? `En maintenance du ${formatDate(app.maintenance_start)} au ${formatDate(app.maintenance_end)}` : app.prive_bloque ? 'Application privée : seuls ses vibecodeurs peuvent l\'ouvrir' : app.description}
+        aria-disabled={app.prive_bloque || undefined}
         onClick={(e) => { 
-          if (isMaint) {
+          if (isMaint || app.prive_bloque) {
             e.preventDefault(); 
           } else {
             handleAppClick(app);
           }
         }}
-        style={{ cursor: isMaint ? 'not-allowed' : 'pointer', flexGrow: 1 }}
+        style={{ cursor: isMaint || app.prive_bloque ? 'not-allowed' : 'pointer', flexGrow: 1 }}
       >
         <div className="health-bar"></div>
         <div className="app-icon-container">
@@ -3936,6 +3971,32 @@ const AppCard: React.FC<AppCardProps> = ({ app, isFavorite, isSubscribed, showSu
             <span>{app.name}</span>
 
           </div>
+          {app.vibecode && (app.vibecodeurs || app.prive) ? (
+            <span style={{ display: 'inline-flex', marginLeft: 6, flexShrink: 0 }} aria-label={app.vibecodeurs ? `Vibecodée par ${app.vibecodeurs}` : undefined}>
+              {app.prive ? (
+                <span title={app.prive_bloque ? "Application privée : seuls ses vibecodeurs peuvent l'ouvrir" : 'Application privée : vous en êtes vibecodeur'}
+                  style={{ height: 24, padding: '0 8px', borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 4,
+                    background: '#fef3c7', color: '#92400e', fontSize: '.62rem', fontWeight: 700, border: '2px solid #fff' }}>
+                  <Lock size={11} /> Privé
+                </span>
+              ) : null}
+              {(app.vibecodeurs || '').split(',').map(n => n.trim()).filter(Boolean).map((nom, i) => (
+                <span key={nom} title={`Vibecodée par ${nom}`}
+                  style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '.62rem', fontWeight: 700, color: '#fff', border: '2px solid #fff', marginLeft: i ? -6 : 0,
+                    background: ['#283c9b', '#7a2f7d', '#cd232d', '#0e7490', '#b45309'][[...nom].reduce((h, c) => h + c.charCodeAt(0), 0) % 5] }}>
+                  {nom.split(/[\s-]+/).filter(Boolean).map(m => m[0]).join('').slice(0, 2).toUpperCase()}
+                </span>
+              ))}
+              {app.depot ? (
+                <span title={`${/github\.com/i.test(app.depot) ? 'Dépôt GitHub' : 'Dépôt de code (Gitea)'} : ${app.depot}`}
+                  style={{ width: 24, height: 24, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginLeft: 4,
+                    background: '#24292f', color: '#fff', border: '2px solid #fff' }}>
+                  {/github\.com/i.test(app.depot) ? <Github size={13} /> : <GitBranch size={13} />}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           {healthStatus === 'ok' && <CheckCircle2 size={14} color="#22c55e" />}
           {healthStatus === 'fail' && <XCircle size={14} color="#ef4444" />}
         </span>

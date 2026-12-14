@@ -9,6 +9,17 @@ const ldap = require('ldapjs');
 const magappAlerts = require('../../shared/magapp_alerts');
 const storage = require('../../shared/storage');
 
+// Vibecodeur d'une application ? La liste (« Prénom Nom, Prénom Nom » ou identifiants) est comparée au nom affiché
+// et à l'identifiant de l'agent connecté, sans accents, sans casse et quel que soit l'ordre prénom / nom.
+function motsNom(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+}
+function estVibecodeur(user, vibecodeurs) {
+    if (!user) return false;
+    const moi = [motsNom(user.displayName), motsNom(user.username), motsNom(String(user.email || '').split('@')[0])].filter(Boolean);
+    return String(vibecodeurs || '').split(/[,;]/).map(motsNom).filter(Boolean).some(n => moi.includes(n));
+}
+
 function formatLocal(d) {
     const y = d.getFullYear();
     const M = String(d.getMonth() + 1).padStart(2, '0');
@@ -101,7 +112,7 @@ async function serviceCodesByLabel() {
 
 // Fonctionnalités (colonnes magapp.settings.show_*) pouvant être réservées à quelques agents
 const FEATURE_KEYS = ['tickets', 'subscriptions', 'health_check', 'create_buttons', 'ideas', 'rencontres', 'library', 'consommables', 'chat_live',
-    'transcript_manager', 'parapheur', 'pdf_tools', 'tool_incident', 'tool_demande', 'tasks', 'notes', 'reunions', 'agent_search', 'virement_credits', 'mes_factures', 'entretiens_pro', 'assistant_finances', 'del_ivry'];
+    'transcript_manager', 'parapheur', 'pdf_tools', 'tool_incident', 'tool_demande', 'tasks', 'notes', 'reunions', 'agent_search', 'virement_credits', 'mes_factures', 'entretiens_pro', 'assistant_finances', 'del_ivry', 'mes_conges'];
 
 const MagAppController = {
     // GET /api/magapp/agent-search?q= — BETA « Recherche d'agent » : annuaire RH Studio (lecture seule).
@@ -165,7 +176,9 @@ const MagAppController = {
     // Categories
     getCategories: async (req, res) => {
         try {
-            const categories = await pgDb.all('SELECT * FROM magapp_categories ORDER BY display_order ASC, name ASC');
+            let categories = await pgDb.all('SELECT * FROM magapp_categories ORDER BY display_order ASC, name ASC');
+            // La rubrique VibeCoding (applications vibecodées) n'est visible que de la DSI.
+            if (!(await isMagappAdmin(req))) categories = categories.filter(c => !/^vibe ?coding$/i.test(String(c.name || '').trim()));
             res.json(categories);
         } catch (err) {
             console.error('[MAGAPP] Error fetching categories:', err.message);
@@ -262,6 +275,19 @@ const MagAppController = {
             if (!isMagappAdmin) {
                 apps = apps.filter(a => !a.dsi_only);
             }
+            // Application privée : seuls ses vibecodeurs l'ouvrent ; pour les autres, l'adresse n'est pas envoyée
+            // (l'administration du magasin la reçoit avec ?admin=1, pour pouvoir modifier la fiche).
+            const pourAdministration = isMagappAdmin && req.query.admin === '1';
+            apps = apps.map(a => (a.prive && !pourAdministration && !estVibecodeur(req.user, a.vibecodeurs)
+                ? { ...a, url: '', url_test: '', prive_bloque: true } : a));
+            // Application vibecodée : elle apparaît AUSSI dans la rubrique VibeCoding (en plus de sa rubrique de base),
+            // pour la DSI seulement. extra_category_ids est lu par le magasin (magapp-frontend).
+            if (isMagappAdmin) {
+                try {
+                    const vibe = await require('./vibecoding.bootstrap').categorieVibeCoding();
+                    if (vibe) apps = apps.map(a => (a.vibecode && a.category_id !== vibe ? { ...a, extra_category_ids: [vibe] } : a));
+                } catch (e) { console.error('[MAGAPP] rubrique VibeCoding:', e.message); }
+            }
 
             // Montant total (TTC) des commandes associées à chaque logiciel (via oracle.oracle_links.app_id).
             try {
@@ -301,12 +327,12 @@ const MagAppController = {
 
     createApp: async (req, res) => {
         try {
-            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only } = req.body;
+            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive } = req.body;
 
             const result = await pgDb.run(`
-                INSERT INTO magapp_apps (name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only]);
+                INSERT INTO magapp_apps (name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, !!vibecode, String(vibecodeurs || '').trim(), String(depot || '').trim(), !!prive]);
 
             res.json({ id: result.lastID, message: 'Application créée' });
         } catch (err) {
@@ -318,13 +344,13 @@ const MagAppController = {
     updateApp: async (req, res) => {
         try {
             const { id } = req.params;
-            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only } = req.body;
+            const { name, category_id, description, url, url_test, icon, display_order, is_maintenance, maintenance_start, maintenance_end, app_type, present_magapp, present_onboard, email_createur, mercator_id, mercator_name, project_manager_username, project_manager_name, dsi_only, vibecode, vibecodeurs, depot, prive } = req.body;
 
             await pgDb.run(`
                 UPDATE magapp_apps
-                SET name = ?, category_id = ?, description = ?, url = ?, url_test = ?, icon = ?, display_order = ?, is_maintenance = ?, maintenance_start = ?, maintenance_end = ?, app_type = ?, present_magapp = ?, present_onboard = ?, email_createur = ?, mercator_id = ?, mercator_name = ?, project_manager_username = ?, project_manager_name = ?, dsi_only = ?
+                SET name = ?, category_id = ?, description = ?, url = ?, url_test = ?, icon = ?, display_order = ?, is_maintenance = ?, maintenance_start = ?, maintenance_end = ?, app_type = ?, present_magapp = ?, present_onboard = ?, email_createur = ?, mercator_id = ?, mercator_name = ?, project_manager_username = ?, project_manager_name = ?, dsi_only = ?, vibecode = COALESCE(?, vibecode), vibecodeurs = COALESCE(?, vibecodeurs), depot = COALESCE(?, depot), prive = COALESCE(?, prive)
                 WHERE id = ?
-            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, id]);
+            `, [name, category_id, description, url, url_test || null, icon, display_order, is_maintenance, maintenance_start || null, maintenance_end || null, app_type, present_magapp, present_onboard, email_createur, mercator_id || null, mercator_name || null, project_manager_username || '', project_manager_name || '', !!dsi_only, vibecode === undefined ? null : !!vibecode, vibecodeurs === undefined ? null : String(vibecodeurs || '').trim(), depot === undefined ? null : String(depot || '').trim(), prive === undefined ? null : !!prive, id]);
 
             res.json({ message: 'Application mise à jour' });
         } catch (err) {
@@ -989,6 +1015,7 @@ const MagAppController = {
                 result.show_mes_factures_original = result.show_mes_factures;
                 result.show_assistant_finances_original = result.show_assistant_finances;
                 result.show_del_ivry_original = !!result.show_del_ivry;
+                result.show_mes_conges_original = !!result.show_mes_conges;
                 result.show_entretiens_pro_original = result.show_entretiens_pro;
 
                 result.show_tickets = true;
@@ -1019,6 +1046,8 @@ const MagAppController = {
                 result.show_mes_factures = true;
                 result.show_assistant_finances = true;
                 result.show_del_ivry = true;
+                // « Mes congés » : visible seulement si l'agent a une fiche dans VibeCongés (contrôle du MagApp, /api/mes-conges/acces).
+                result.show_mes_conges = true;
                 result.show_entretiens_pro = true;
                 // Chat : le toggle admin l'active pour TOUT LE MONDE ; désactivé, il reste visible pour les
                 // beta testeurs (show_chat_live_original conserve la valeur publiée, pour le badge BETA).
@@ -1046,6 +1075,7 @@ const MagAppController = {
                 result.show_mes_factures_original = result.show_mes_factures;
                 result.show_assistant_finances_original = result.show_assistant_finances;
                 result.show_del_ivry_original = !!result.show_del_ivry;
+                result.show_mes_conges_original = !!result.show_mes_conges;
                 result.show_entretiens_pro_original = result.show_entretiens_pro;
 
                 // Fonctionnalités BETA attribuées nommément à cet agent (/admin/magapp, « Accès par fonctionnalité ») :
@@ -1131,10 +1161,10 @@ const MagAppController = {
     },
 
     updateSettings: async (req, res) => {
-        const { show_tickets, show_subscriptions, show_health_check, show_create_buttons, show_ideas, show_rencontres, show_library, show_consommables, show_chat_live, show_transcript_manager, show_parapheur, show_pdf_tools, show_tool_incident, show_tool_demande, show_tasks, show_notes, show_reunions, show_agent_search, show_virement_credits, show_mes_factures, show_entretiens_pro, show_assistant_finances, show_del_ivry } = req.body;
+        const { show_tickets, show_subscriptions, show_health_check, show_create_buttons, show_ideas, show_rencontres, show_library, show_consommables, show_chat_live, show_transcript_manager, show_parapheur, show_pdf_tools, show_tool_incident, show_tool_demande, show_tasks, show_notes, show_reunions, show_agent_search, show_virement_credits, show_mes_factures, show_entretiens_pro, show_assistant_finances, show_del_ivry, show_mes_conges } = req.body;
         try {
-            await pgDb.run('UPDATE magapp.settings SET show_tickets = ?, show_subscriptions = ?, show_health_check = ?, show_create_buttons = ?, show_ideas = ?, show_rencontres = ?, show_library = ?, show_consommables = ?, show_chat_live = ?, show_transcript_manager = ?, show_parapheur = ?, show_pdf_tools = ?, show_tool_incident = ?, show_tool_demande = ?, show_tasks = ?, show_notes = ?, show_reunions = ?, show_agent_search = ?, show_virement_credits = ?, show_mes_factures = ?, show_entretiens_pro = ?, show_assistant_finances = ?, show_del_ivry = ? WHERE id = 1',
-                [!!show_tickets, !!show_subscriptions, !!show_health_check, !!show_create_buttons, !!show_ideas, !!show_rencontres, !!show_library, !!show_consommables, !!show_chat_live, !!show_transcript_manager, !!show_parapheur, !!show_pdf_tools, !!show_tool_incident, !!show_tool_demande, !!show_tasks, !!show_notes, !!show_reunions, !!show_agent_search, !!show_virement_credits, !!show_mes_factures, !!show_entretiens_pro, !!show_assistant_finances, !!show_del_ivry]);
+            await pgDb.run('UPDATE magapp.settings SET show_tickets = ?, show_subscriptions = ?, show_health_check = ?, show_create_buttons = ?, show_ideas = ?, show_rencontres = ?, show_library = ?, show_consommables = ?, show_chat_live = ?, show_transcript_manager = ?, show_parapheur = ?, show_pdf_tools = ?, show_tool_incident = ?, show_tool_demande = ?, show_tasks = ?, show_notes = ?, show_reunions = ?, show_agent_search = ?, show_virement_credits = ?, show_mes_factures = ?, show_entretiens_pro = ?, show_assistant_finances = ?, show_del_ivry = ?, show_mes_conges = ? WHERE id = 1',
+                [!!show_tickets, !!show_subscriptions, !!show_health_check, !!show_create_buttons, !!show_ideas, !!show_rencontres, !!show_library, !!show_consommables, !!show_chat_live, !!show_transcript_manager, !!show_parapheur, !!show_pdf_tools, !!show_tool_incident, !!show_tool_demande, !!show_tasks, !!show_notes, !!show_reunions, !!show_agent_search, !!show_virement_credits, !!show_mes_factures, !!show_entretiens_pro, !!show_assistant_finances, !!show_del_ivry, !!show_mes_conges]);
             res.json({ message: 'Settings updated' });
         } catch (error) {
             console.error('[MAGAPP] Error updating settings:', error.message);
@@ -1159,13 +1189,8 @@ const MagAppController = {
                 if (user.last_connection) {
                     try {
                         let date = user.last_connection instanceof Date ? user.last_connection : new Date(user.last_connection + (String(user.last_connection).includes('Z') ? '' : 'Z'));
-                        const parisDate = new Date(date.getTime() + 2 * 60 * 60 * 1000);
-                        const day = String(parisDate.getUTCDate()).padStart(2, '0');
-                        const month = String(parisDate.getUTCMonth() + 1).padStart(2, '0');
-                        const year = parisDate.getUTCFullYear();
-                        const hours = String(parisDate.getUTCHours()).padStart(2, '0');
-                        const minutes = String(parisDate.getUTCMinutes()).padStart(2, '0');
-                        formattedDate = `${day}/${month}/${year} ${hours}:${minutes}`;
+                        // Heure de Paris (heure d'été comme d'hiver), au format JJ/MM/AAAA HH:MM
+                        formattedDate = date.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
                     } catch (e) {
                         formattedDate = user.last_connection;
                     }

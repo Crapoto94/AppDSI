@@ -11,9 +11,11 @@
  *   endpoint = /api/v1/sophos/email
  *   api_key  = clé APM dédiée (vide = clé de la carte APM, qui doit alors avoir les permissions sophos_*)
  * Le DSIHub ne stocke pas les messages ; les actions sont tracées dans la console du backend.
+ * Haute disponibilité : appels par shared/apm_ha.js (bascule sur le secours de l'APM si le principal est injoignable ;
+ * une action déjà reçue par le principal n'est jamais rejouée).
  */
-const axios = require('axios');
 const { pgDb } = require('./database');
+const { apmFetch } = require('./apm_ha');
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // Motifs de quarantaine (enum « reason » de l'API Sophos) → libellés affichés.
@@ -43,10 +45,15 @@ async function config() {
 /** POST {APM}/api/v1/sophos/email{path} — l'APM transmet le corps tel quel à Sophos. */
 async function post(path, data, quoi) {
     const cfg = await config();
-    const r = await axios.post(cfg.url + path, data, {
-        headers: { [cfg.header]: cfg.key, 'Content-Type': 'application/json' },
-        timeout: 60000, maxRedirects: 0, validateStatus: () => true,
-    }).catch((e) => { throw Object.assign(new Error(`APM injoignable (${e.code || e.message})`), { status: 502 }); });
+    const u = new URL(cfg.url + path);
+    const resp = await apmFetch(u.origin, u.pathname + u.search, {
+        method: 'POST', headers: { [cfg.header]: cfg.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify(data ?? {}), redirect: 'manual', signal: AbortSignal.timeout(60000),
+    }).catch((e) => { throw Object.assign(new Error(`APM injoignable (${e.cause?.code || e.code || e.message})`), { status: 502 }); });
+    const texte = await resp.text().catch(() => '');
+    let corps = texte;
+    try { corps = texte ? JSON.parse(texte) : null; } catch { /* corps non JSON */ }
+    const r = { status: resp.status, data: corps };
     if (r.status >= 200 && r.status < 300) return r.data;
     const detail = r.data?.error || r.data?.message || `HTTP ${r.status}`;
     if (r.status === 401) throw Object.assign(new Error(`L'APM refuse la clé API (${detail})`), { status: 502 });

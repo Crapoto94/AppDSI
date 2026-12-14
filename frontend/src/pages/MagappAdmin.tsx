@@ -48,6 +48,10 @@ interface AppItem {
   future_maintenance_count?: number;
   ongoing_maintenance_count?: number;
   dsi_only?: number;
+  vibecode?: boolean | number;
+  vibecodeurs?: string;
+  depot?: string;
+  prive?: boolean | number;
   orders_amount?: number;
   orders_count?: number;
 }
@@ -226,7 +230,8 @@ const MagappAdmin: React.FC = () => {
     app_type: 'web',
     present_magapp: 'non',
     present_onboard: 'non',
-    dsi_only: 0
+    dsi_only: 0,
+    vibecode: 0
   });
 
   const [docs, setDocs] = useState<AppDoc[]>([]);
@@ -243,7 +248,7 @@ const MagappAdmin: React.FC = () => {
     is_technical: false,
     is_obsolete: false
   });
-  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean, show_del_ivry: boolean}>({
+  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean, show_del_ivry: boolean, show_mes_conges: boolean}>({
     show_tickets: true,
     show_subscriptions: true,
     show_health_check: true,
@@ -267,6 +272,7 @@ const MagappAdmin: React.FC = () => {
     show_entretiens_pro: false,
     show_assistant_finances: false,
     show_del_ivry: false,
+    show_mes_conges: false,
   });
   const [showDocModal, setShowDocModal] = useState(false);
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -290,6 +296,7 @@ const MagappAdmin: React.FC = () => {
   const [filterPM, setFilterPM] = useState<string>('all');
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [clicksTimeline, setClicksTimeline] = useState<{ week: string; clicks: number; users: number }[]>([]);
+  const [timelineVersion, setTimelineVersion] = useState(0);
   const [allContracts, setAllContracts] = useState<any[]>([]);
   const [infoModal, setInfoModal] = useState<{ title: string } | null>(null);
   const [infoItems, setInfoItems] = useState<{ primary: string; secondary?: string; right?: string }[]>([]);
@@ -356,7 +363,7 @@ const MagappAdmin: React.FC = () => {
     try {
       const headers = { 'Authorization': `Bearer ${token}` };
       const [appsRes, catsRes, statsRes, pgSettingsRes, settingsRes, mercatorRes] = await Promise.all([
-        fetch('/api/magapp/apps', { headers }),
+        fetch('/api/magapp/apps?admin=1', { headers }),
         fetch('/api/magapp/categories', { headers }),
         fetch('/api/magapp/stats', { headers }),
         fetch('/api/postgres-settings', { headers }),
@@ -394,13 +401,13 @@ const MagappAdmin: React.FC = () => {
           show_entretiens_pro: data.show_entretiens_pro_original ?? data.show_entretiens_pro ?? false,
           show_assistant_finances: data.show_assistant_finances_original ?? data.show_assistant_finances ?? false,
           show_del_ivry: data.show_del_ivry_original ?? data.show_del_ivry ?? false,
+          show_mes_conges: data.show_mes_conges_original ?? data.show_mes_conges ?? false,
         });
       }
       if (mercatorRes.ok) setMercatorApps(await mercatorRes.json());
-      fetch('/api/magapp/clicks-timeline', { headers })
-        .then(r => r.ok ? r.json() : [])
-        .then(d => setClicksTimeline(Array.isArray(d) ? d : []))
-        .catch(() => {});
+      // Courbe d'usages : rechargée par l'effet ci-dessous, pour le logiciel sélectionné (jamais la courbe globale
+      // sous le nom d'un logiciel).
+      setTimelineVersion(v => v + 1);
       fetchLibrary();
     } catch (e) { console.error(e); }
   };
@@ -408,7 +415,7 @@ const MagappAdmin: React.FC = () => {
   const fetchApps = async () => {
     try {
       const [appsRes, contratsRes] = await Promise.all([
-        fetch('/api/magapp/apps', { headers: { 'Authorization': `Bearer ${token}` } }),
+        fetch('/api/magapp/apps?admin=1', { headers: { 'Authorization': `Bearer ${token}` } }),
         fetch('/api/contrats', { headers: { 'Authorization': `Bearer ${token}` } })
       ]);
 
@@ -747,18 +754,23 @@ const MagappAdmin: React.FC = () => {
 
   useEffect(() => { fetchData(); fetchApps(); fetchVersions(); fetchSubscriptions(); fetchIdeas(); }, []);
 
-  // Courbe d'usages filtrée par le logiciel sélectionné (ou globale si aucun).
+  // Courbe d'usages filtrée par le logiciel sélectionné (ou globale si aucun). Une réponse arrivée après un changement
+  // de sélection est ignorée (sinon la courbe d'un autre logiciel, ou la globale, s'afficherait sous ce nom).
   useEffect(() => {
+    let actuel = true;
+    setClicksTimeline([]);
     const url = selectedAppId ? `/api/magapp/clicks-timeline?app_id=${selectedAppId}` : '/api/magapp/clicks-timeline';
     fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
       .then(r => r.ok ? r.json() : [])
-      .then(d => setClicksTimeline(Array.isArray(d) ? d : []))
+      .then(d => { if (actuel) setClicksTimeline(Array.isArray(d) ? d : []); })
       .catch(() => {});
-  }, [selectedAppId]);
+    return () => { actuel = false; };
+  }, [selectedAppId, timelineVersion]);
 
   // Liste détaillée au clic sur un KPI du panneau (utilisateurs, docs, contrats, commandes).
   const openAppList = async (kind: 'users' | 'docs' | 'contracts' | 'orders', app: AppItem) => {
-    const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+    // Une date déjà au format français (JJ/MM/AAAA…) est gardée telle quelle : new Date() la lirait en mois/jour.
+    const fmtDate = (d?: string) => !d ? '' : /^\d{2}\/\d{2}\/\d{4}/.test(d) ? d.slice(0, 10) : new Date(d).toLocaleDateString('fr-FR');
     if (kind === 'contracts') {
       const items = allContracts.filter((c: any) => c.app_id === app.id)
         .map((c: any) => ({ primary: c.objet || c.raison_sociale || `Contrat #${c.id}`, secondary: c.raison_sociale || c.tiers_nom || '', right: c.date_fin ? `échéance ${fmtDate(c.date_fin)}` : '' }));
@@ -841,7 +853,8 @@ const MagappAdmin: React.FC = () => {
             lien_mercator: '',
             mercator_id: null,
             mercator_name: '',
-            dsi_only: 0
+            dsi_only: 0,
+            vibecode: 0
           });
         }
       } else {
@@ -1122,6 +1135,10 @@ const MagappAdmin: React.FC = () => {
       'MagApp': app.present_magapp === 'oui' ? 'Oui' : 'Non',
       'OnBoard': app.present_onboard === 'oui' ? 'Oui' : 'Non',
       'Réservée DSI': app.dsi_only ? 'Oui' : 'Non',
+      'Vibecodée': app.vibecode ? 'Oui' : 'Non',
+      'Vibecodeur(s)': app.vibecodeurs || '',
+      'Dépôt de code': app.depot || '',
+      'Privée': app.prive ? 'Oui' : 'Non',
       'Email créateur': app.email_createur || '',
       'Chef de projet': app.project_manager_name || '',
       'Application Mercator': app.mercator_name || '',
@@ -1383,6 +1400,8 @@ const MagappAdmin: React.FC = () => {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: selApp.present_magapp === 'oui' ? '#dcfce7' : '#f1f5f9', color: selApp.present_magapp === 'oui' ? '#166534' : '#64748b', fontSize: '.74rem', fontWeight: 700 }}>● {selApp.present_magapp === 'oui' ? 'Publiée' : 'Masquée'}</span>
                           {selApp.dsi_only ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#1e293b', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}><ShieldAlert size={13} /> DSI</span> : null}
+                          {selApp.prive ? <span title="Seuls ses vibecodeurs peuvent l'ouvrir depuis le magasin" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef3c7', color: '#92400e', fontSize: '.74rem', fontWeight: 700 }}>🔒 Privée</span> : null}
+                          {selApp.vibecode ? <span title={selApp.vibecodeurs ? `Vibecodée par ${selApp.vibecodeurs}` : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#fff', fontSize: '.74rem', fontWeight: 700 }}>Vibecodée{selApp.vibecodeurs ? ` par ${selApp.vibecodeurs}` : ''}</span> : null}
                           {(selApp.ongoing_maintenance_count || 0) > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#fef2f2', color: '#dc2626', fontSize: '.74rem', fontWeight: 700 }}><Wrench size={13} /> Maintenance</span>}
                           {selApp.mercator_id ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 20, background: '#ecfeff', color: '#0e7490', fontSize: '.74rem', fontWeight: 700 }}>Mercator</span> : null}
                         </div>
@@ -1493,6 +1512,38 @@ const MagappAdmin: React.FC = () => {
                                 </span>
                                 <span>Réservée DSI</span>
                               </label>
+                              <label className="toggle-field-v2" title="L'application apparaît aussi dans la rubrique VibeCoding du magasin (visible de la DSI seulement), en plus de sa rubrique">
+                                <span className="toggle-switch-v2">
+                                  <input type="checkbox" checked={!!(editingApp ? editingApp.vibecode : newApp.vibecode)} onChange={e => editingApp ? setEditingApp({...editingApp, vibecode: e.target.checked ? 1 : 0}) : setNewApp({...newApp, vibecode: e.target.checked ? 1 : 0})} />
+                                  <span className="toggle-slider-v2" />
+                                </span>
+                                <span>Application vibecodée</span>
+                              </label>
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label className="toggle-field-v2" title="Dans le magasin, seuls les vibecodeurs de l'application peuvent l'ouvrir ; les autres agents voient la tuile sans pouvoir cliquer">
+                                  <span className="toggle-switch-v2">
+                                    <input type="checkbox" checked={!!(editingApp ? editingApp.prive : newApp.prive)} onChange={e => editingApp ? setEditingApp({...editingApp, prive: e.target.checked ? 1 : 0}) : setNewApp({...newApp, prive: e.target.checked ? 1 : 0})} />
+                                    <span className="toggle-slider-v2" />
+                                  </span>
+                                  <span>Privée (réservée à ses vibecodeurs)</span>
+                                </label>
+                              ) : null}
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '.8rem', fontWeight: 600, width: '100%' }}>
+                                  Vibecodeur(s)
+                                  <input type="text" placeholder="Prénom Nom, Prénom Nom" value={(editingApp ? editingApp.vibecodeurs : newApp.vibecodeurs) || ''}
+                                    onChange={e => editingApp ? setEditingApp({...editingApp, vibecodeurs: e.target.value}) : setNewApp({...newApp, vibecodeurs: e.target.value})}
+                                    style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
+                                </label>
+                              ) : null}
+                              {(editingApp ? editingApp.vibecode : newApp.vibecode) ? (
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '.8rem', fontWeight: 600, width: '100%' }}>
+                                  Dépôt de code
+                                  <input type="url" placeholder="https://…" value={(editingApp ? editingApp.depot : newApp.depot) || ''}
+                                    onChange={e => editingApp ? setEditingApp({...editingApp, depot: e.target.value}) : setNewApp({...newApp, depot: e.target.value})}
+                                    style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontWeight: 400 }} />
+                                </label>
+                              ) : null}
                             </div>
                           </div>
                           <div className="form-group-v2">
@@ -2469,7 +2520,7 @@ const MagappAdmin: React.FC = () => {
           )}
 
           {activeTab === 'settings' && (() => {
-            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances' | 'show_del_ivry';
+            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances' | 'show_del_ivry' | 'show_mes_conges';
             type ToggleDef = { key: SettingKey; feature: string; label: string; desc: string; color: string; beta?: boolean };
             const mainToggles: ToggleDef[] = [
               { key: 'show_tickets', feature: 'tickets', label: 'Afficher les tickets système (GLPI)', desc: "Active l'affichage du panneau latéral des tickets incidents pour les utilisateurs.", color: '#4f46e5' },
@@ -2496,6 +2547,7 @@ const MagappAdmin: React.FC = () => {
               { key: 'show_mes_factures', feature: 'mes_factures', label: 'Mes factures', desc: "Factures SEDIT visibles par l'agent (selon ses droits SEDIT), avec service fait et DGP, et partage d'accès à un autre agent. Visible uniquement des agents ayant un compte SEDIT (ou un accès partagé). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0f766e', beta: true },
               { key: 'show_assistant_finances', feature: 'assistant_finances', label: 'Assistant finances (IA locale)', desc: "Questions en français (au clavier ou à la voix) sur Sedit Finances : budget, engagements, commandes, factures, mandats et titres, avec tableaux à copier et pièces jointes. Mêmes droits que « Mes factures » ; IA hébergée par la Ville uniquement. Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#7c3aed', beta: true },
               { key: 'show_del_ivry', feature: 'del_ivry', label: 'Del-Ivry (ménage et RGPD)', desc: "Ménage et analyse RGPD de la boîte mail, de l'ordinateur et du lecteur I: de l'agent, avec le quai de déchargement (rien n'est supprimé sans confirmation, tout reste récupérable). Le poste et I: demandent l'agent Del-Ivry (VibeConnect). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0078a4', beta: true },
+              { key: 'show_mes_conges', feature: 'mes_conges', label: 'Mes congés (VibeCongés)', desc: "Soldes, calendrier de l'année, demande de congés (du … au …, répartie par type) et historique des demandes, servis par VibeCongés (même écran que son menu « Mes congés »). Visible uniquement des agents qui ont une fiche de congés (année en cours ou suivante), même BETA. Accès par l'API Ville : la clé APM du hub doit avoir le droit « conges_agent » (APM › Clés API). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0f2a66', beta: true },
               { key: 'show_entretiens_pro', feature: 'entretiens_pro', label: 'Entretiens professionnels', desc: "Entretiens professionnels de toute la Ville dans « Mes outils DSI » : les administrateurs désignent des valideurs (directeurs, DGA, DG) qui choisissent les agents (SEDIT RH) dont ils valident l'entretien. Décoché : réservé aux agents BETA ; coché : disponible pour tous (administrateurs et valideurs désignés).", color: '#4f46e5', beta: true },
             ];
             const renderToggle = (t: ToggleDef) => {
