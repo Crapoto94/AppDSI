@@ -51,6 +51,7 @@ const APPS = [
     { cle: 'cindoc', nom: 'CINDOC Explorer', url: `${DOCKER}:8087`, description: 'Consultation des documents numérisés CINDOC.' },
     { cle: 'depfactures', nom: 'Éclairage public — factures', url: `${DOCKER}:8321`, description: "Suivi des factures d'énergie de l'éclairage public." },
     { cle: 'astechexplorer', nom: 'ASTECH Explorer', url: `${DOCKER}:8099`, description: 'Exploration des données du patrimoine et des interventions ASTECH.' },
+    { cle: 'codir', vibecodeurs: 'Marc Chevalier', nom: 'CODIR', url: `${DOCKER}:4010`, description: "Comité de direction : réunions, ordres du jour, documents, astreintes et congés des directeurs." },
 ];
 
 // Applications déjà au magasin dans une autre rubrique, à cocher « vibecodées » (par leur nom exact).
@@ -111,6 +112,7 @@ const DEPOTS = new Map([
     ["Interact'Ivry", 'http://10.103.130.36:3000/lrigoulat/InteractIvry'],
     ['CINDOC Explorer', 'http://10.103.130.36:3000/machevalier/CINDOC_Explorer'],
     ['ASTECH Explorer', 'https://github.com/Crapoto94/astech-explorer'],
+    ['CODIR', 'http://10.103.130.36:3000/machevalier/CODIR'],
     ["Magasin d'Applications", 'https://github.com/Crapoto94/AppDSI'],
     ['DSI Hub', 'https://github.com/Crapoto94/AppDSI'],
 ]);
