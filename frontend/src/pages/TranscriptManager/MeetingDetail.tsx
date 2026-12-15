@@ -331,6 +331,10 @@ const MeetingDetail: React.FC = () => {
     const [showPhysicalParticipants, setShowPhysicalParticipants] = useState(false);
     const [physicalParticipants, setPhysicalParticipants] = useState<MeetingParticipantInput[]>([]);
     const [physicalLaunching, setPhysicalLaunching] = useState(false);
+    // Contexte libre (facultatif) saisi dans cette modale : envoyé avec la demande
+    // d'analyse et injecté dans le prompt dédié aux réunions à un seul orateur.
+    // Ref (et non state) : runGenerateSummary est appelé juste après sa mise à jour.
+    const physicalContextRef = useRef('');
 
     // Sharing state
     const [orgDirections, setOrgDirections] = useState<{ code: string; label: string }[]>([]);
@@ -614,7 +618,8 @@ const MeetingDetail: React.FC = () => {
 
     // Lancer l'analyse sans ajouter les participants (l'utilisateur choisit de
     // ne pas préciser l'assistance) — le prompt « présentiel » reste appliqué.
-    const skipPhysicalParticipants = () => {
+    const skipPhysicalParticipants = (context: string) => {
+        physicalContextRef.current = context.trim();
         setShowPhysicalParticipants(false);
         if (meeting?.summary) {
             setShowRegenerateConfirmModal(true);
@@ -626,8 +631,9 @@ const MeetingDetail: React.FC = () => {
     // Validation de la modale présentiel : on enregistre les participants (pour
     // qu'ils figurent aussi dans l'envoi par mail), puis on enchaîne sur la
     // génération IA (ou la confirmation de régénération si un résumé existe).
-    const launchAfterPhysicalParticipants = async (list: MeetingParticipantInput[]) => {
+    const launchAfterPhysicalParticipants = async (list: MeetingParticipantInput[], context: string) => {
         if (!id || !token) return;
+        physicalContextRef.current = context.trim();
         setPhysicalLaunching(true);
         try {
             await axios.post(`/api/transcriptmanager/meeting/${id}/participants`,
@@ -661,7 +667,13 @@ const MeetingDetail: React.FC = () => {
         genTimerRef.current = setInterval(() => setGenElapsed(Math.floor((Date.now() - genStart) / 1000)), 1000);
         try {
             const res = await axios.post(`/api/transcriptmanager/meeting/${id}/summarize`,
-                { model: selectedModel, niveau: summaryLevel },
+                {
+                    model: selectedModel,
+                    niveau: summaryLevel,
+                    ...(meeting?.meeting_mode === 'physique' && physicalContextRef.current
+                        ? { contexte: physicalContextRef.current }
+                        : {}),
+                },
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             const jobId = res.data?.jobId;
@@ -1783,6 +1795,7 @@ const MeetingDetail: React.FC = () => {
                 <PhysicalMeetingParticipantsModal
                     token={token}
                     participants={physicalParticipants}
+                    initialContext={physicalContextRef.current}
                     launching={physicalLaunching}
                     onClose={() => setShowPhysicalParticipants(false)}
                     onLaunch={launchAfterPhysicalParticipants}

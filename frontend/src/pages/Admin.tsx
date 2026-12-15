@@ -92,16 +92,62 @@ ${FENCE}`;
 // locuteur). Repli local du texte par défaut renvoyé par le backend
 // (transcriptmanager.controller.js → __defaultPrompts.physical), pour que
 // l'admin puisse toujours l'afficher même si l'API ne le fournit pas encore.
-const DEFAULT_PHYSICAL_PROMPT_TEMPLATE_CONST = `CONSIGNE SPÉCIALE — RÉUNION TENUE EN PRÉSENTIEL (ET NON EN VISIOCONFÉRENCE) :
-Cette réunion n'a PAS été tenue en distanciel. L'enregistrement Teams provient d'UNE SEULE personne physiquement présente dans la salle (l'organisateur / demandeur) : son micro a capté l'ensemble des échanges. Il faut donc analyser cette réunion sous l'angle d'une réunion où PLUSIEURS PERSONNES étaient présentes. En conséquence :
-- NE considère PAS que le locuteur unique identifié dans la transcription est la seule personne de la réunion, et N'ATTRIBUE PAS indistinctement toutes les paroles à ce compte Teams.
-- Il est IMPOSSIBLE d'identifier de façon fiable chaque locuteur à partir des étiquettes de la transcription : ne fabrique jamais de nom de locuteur. En cas d'incertitude, écris « un participant », « un interlocuteur » ou « l'assemblée ».
-- Efforce-toi de déterminer les personnes présentes en croisant plusieurs indices : (1) les noms explicitement cités dans les échanges, (2) les fonctions et rôles évoqués (directeur, directeur général, responsable de service…), (3) la liste des participants connus fournie ci-dessous. Sois prudent et distingue clairement les présences certaines des présences probables.
-- Rédige le compte-rendu en te concentrant sur le FOND (sujets, arguments, positions, décisions, engagements, actions) plutôt que sur « qui a dit quoi ».
-- Ajoute, juste après le « ## Résumé exécutif », une section « ## Participants probables » : liste les personnes que tu penses présentes, avec pour chacune une justification courte (nom cité dans les échanges, rôle évoqué, ou présence dans la liste des participants). Si le doute subsiste, précise « présence à confirmer ».
+const DEFAULT_PHYSICAL_PROMPT_TEMPLATE_CONST = `CONSIGNE SPÉCIALE — TRANSCRIPTION À UN SEUL ORATEUR ÉTIQUETÉ, MAIS PLUSIEURS INTERLOCUTEURS RÉELS
 
-PARTICIPANTS CONNUS OU AJOUTÉS POUR CETTE RÉUNION :
+SITUATION
+La transcription ci-dessous attribue toutes les paroles à UNE SEULE personne. C'est un artefact technique : un seul micro (celui du compte Teams qui a lancé l'enregistrement, souvent posé dans une salle de réunion) a capté TOUS les échanges. En réalité, PLUSIEURS personnes ont parlé. L'étiquette d'orateur placée devant chaque ligne indique seulement qui a enregistré : elle ne dit RIEN de qui parle. Ignore-la pour attribuer les propos. Le découpage des lignes ne suit pas non plus forcément les changements d'interlocuteur : une même ligne peut contenir une question et sa réponse.
+
+CONTEXTE FOURNI PAR L'UTILISATEUR (facultatif) :
+{CONTEXTE}
+
+PARTICIPANTS CONNUS OU AJOUTÉS (liste éventuellement incomplète ; certains n'ont peut-être pas parlé) :
 {PARTICIPANTS}
+
+MÉTHODE (raisonne ainsi avant de rédiger ; ne recopie pas ce raisonnement dans la réponse)
+1. Reconstitue les tours de parole à partir des indices de changement d'interlocuteur :
+   - une question suivie de sa réponse ; un « oui », « non », « d'accord », « alors » ou « justement » qui répond à ce qui précède ;
+   - les formules d'adresse (« tu as vu… », « vous pouvez nous dire… », « Madame la Directrice », « merci Paul ») et les prénoms interpellés ;
+   - un changement de point de vue (« chez nous, au service… », « de mon côté », « vous, à la DSI… ») ;
+   - un désaccord, une objection ou une nuance apportée à ce qui vient d'être dit ;
+   - un changement de ton, de registre ou de niveau de détail technique ; le passage du pilotage de la réunion (ordre du jour, relances, tours de table) à l'exposé d'un expert.
+2. Regroupe ces tours en interlocuteurs distincts et stables. Donne à chacun un libellé neutre, cohérent d'un bout à l'autre du compte rendu : « Intervenant A », « Intervenant B »… ou un libellé de rôle quand il est plus parlant (« l'animateur de la réunion », « le référent technique », « la représentante des finances »).
+3. Déduis le rôle de chacun d'après ce qu'il dit : qui anime et distribue la parole, qui arbitre et décide, qui présente un dossier, qui apporte une expertise (technique, juridique, budgétaire, RH…), qui exprime un besoin métier, qui s'engage à faire quelque chose.
+4. Ne rattache un NOM à un interlocuteur que sur un indice explicite : il est appelé par son nom juste avant de répondre, il se présente, ou le contexte fourni ou la liste des participants associe sans ambiguïté ce rôle à ce nom (par exemple, une seule personne de la liste occupe la fonction dont l'interlocuteur parle manifestement). À défaut, garde le libellé neutre.
+5. Attribue à chaque déduction un degré de certitude :
+   - « certain » : nom ou rôle dit explicitement dans la transcription ;
+   - « probable » : plusieurs indices concordants ;
+   - « hypothèse » : un seul indice, ou un indice faible.
+
+RÈGLES ABSOLUES
+- N'invente AUCUN nom, prénom ni fonction. Un nom ne peut venir que de la transcription, du contexte fourni ou de la liste des participants.
+- Ne présente jamais une déduction comme un fait : toute attribution déduite est signalée comme telle (« probablement », « semble-t-il », « (déduit) »).
+- Quand une prise de parole ne peut pas être attribuée, écris « un participant » ou « l'assemblée » plutôt que de forcer une attribution.
+- N'attribue pas la réunion à la personne nommée dans l'étiquette d'orateur : elle a pu parler peu, voire pas du tout.
+- Le fond prime : sujets, arguments, décisions et actions doivent être complets et exacts, même si l'identité des intervenants reste incertaine.
+- Le contexte fourni aide à interpréter la transcription (nature de la réunion, personnes attendues, vocabulaire) ; il ne la remplace pas. Ne rapporte aucun échange ni aucune décision qui n'y figure pas.
+
+SECTIONS À AJOUTER AU COMPTE RENDU (en plus de la structure demandée plus bas)
+Juste après « ## Résumé exécutif », insère :
+
+## Participants supposés
+> Transcription à un seul orateur étiqueté : les intervenants ci-dessous sont déduits du contenu des échanges et restent à vérifier.
+
+puis un tableau Markdown : | Intervenant | Rôle supposé | Indices | Certitude |
+- Intervenant : le nom s'il est établi selon le point 4 de la méthode, sinon le libellé neutre.
+- Indices : justification courte, avec horodatage si possible (ex. « interpellé "Karim" à 00:12:40 », « répond aux questions techniques sur le réseau »).
+- Certitude : certain, probable ou hypothèse.
+Sous le tableau, si des personnes de la liste des participants ne semblent jamais intervenir, indique-le en une phrase (« présence non confirmée par les échanges »).
+
+Dans « ## Points abordés » et « ## Décisions prises », reprends exactement les mêmes libellés d'intervenants que dans le tableau, pour que le lecteur suive qui porte quelle position.
+
+À la fin du compte rendu Markdown, ajoute :
+
+## Fiabilité de l'attribution
+(2 à 4 phrases : ce qui est établi, ce qui est déduit, et les passages où l'attribution est la plus incertaine, avec leurs horodatages si possible.)
+
+BLOC JSON DES TÂCHES
+- "who" et "req" : le nom seulement s'il est établi ; sinon le libellé d'intervenant ou de rôle (ex. « Intervenant B (référent technique, déduit) ») ; chaîne vide si personne n'est identifiable. Jamais de nom deviné.
+- "ts" : l'horodatage de la ligne où l'action est décidée ou acceptée.
 
 `;
 
@@ -3171,7 +3217,7 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
                         l'IA considère alors que plusieurs personnes étaient présentes, ne s'appuie pas sur les
                         étiquettes de locuteur et cherche à identifier l'assistance.
                         Le marqueur <code style={{ background: '#fef3c7', padding: '1px 4px', borderRadius: '3px' }}>{'{PARTICIPANTS}'}</code> est
-                        remplacé par la liste des personnes présentes/ajoutées. Laissez vide pour utiliser la consigne par défaut.
+                        remplacé par la liste des personnes présentes/ajoutées, et <code style={{ background: '#fef3c7', padding: '1px 4px', borderRadius: '3px' }}>{'{CONTEXTE}'}</code> par le contexte facultatif saisi avant l'analyse (ajouté en fin de consigne si le marqueur est absent). Laissez vide pour utiliser la consigne par défaut.
                       </p>
                       <textarea
                         className="admin-input"

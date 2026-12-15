@@ -1042,28 +1042,120 @@ const SUMMARY_LEVEL_INSTRUCTIONS = {
 };
 
 /**
- * Consigne spéciale ajoutée en tête du prompt quand la réunion a été tenue en
- * PRÉSENTIEL (transcript ne comportant qu'un seul locuteur : celui qui a lancé
- * l'enregistrement Teams depuis la salle). Le modèle doit alors considérer que
- * plusieurs personnes étaient physiquement présentes, ne pas s'appuyer sur les
- * étiquettes de locuteur (un seul micro a tout capté), et s'efforcer d'identifier
- * les personnes présentes à partir des noms cités, des rôles évoqués et de la
- * liste des participants connus — sans jamais inventer un locuteur.
- * Le placeholder {PARTICIPANTS} est remplacé par la liste des participants
- * enregistrés/ajoutés pour la réunion.
+ * Consigne dédiée aux transcriptions à UN SEUL orateur étiqueté (réunion
+ * « présentiel » : un seul micro / compte Teams a capté toute la salle, donc
+ * toute la conversation est attribuée à une seule personne alors que plusieurs
+ * interlocuteurs parlent). Ajoutée en tête du prompt d'analyse (avant le prompt
+ * par défaut ou personnalisé, qui garde la structure du CR et le bloc JSON).
+ * L'IA doit reconstituer les tours de parole et les rôles d'après le contenu,
+ * signaler ce qui est déduit avec un degré de certitude, et n'inventer aucun nom.
+ * Marqueurs :
+ *  - {PARTICIPANTS} : participants enregistrés/ajoutés pour la réunion ;
+ *  - {CONTEXTE}     : contexte libre saisi par l'utilisateur avant l'analyse
+ *    (facultatif). Si un prompt personnalisé en admin ne contient pas ce
+ *    marqueur, le contexte est tout de même ajouté (cf. buildSummaryPrompt).
  */
-const PHYSICAL_MEETING_INSTRUCTIONS = `CONSIGNE SPÉCIALE — RÉUNION TENUE EN PRÉSENTIEL (ET NON EN VISIOCONFÉRENCE) :
-Cette réunion n'a PAS été tenue en distanciel. L'enregistrement Teams provient d'UNE SEULE personne physiquement présente dans la salle (l'organisateur / demandeur) : son micro a capté l'ensemble des échanges. Il faut donc analyser cette réunion sous l'angle d'une réunion où PLUSIEURS PERSONNES étaient présentes. En conséquence :
-- NE considère PAS que le locuteur unique identifié dans la transcription est la seule personne de la réunion, et N'ATTRIBUE PAS indistinctement toutes les paroles à ce compte Teams.
-- Il est IMPOSSIBLE d'identifier de façon fiable chaque locuteur à partir des étiquettes de la transcription : ne fabrique jamais de nom de locuteur. En cas d'incertitude, écris « un participant », « un interlocuteur » ou « l'assemblée ».
-- Efforce-toi de déterminer les personnes présentes en croisant plusieurs indices : (1) les noms explicitement cités dans les échanges, (2) les fonctions et rôles évoqués (directeur, directeur général, responsable de service…), (3) la liste des participants connus fournie ci-dessous. Sois prudent et distingue clairement les présences certaines des présences probables.
-- Rédige le compte-rendu en te concentrant sur le FOND (sujets, arguments, positions, décisions, engagements, actions) plutôt que sur « qui a dit quoi ».
-- Ajoute, juste après le « ## Résumé exécutif », une section « ## Participants probables » : liste les personnes que tu penses présentes, avec pour chacune une justification courte (nom cité dans les échanges, rôle évoqué, ou présence dans la liste des participants). Si le doute subsiste, précise « présence à confirmer ».
+const PHYSICAL_MEETING_INSTRUCTIONS = `CONSIGNE SPÉCIALE — TRANSCRIPTION À UN SEUL ORATEUR ÉTIQUETÉ, MAIS PLUSIEURS INTERLOCUTEURS RÉELS
 
-PARTICIPANTS CONNUS OU AJOUTÉS POUR CETTE RÉUNION :
+SITUATION
+La transcription ci-dessous attribue toutes les paroles à UNE SEULE personne. C'est un artefact technique : un seul micro (celui du compte Teams qui a lancé l'enregistrement, souvent posé dans une salle de réunion) a capté TOUS les échanges. En réalité, PLUSIEURS personnes ont parlé. L'étiquette d'orateur placée devant chaque ligne indique seulement qui a enregistré : elle ne dit RIEN de qui parle. Ignore-la pour attribuer les propos. Le découpage des lignes ne suit pas non plus forcément les changements d'interlocuteur : une même ligne peut contenir une question et sa réponse.
+
+CONTEXTE FOURNI PAR L'UTILISATEUR (facultatif) :
+{CONTEXTE}
+
+PARTICIPANTS CONNUS OU AJOUTÉS (liste éventuellement incomplète ; certains n'ont peut-être pas parlé) :
 {PARTICIPANTS}
 
+MÉTHODE (raisonne ainsi avant de rédiger ; ne recopie pas ce raisonnement dans la réponse)
+1. Reconstitue les tours de parole à partir des indices de changement d'interlocuteur :
+   - une question suivie de sa réponse ; un « oui », « non », « d'accord », « alors » ou « justement » qui répond à ce qui précède ;
+   - les formules d'adresse (« tu as vu… », « vous pouvez nous dire… », « Madame la Directrice », « merci Paul ») et les prénoms interpellés ;
+   - un changement de point de vue (« chez nous, au service… », « de mon côté », « vous, à la DSI… ») ;
+   - un désaccord, une objection ou une nuance apportée à ce qui vient d'être dit ;
+   - un changement de ton, de registre ou de niveau de détail technique ; le passage du pilotage de la réunion (ordre du jour, relances, tours de table) à l'exposé d'un expert.
+2. Regroupe ces tours en interlocuteurs distincts et stables. Donne à chacun un libellé neutre, cohérent d'un bout à l'autre du compte rendu : « Intervenant A », « Intervenant B »… ou un libellé de rôle quand il est plus parlant (« l'animateur de la réunion », « le référent technique », « la représentante des finances »).
+3. Déduis le rôle de chacun d'après ce qu'il dit : qui anime et distribue la parole, qui arbitre et décide, qui présente un dossier, qui apporte une expertise (technique, juridique, budgétaire, RH…), qui exprime un besoin métier, qui s'engage à faire quelque chose.
+4. Ne rattache un NOM à un interlocuteur que sur un indice explicite : il est appelé par son nom juste avant de répondre, il se présente, ou le contexte fourni ou la liste des participants associe sans ambiguïté ce rôle à ce nom (par exemple, une seule personne de la liste occupe la fonction dont l'interlocuteur parle manifestement). À défaut, garde le libellé neutre.
+5. Attribue à chaque déduction un degré de certitude :
+   - « certain » : nom ou rôle dit explicitement dans la transcription ;
+   - « probable » : plusieurs indices concordants ;
+   - « hypothèse » : un seul indice, ou un indice faible.
+
+RÈGLES ABSOLUES
+- N'invente AUCUN nom, prénom ni fonction. Un nom ne peut venir que de la transcription, du contexte fourni ou de la liste des participants.
+- Ne présente jamais une déduction comme un fait : toute attribution déduite est signalée comme telle (« probablement », « semble-t-il », « (déduit) »).
+- Quand une prise de parole ne peut pas être attribuée, écris « un participant » ou « l'assemblée » plutôt que de forcer une attribution.
+- N'attribue pas la réunion à la personne nommée dans l'étiquette d'orateur : elle a pu parler peu, voire pas du tout.
+- Le fond prime : sujets, arguments, décisions et actions doivent être complets et exacts, même si l'identité des intervenants reste incertaine.
+- Le contexte fourni aide à interpréter la transcription (nature de la réunion, personnes attendues, vocabulaire) ; il ne la remplace pas. Ne rapporte aucun échange ni aucune décision qui n'y figure pas.
+
+SECTIONS À AJOUTER AU COMPTE RENDU (en plus de la structure demandée plus bas)
+Juste après « ## Résumé exécutif », insère :
+
+## Participants supposés
+> Transcription à un seul orateur étiqueté : les intervenants ci-dessous sont déduits du contenu des échanges et restent à vérifier.
+
+puis un tableau Markdown : | Intervenant | Rôle supposé | Indices | Certitude |
+- Intervenant : le nom s'il est établi selon le point 4 de la méthode, sinon le libellé neutre.
+- Indices : justification courte, avec horodatage si possible (ex. « interpellé "Karim" à 00:12:40 », « répond aux questions techniques sur le réseau »).
+- Certitude : certain, probable ou hypothèse.
+Sous le tableau, si des personnes de la liste des participants ne semblent jamais intervenir, indique-le en une phrase (« présence non confirmée par les échanges »).
+
+Dans « ## Points abordés » et « ## Décisions prises », reprends exactement les mêmes libellés d'intervenants que dans le tableau, pour que le lecteur suive qui porte quelle position.
+
+À la fin du compte rendu Markdown, ajoute :
+
+## Fiabilité de l'attribution
+(2 à 4 phrases : ce qui est établi, ce qui est déduit, et les passages où l'attribution est la plus incertaine, avec leurs horodatages si possible.)
+
+BLOC JSON DES TÂCHES
+- "who" et "req" : le nom seulement s'il est établi ; sinon le libellé d'intervenant ou de rôle (ex. « Intervenant B (référent technique, déduit) ») ; chaîne vide si personne n'est identifiable. Jamais de nom deviné.
+- "ts" : l'horodatage de la ligne où l'action est décidée ou acceptée.
+
 `;
+
+/** Longueur maximale du contexte libre saisi avant l'analyse (caractères). */
+const MAX_MEETING_CONTEXT_CHARS = 2000;
+
+/** Nettoie le contexte libre envoyé par le front : chaîne, espaces superflus
+ *  retirés, longueur bornée. Renvoie '' si rien d'exploitable. */
+function sanitizeMeetingContext(value) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/\r\n?/g, '\n').trim().slice(0, MAX_MEETING_CONTEXT_CHARS).trim();
+}
+
+/**
+ * Assemble le prompt envoyé à l'IA (fonction pure, testée sans base ni IA).
+ *  - consigne de niveau de détail en tête ;
+ *  - réunion à un seul orateur (mode 'physique') : consigne dédiée, avec la
+ *    liste des participants et le contexte saisi par l'utilisateur ;
+ *  - puis le prompt d'analyse (par défaut ou personnalisé en admin).
+ * Les réunions à plusieurs orateurs ne reçoivent ni consigne dédiée ni contexte.
+ * replaceAll avec une fonction (et non une chaîne) : String.replace[All]()
+ * interprète sinon les séquences spéciales ($&, $`, $'…) présentes dans le
+ * texte inséré (un transcript ou un contexte contenant un « $ »).
+ */
+function buildSummaryPrompt({ promptTemplate, title, transcriptText, niveau = 'normal', meetingMode, physicalTemplate, participantsText, contexte }) {
+    const levelInstruction = SUMMARY_LEVEL_INSTRUCTIONS[niveau] || '';
+    let physicalInstruction = '';
+    if (meetingMode === 'physique') {
+        const template = (physicalTemplate || '').trim() ? physicalTemplate : PHYSICAL_MEETING_INSTRUCTIONS;
+        const ctx = sanitizeMeetingContext(contexte);
+        physicalInstruction = template
+            .replaceAll('{PARTICIPANTS}', () => participantsText || 'Aucun participant renseigné pour le moment.')
+            .replaceAll('{CONTEXTE}', () => ctx || 'Aucun contexte fourni.');
+        // Prompt personnalisé en admin sans marqueur {CONTEXTE} : le contexte
+        // saisi doit tout de même parvenir à l'IA.
+        if (ctx && !template.includes('{CONTEXTE}')) {
+            physicalInstruction = physicalInstruction.trimEnd()
+                + `\n\nCONTEXTE DE LA RÉUNION FOURNI PAR L'UTILISATEUR (aide à l'interprétation de la transcription, à ne pas rapporter comme un échange) :\n${ctx}\n\n`;
+        }
+        if (!physicalInstruction.endsWith('\n\n')) physicalInstruction = physicalInstruction.trimEnd() + '\n\n';
+    }
+    return levelInstruction + physicalInstruction + (promptTemplate || DEFAULT_PROMPT_TEMPLATE)
+        .replaceAll('{REUNION}', () => title || '')
+        .replaceAll('{TRANSCRIPTION}', () => transcriptText);
+}
 
 /**
  * Controller for Transcript Manager module
@@ -1660,12 +1752,17 @@ const transcriptController = {
             // niveau : sommaire/normal/detaille — ajuste le prompt envoyé à l'IA (cf.
             // SUMMARY_LEVEL_INSTRUCTIONS), au même titre que le modèle choisi par le front.
             const niveau = ['sommaire', 'normal', 'detaille'].includes((req.body || {}).niveau) ? req.body.niveau : 'normal';
+            // Contexte libre (facultatif) saisi avant l'analyse d'une réunion à un
+            // seul orateur — injecté dans la consigne dédiée (cf. buildSummaryPrompt),
+            // ignoré pour les réunions à plusieurs orateurs.
+            const contexte = sanitizeMeetingContext((req.body || {}).contexte);
             summarizeJobs[jobId] = {
                 status: 'starting',
                 progress: 0,
                 meetingId: parseInt(meetingId, 10),
                 model: (req.body || {}).model || null,
                 niveau,
+                contexte,
                 userName: req.user?.username || req.user?.email || null,
                 requestedAt: new Date().toISOString(),
                 createdAt: Date.now(),
@@ -1675,7 +1772,7 @@ const transcriptController = {
             // Réponse immédiate — le travail se poursuit en arrière-plan.
             res.json({ jobId });
 
-            runSummarizeJob(parseInt(meetingId, 10), summarizeJobs[jobId].model, summarizeJobs[jobId], niveau)
+            runSummarizeJob(parseInt(meetingId, 10), summarizeJobs[jobId].model, summarizeJobs[jobId], niveau, contexte)
                 .catch(err => console.error(`[TranscriptManager] Job résumé ${jobId} a échoué :`, err.message));
         } catch (error) {
             console.error('Summarize error:', error.message);
@@ -2888,7 +2985,7 @@ async function processFullText(meetingId, fullText) {
  * front puisse suivre l'avancement via /summarize-status/:jobId. Ne lève pas
  * d'exception non capturée : les erreurs sont reportées dans job.error.
  */
-async function runSummarizeJob(meetingId, model, job, niveau = 'normal') {
+async function runSummarizeJob(meetingId, model, job, niveau = 'normal', contexte = '') {
     const db = pgDb;
     const sqlite = getSqlite();
     try {
@@ -2928,26 +3025,16 @@ async function runSummarizeJob(meetingId, model, job, niveau = 'normal') {
         // Prompt : réglage centralisé (persisté), partagé par les deux sources IA.
         const customPromptRow = await sqlite.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', ['custom_prompt']);
         const promptTemplate = (customPromptRow?.setting_value) || DEFAULT_PROMPT_TEMPLATE;
-        // replaceAll (pas replace) : un prompt personnalisé référençant {REUNION}/{TRANSCRIPTION}
-        // plusieurs fois ne verrait sinon que la première occurrence remplacée. Remplaçants sous
-        // forme de fonction (pas une simple chaîne) : String.replace[All]() interprète aussi des
-        // séquences spéciales ($&, $`, $', $$...) DANS le texte de remplacement, même pour une
-        // recherche de chaîne simple — un transcript contenant un "$" pourrait tronquer/dupliquer
-        // des morceaux du prompt. Une fonction insère la valeur littéralement.
-        // Consigne de niveau de détail en tête de prompt — s'applique aussi bien au prompt par
-        // défaut qu'à un prompt personnalisé en admin (pas besoin d'y prévoir un placeholder).
-        const levelInstruction = SUMMARY_LEVEL_INSTRUCTIONS[niveau] || '';
-        // Réunion en présentiel (un seul locuteur dans le transcript) : consigne
-        // spécifique + liste des participants connus, pour que l'IA raisonne
-        // « plusieurs personnes présentes » et tente d'identifier l'assistance.
-        // Le prompt peut être personnalisé en admin (/admin/transcript, réglage
-        // `physical_prompt`) ; sinon on utilise la consigne par défaut.
-        let physicalInstruction = '';
+        // Assemblage (niveau de détail, consigne dédiée aux réunions à un seul
+        // orateur avec participants et contexte saisi, puis prompt d'analyse) :
+        // cf. buildSummaryPrompt. Le prompt « un seul orateur » peut être
+        // personnalisé en admin (/admin/transcript, réglage `physical_prompt`).
         const meetingMode = meeting.meeting_mode || computeMeetingMode(
             (await db.get(`SELECT COUNT(DISTINCT speaker_name) AS n FROM transcript_cues WHERE meeting_id = ? AND speaker_name IS NOT NULL AND speaker_name <> 'Inconnu'`, [meetingId]))?.n
         );
+        let participantsText = '';
+        let physicalTemplate = '';
         if (meetingMode === 'physique') {
-            let participantsText = 'Aucun participant renseigné pour le moment.';
             try {
                 const known = await buildParticipantsList(db, meetingId);
                 if (known.length) {
@@ -2960,12 +3047,18 @@ async function runSummarizeJob(meetingId, model, job, niveau = 'normal') {
                 console.error('[TranscriptManager] participants (prompt présentiel) indisponibles :', e.message);
             }
             const physicalRow = await sqlite.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', ['physical_prompt']);
-            const physicalTemplate = (physicalRow?.setting_value || '').trim() || PHYSICAL_MEETING_INSTRUCTIONS;
-            physicalInstruction = physicalTemplate.replaceAll('{PARTICIPANTS}', () => participantsText);
+            physicalTemplate = (physicalRow?.setting_value || '').trim();
         }
-        const prompt = levelInstruction + physicalInstruction + promptTemplate
-            .replaceAll('{REUNION}', () => meeting.title)
-            .replaceAll('{TRANSCRIPTION}', () => transcriptText);
+        const prompt = buildSummaryPrompt({
+            promptTemplate,
+            title: meeting.title,
+            transcriptText,
+            niveau,
+            meetingMode,
+            physicalTemplate,
+            participantsText,
+            contexte,
+        });
 
         // Sans modèle explicite dans la requête (ex. appel direct à l'API), on
         // retombe sur le modèle par défaut choisi en admin pour le Transcript
@@ -2980,7 +3073,7 @@ async function runSummarizeJob(meetingId, model, job, niveau = 'normal') {
             throw new Error("Ce module est restreint aux modèles locaux (Llama interne, hors Groq/Nvidia) — aucun modèle conforme n'est sélectionné. Choisissez un modèle Llama dans les réglages (section IA, Transcript Manager).");
         }
 
-        console.log(`[TranscriptManager] Prompt length: ${prompt.length} chars — source: ${source} — model: ${effectiveModel || '(défaut)'} — niveau: ${niveau}`);
+        console.log(`[TranscriptManager] Prompt length: ${prompt.length} chars — source: ${source} — model: ${effectiveModel || '(défaut)'} — niveau: ${niveau} — mode: ${meetingMode}${contexte ? ` — contexte: ${contexte.length} car.` : ''}`);
         if (job) { job.status = `Envoi du prompt (${effectiveModel || 'défaut'})`; job.progress = 40; }
 
         // Mode APM : appel asynchrone + polling de progression (queryApmWithProgress) plutôt
@@ -3066,3 +3159,7 @@ transcriptController.__defaultPrompts = {
     default: DEFAULT_PROMPT_TEMPLATE,
     physical: PHYSICAL_MEETING_INSTRUCTIONS,
 };
+
+// Assemblage du prompt exposé pour les tests (choix de la consigne dédiée aux
+// réunions à un seul orateur, injection du contexte saisi).
+transcriptController.__buildSummaryPrompt = buildSummaryPrompt;
