@@ -21,19 +21,20 @@ module.exports = {
     // Utilisé par la résolution (aligné sur date_solved) et par la clôture
     // automatique rétroactive, qui date l'événement du jour où la clôture aurait dû
     // avoir lieu.
-    async log(ticketId, userId, action, fieldName, oldValue, newValue, comment = null, username = null, createdAt = null) {
-        if (createdAt) {
-            await pgDb.run(`
-                INSERT INTO hub_tickets.ticket_history
-                    (ticket_id, user_id, username, action, field_name, old_value, new_value, comment, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            `, [ticketId, userId, username, action, fieldName, oldValue, newValue, comment, createdAt]);
-            return;
-        }
+    // metadata (optionnel) : objet libre rangé dans la colonne JSONB du même nom, pour
+    // les détails qui n'ont pas de colonne dédiée (ex. personne appelée et numéro
+    // composé lors du traçage d'un appel). vide = on ne touche pas à la colonne, sinon
+    // elle recevrait NULL au lieu de son '{}' par défaut.
+    async log(ticketId, userId, action, fieldName, oldValue, newValue, comment = null, username = null, createdAt = null, metadata = null) {
+        const colonnes = ['ticket_id', 'user_id', 'username', 'action', 'field_name', 'old_value', 'new_value', 'comment'];
+        const valeurs = [ticketId, userId, username, action, fieldName, oldValue, newValue, comment];
+        if (createdAt) { colonnes.push('created_at'); valeurs.push(createdAt); }
+        const meta = metadata && Object.keys(metadata).length ? JSON.stringify(metadata) : null;
+        if (meta) { colonnes.push('metadata'); valeurs.push(meta); }
         await pgDb.run(`
             INSERT INTO hub_tickets.ticket_history
-                (ticket_id, user_id, username, action, field_name, old_value, new_value, comment)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        `, [ticketId, userId, username, action, fieldName, oldValue, newValue, comment]);
+                (${colonnes.join(', ')})
+            VALUES (${valeurs.map((_, i) => `$${i + 1}`).join(', ')})
+        `, valeurs);
     },
 };

@@ -274,10 +274,15 @@ router.put('/:id/qualification/note', authenticateJWT, qualificationRoute(async 
     await s.updateNote(id, req.user, req.body?.note, { expected: req.body?.expected, force: req.body?.force === true });
     return s.getStatus(id, req.user);
 }));
-// Appels à l'utilisateur (bouton « 📞 Appel ») : traçés dans l'historique du ticket
+// Appels à l'utilisateur (bouton « 📞 Appel ») : traçés dans l'historique du ticket.
+// called_name / called_number = qui a réellement été joint et à quel numéro (le
+// demandeur n'est pas forcément la personne au bout du fil).
 router.get('/:id/calls', authenticateJWT, qualificationRoute((s, id) => s.listCalls(id)));
 router.post('/:id/calls', authenticateJWT, qualificationRoute(async (s, id, req) => {
-    await s.logCall(id, req.user, req.body?.outcome, req.body?.note);
+    await s.logCall(id, req.user, req.body?.outcome, req.body?.note, {
+        name: req.body?.called_name,
+        number: req.body?.called_number,
+    });
     return s.listCalls(id);
 }));
 router.get('/:id/assignees', authenticateJWT, async (req, res) => {

@@ -359,14 +359,24 @@ async function assertCanEscalate(ticketId, target, user, forceReason) {
 
 // ─── Traçage des appels à l'utilisateur (bouton « 📞 Appel ») ────────────
 // Inscrits dans hub_tickets.ticket_history (action call_logged, champ « appel ») :
-// new_value = résultat, comment = note libre.
+// new_value = résultat, comment = note libre, metadata = qui a été appelé et à quel
+// numéro. La personne appelée n'est pas forcément le demandeur (on joint souvent un
+// collègue, un N+1, un éditeur) et son numéro n'est pas celui du ticket : les deux sont
+// donc saisis à la main, avec l'annuaire en aide.
 const CALL_OUTCOMES = {
     joint: 'Utilisateur joint',
     non_joint: 'Non joint (pas de réponse)',
     message: 'Message laissé',
 };
 
-async function logCall(ticketId, user, outcome, note) {
+// Borné large : ce sont des traces, pas des clés. Un nom collé depuis l'annuaire ou un
+// numéro international avec séparateurs dépasse allègrement une taille « élégante ».
+const CLEAN_APPEL = {
+    nom: (v) => String(v ?? '').trim().slice(0, 200) || null,
+    numero: (v) => String(v ?? '').trim().slice(0, 50) || null,
+};
+
+async function logCall(ticketId, user, outcome, note, appele = {}) {
     if (!CALL_OUTCOMES[outcome]) {
         throw new EscalationError("Résultat d'appel invalide (joint, non_joint ou message).", 400);
     }
@@ -374,18 +384,37 @@ async function logCall(ticketId, user, outcome, note) {
     if (!ticket) throw new EscalationError('Ticket non trouvé', 404);
     const hubId = await resolveHubUserId(user);
     const text = String(note || '').trim().slice(0, 2000) || null;
-    await historyRepo.log(ticketId, hubId, 'call_logged', 'appel', '', outcome, text, user?.username || null);
+    const metadata = {};
+    const nom = CLEAN_APPEL.nom(appele?.name);
+    const numero = CLEAN_APPEL.numero(appele?.number);
+    if (nom) metadata.called_name = nom;
+    if (numero) metadata.called_number = numero;
+    await historyRepo.log(ticketId, hubId, 'call_logged', 'appel', '', outcome, text, user?.username || null, null, metadata);
+}
+
+// metadata est du JSONB (donc déjà un objet) — mais une écriture manuelle en base
+// pourrait le liver en chaîne : on ne suppose rien.
+function safeParse(v) {
+    try { return JSON.parse(v); } catch { return null; }
 }
 
 async function listCalls(ticketId) {
     const rows = await pgDb.all(`
-        SELECT h.id, h.new_value AS outcome, h.comment AS note, h.created_at,
+        SELECT h.id, h.new_value AS outcome, h.comment AS note, h.created_at, h.metadata,
                COALESCE(u.displayname, h.username) AS user_name
           FROM hub_tickets.ticket_history h
           LEFT JOIN hub.users u ON h.username IS NOT NULL AND LOWER(u.username) = LOWER(h.username)
          WHERE h.ticket_id = $1 AND h.action = 'call_logged'
          ORDER BY h.created_at DESC`, [ticketId]);
-    return rows.map(r => ({ ...r, outcome_label: CALL_OUTCOMES[r.outcome] || r.outcome }));
+    return rows.map(({ metadata, ...reste }) => {
+        const meta = (typeof metadata === 'string' ? safeParse(metadata) : metadata) || {};
+        return {
+            ...reste,
+            called_name: meta.called_name || null,
+            called_number: meta.called_number || null,
+            outcome_label: CALL_OUTCOMES[reste.outcome] || reste.outcome,
+        };
+    });
 }
 
 module.exports = { logCall, listCalls, CALL_OUTCOMES, ensureSchema, getStatus, qualify, unqualify, updateNote, assertCanEscalate, EscalationError, isSsdMember };

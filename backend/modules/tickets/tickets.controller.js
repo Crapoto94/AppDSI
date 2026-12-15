@@ -1169,7 +1169,7 @@ async assign(req, res) {
             if (q.length < 2) return res.json([]);
             const [rows, adResults] = await Promise.all([
                 pgDb.all(`
-                    SELECT id, displayname AS "displayName", email, username
+                    SELECT id, displayname AS "displayName", email, username, requester_phone AS "phone"
                     FROM hub.users
                     WHERE LOWER(COALESCE(email,'')) LIKE LOWER($1)
                        OR LOWER(COALESCE(displayname,'')) LIKE LOWER($1)
@@ -1187,14 +1187,19 @@ async assign(req, res) {
             ]);
             const hubMap = new Map(rows.map(r => [r.username.toLowerCase(), r]));
             const seen = new Set(rows.map(r => r.username.toLowerCase()));
+            // `phone` = le numéro enregistré sur la fiche de la personne (hub.users.requester_phone,
+            // alimenté par les tickets qu'elle a créés) : il sert à préremplir « Numéro contacté »
+            // quand quelqu'un est choisi dans « Personne appelée » de la modale d'appel. Un
+            // utilisateur connu seulement de l'AD n'en a pas — l'écran garde alors le numéro déjà
+            // en place, celui du ticket.
             const merged = [
-                ...rows.map(r => ({ id: r.id, name: r.displayName || r.displayname, email: r.email, username: r.username })),
+                ...rows.map(r => ({ id: r.id, name: r.displayName || r.displayname, email: r.email, username: r.username, phone: r.phone || '' })),
                 ...adResults
                     .filter(u => !seen.has(u.username.toLowerCase()))
                     .map(u => {
                         seen.add(u.username.toLowerCase());
                         const match = hubMap.get(u.username.toLowerCase());
-                        return { id: match?.id || null, name: u.displayName, email: u.email, username: u.username };
+                        return { id: match?.id || null, name: u.displayName, email: u.email, username: u.username, phone: match?.phone || '' };
                     }),
             ];
             res.json(merged);

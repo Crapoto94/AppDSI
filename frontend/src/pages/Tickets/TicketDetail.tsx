@@ -208,6 +208,23 @@ const CALL_OUTCOME_COLORS: Record<string, string> = {
   message: '#b45309',
 };
 
+// Résultat d'une recherche annuaire (base locale puis Active Directory) pour le champ
+// « Personne appelée » de la modale d'appel.
+type Correspondant = { name?: string; email?: string; username?: string; phone?: string };
+
+// Qui a été joint et à quel numéro, lu dans la colonne metadata de la ligne d'historique
+// (voir qualification.service.logCall). JSONB côté Postgres, donc déjà un objet — mais une
+// ligne reprise à la main en base pourrait arriver en chaîne, et les appels antérieurs à
+// ce champ n'ont pas de metadata du tout.
+type TraceAppel = { called_name?: string; called_number?: string };
+function callTrace(h: { metadata?: unknown }): { name: string | null; number: string | null } {
+  const brut = h?.metadata;
+  const meta = (typeof brut === 'string'
+    ? (() => { try { return JSON.parse(brut) as TraceAppel | null; } catch { return null; } })()
+    : (brut as TraceAppel | null)) || {};
+  return { name: meta.called_name || null, number: meta.called_number || null };
+}
+
 // Bascules d'affichage de la section « Activité ». Tâches et appels sont montrés d'office à
 // tout le monde : ce sont eux qui racontent le travail réellement fait sur le ticket, et les
 // laisser cachés faisait croire à un ticket sans suivi. Changements de statut et assignations
@@ -631,11 +648,32 @@ export default function TicketDetail() {
   const [qualifSaving, setQualifSaving] = useState(false);
   const [qualifError, setQualifError] = useState<string | null>(null);
   // Appels à l'utilisateur (bouton « 📞 Appel »), tracés dans l'historique
-  const [calls, setCalls] = useState<{ id: number; outcome: string; outcome_label: string; note: string | null; created_at: string; user_name: string | null }[]>([]);
+  const [calls, setCalls] = useState<{ id: number; outcome: string; outcome_label: string; note: string | null; created_at: string; user_name: string | null; called_name: string | null; called_number: string | null }[]>([]);
   const [showCallModal, setShowCallModal] = useState(false);
   const [callOutcome, setCallOutcome] = useState<'joint' | 'non_joint' | 'message'>('joint');
   const [callNote, setCallNote] = useState('');
   const [callSaving, setCallSaving] = useState(false);
+  // Au téléphone, on ne joint pas toujours le demandeur : un collègue, un N+1, un
+  // éditeur. « Personne appelée » est donc saisie (cherchée dans l'annuaire, mais un nom
+  // hors liste doit rester traçable) et « Numéro contacté » part du numéro du ticket,
+  // avec le numéro de la fiche de la personne choisie qui reprend la main dessus.
+  const [callPerson, setCallPerson] = useState('');
+  const [callNumber, setCallNumber] = useState('');
+  const [callPersonResults, setCallPersonResults] = useState<Correspondant[]>([]);
+  const [callPersonSearching, setCallPersonSearching] = useState(false);
+  const [callPersonHighlight, setCallPersonHighlight] = useState(-1);
+  const callPersonListRef = useRef<HTMLDivElement | null>(null);
+  // La dernière valeur de « Personne appelée » vient-elle du clavier ? Les valeurs posées
+  // par le code (préremplissage sur le demandeur, choix dans l'annuaire) ne doivent pas
+  // déclencher de recherche — et doivent refermer la liste. Comparer la provenance plutôt
+  // qu'un drapeau à consommer : un drapeau posé sur une valeur qui ne change rien (le même
+  // demandeur en rouvrant la modale) ferait sauter la recherche suivante.
+  const callPersonFromKeyboardRef = useRef(false);
+  // Dans le panneau « Infos », le numéro du dernier contact reste caché derrière un clic
+  // (ou le survol) : la fiche est déjà chargée en numéros, et celui-ci concerne un appel
+  // ponctuel, pas l'identité du demandeur.
+  const [contactNumberShown, setContactNumberShown] = useState(false);
+  const [contactNumberCopied, setContactNumberCopied] = useState(false);
 
   // Raccourcis clavier des modales d'appel et de qualification. L'écoute est posée sur
   // window : un onKeyDown sur la div ne voyait Échap que si le focus était déjà dedans
@@ -665,6 +703,43 @@ export default function TicketDetail() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showCallModal, callSaving]);
+
+  // Annuaire de « Personne appelée » : même protocole que le champ Demandeur (300 ms de
+  // latence, utilisateurs de la base puis Active Directory, doublons écartés par login).
+  useEffect(() => {
+    if (!showCallModal) { setCallPersonResults([]); return; }
+    if (!callPersonFromKeyboardRef.current) { setCallPersonResults([]); return; }
+    if (callPerson.trim().length < 2) { setCallPersonResults([]); return; }
+    const timer = setTimeout(async () => {
+      setCallPersonSearching(true);
+      try {
+        const token = localStorage.getItem('token');
+        const [hubRes, adRes] = await Promise.all([
+          axios.get(`/api/tickets/users/search?q=${encodeURIComponent(callPerson)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          }).catch(() => ({ data: [] })),
+          axios.get(`/api/ad/search?q=${encodeURIComponent(callPerson)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          }).catch(() => ({ data: [] })),
+        ]);
+        const hubUsers: Correspondant[] = (hubRes.data || []).map((u: Correspondant) => ({ name: u.name, email: u.email, username: u.username, phone: u.phone || '' }));
+        // L'Active Directory rend displayName, la base locale rend name : même moule à la sortie.
+        const adUsers: Correspondant[] = (adRes.data || []).map((u: Correspondant & { displayName?: string }) => ({ name: u.displayName || u.name, email: u.email, username: u.username, phone: u.phone || '' }));
+        const vus = new Set(hubUsers.map(u => u.username?.toLowerCase()));
+        setCallPersonResults([...hubUsers, ...adUsers.filter(u => !vus.has(u.username?.toLowerCase()))]);
+      } catch { setCallPersonResults([]); }
+      finally { setCallPersonSearching(false); }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [callPerson, showCallModal]);
+
+  // La liste change → on repart sans sélection, et la ligne sélectionnée reste visible.
+  useEffect(() => { setCallPersonHighlight(-1); }, [callPersonResults]);
+  useEffect(() => {
+    if (callPersonHighlight < 0) return;
+    callPersonListRef.current?.querySelector(`[data-idx="${callPersonHighlight}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [callPersonHighlight]);
 
   useEffect(() => {
     if (!showQualifModal) return;
@@ -1778,11 +1853,98 @@ export default function TicketDetail() {
       });
   }
 
+  // Numéro du demandeur, tel qu'il figure au ticket : point de départ de « Numéro
+  // contacté » et repère à conserver sous la main quand on appelle quelqu'un d'autre.
+  const callRequesterPhone = String(ticket?.requester_phone || ticket?.requester?.phone || '');
+
+  // Appels : le plus récent (calls est trié du plus récent au plus ancien côté service),
+  // et le plus récent qui dise QUI a été joint — un appel tracé avant l'existence du champ
+  // ne le dit pas et ne doit pas masquer le dernier contact renseigné.
+  const dernierAppel = calls[0] || null;
+  const dernierContact = calls.find(c => String(c.called_name || '').trim() || String(c.called_number || '').trim()) || null;
+  const dernierContactNom = String(dernierContact?.called_name || '').trim();
+  const dernierContactNumero = String(dernierContact?.called_number || '').trim();
+
+  // Ouvre la modale d'appel préremplie : sur le dernier contact tracé s'il y en a un —
+  // quand on rappelle, c'est en général la même personne, et son numéro suit — sinon sur
+  // le demandeur, qui reste le cas par défaut (premier appel, ou appel tracé avant
+  // l'existence du champ « Personne appelée »).
+  function openCallModal() {
+    const demandeur = String(ticket?.requester?.name || ticket?.requester_name || '');
+    const nom = dernierContactNom || demandeur;
+    const numero = dernierContactNumero || callRequesterPhone;
+    setCallOutcome('joint');
+    setCallNote('');
+    setCallPerson(nom);
+    setCallNumber(numero);
+    setCallPersonResults([]);
+    setCallPersonHighlight(-1);
+    // Le nom posé ici n'est pas une saisie : il ne doit pas ouvrir l'autocomplete sur
+    // lui-même à chaque ouverture.
+    callPersonFromKeyboardRef.current = false;
+    setShowCallModal(true);
+  }
+
+  // Le numéro du dernier contact, affiché à la demande dans le panneau « Infos ».
+  async function copyContactNumber(numero: string) {
+    try {
+      await navigator.clipboard.writeText(numero);
+      setContactNumberCopied(true);
+      setTimeout(() => setContactNumberCopied(false), 1600);
+    } catch {
+      // Pas de clipboard (contexte non sécurisé) : le numéro est à l'écran, sélectionnable.
+      setContactNumberShown(true);
+    }
+  }
+
+  // Choisir quelqu'un dans l'annuaire fait basculer le numéro sur celui de sa fiche.
+  // Sans numéro connu (utilisateur vu seulement dans l'AD, fiche vide), on ne touche à
+  // rien : le numéro en place — celui du ticket, tel que laissé — garde la main.
+  function selectCallPerson(u: { name?: string; phone?: string }) {
+    callPersonFromKeyboardRef.current = false;
+    setCallPerson(u.name || '');
+    if (u.phone) setCallNumber(u.phone);
+    setCallPersonResults([]);
+  }
+
+  function callPersonKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    const count = callPersonResults.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!count) return;
+      e.preventDefault();
+      const last = count - 1;
+      setCallPersonHighlight(prev => {
+        if (e.key === 'ArrowDown') return prev >= last ? 0 : prev + 1;
+        return prev <= 0 ? last : prev - 1;
+      });
+    } else if (e.key === 'Enter') {
+      // Entrée sur une suggestion : elle est avalée. Sans suggestion choisie, elle ne
+      // fait rien — enregistrer un appel reste un clic (ou Ctrl+Entrée).
+      if (count && callPersonHighlight >= 0) {
+        e.preventDefault();
+        const u = callPersonResults[callPersonHighlight];
+        if (u) selectCallPerson(u);
+      }
+    } else if (e.key === 'Escape') {
+      // Échap referme d'abord la liste ; la modale ne se ferme qu'une fois la liste vide.
+      if (count) { e.preventDefault(); e.stopPropagation(); setCallPersonResults([]); }
+    }
+  }
+
   async function submitCall() {
+    // La personne appelée est ce qui donne sa valeur à la trace : sans elle, l'appel
+    // enregistré ne dit rien de plus qu'avant. Le bouton est déjà grisé dans ce cas.
+    const personne = callPerson.trim();
+    if (!personne) return;
     setCallSaving(true);
     try {
       const h = { Authorization: `Bearer ${localStorage.getItem('token')}` };
-      const r = await axios.post(`/api/tickets/${id}/calls`, { outcome: callOutcome, note: callNote }, { headers: h });
+      const r = await axios.post(`/api/tickets/${id}/calls`, {
+        outcome: callOutcome,
+        note: callNote,
+        called_name: personne,
+        called_number: callNumber.trim(),
+      }, { headers: h });
       setCalls(Array.isArray(r.data) ? r.data : []);
       setShowCallModal(false);
       setCallNote('');
@@ -2363,12 +2525,20 @@ export default function TicketDetail() {
               <Columns size={14} />
             </button>
           )}
-          <button onClick={() => setShowCallModal(true)}
-            title={calls.length > 0
-              ? `${calls.length} appel${calls.length > 1 ? 's' : ''} tracé${calls.length > 1 ? 's' : ''} — dernier : ${calls[0].outcome_label}, ${new Date(calls[0].created_at).toLocaleString('fr-FR')}`
-              : "Tracer un appel à l'utilisateur (joint, non joint, message laissé)"}
-            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bfdbfe', background: calls.length > 0 ? '#dbeafe' : '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#1e40af' }}>
-            📞 Appel{calls.length > 0 ? ` (${calls.length})` : ''}
+          {/* Le bouton dit qui a été joint en dernier — le numéro est dans l'infobulle (le
+              survol) et dans la modale (le clic), pour ne pas encombrer la barre d'actions. */}
+          <button onClick={openCallModal}
+            title={calls.length > 0 && dernierAppel
+              ? `${calls.length} appel${calls.length > 1 ? 's' : ''} tracé${calls.length > 1 ? 's' : ''} — dernier : ${String(dernierAppel.called_name || '').trim() ? `${dernierAppel.called_name}${String(dernierAppel.called_number || '').trim() ? ` au ${dernierAppel.called_number}` : ''}, ` : ''}${dernierAppel.outcome_label.toLowerCase()}, ${new Date(dernierAppel.created_at).toLocaleString('fr-FR')} — cliquer pour tracer l'appel suivant (le champ « Numéro contacté » est prérempli)`
+              : "Tracer un appel (qui a été joint, à quel numéro)"}
+            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bfdbfe', background: calls.length > 0 ? '#dbeafe' : '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#1e40af', maxWidth: 210 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
+              <span>📞</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {dernierContactNom || 'Appel'}
+              </span>
+              {calls.length > 0 && <span style={{ color: '#3b82f6' }}>({calls.length})</span>}
+            </span>
           </button>
           {qualif && (qualif.qualified ? (
             <button onClick={openQualifModal}
@@ -3115,6 +3285,7 @@ export default function TicketDetail() {
                     const outcomeColor = CALL_OUTCOME_COLORS[h.new_value] || '#1e40af';
                     const callNoteText = !isCommentEmpty(h.comment || '') ? decodeHtml(String(h.comment)) : null;
                     const callAuthor = (h.user_name || '').trim();
+                    const trace = callTrace(h);
                     return (
                       <div key={`call-${h.id || i}`} style={{ margin: '2px 0' }}>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 2, flexWrap: 'wrap' }}>
@@ -3122,7 +3293,9 @@ export default function TicketDetail() {
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#18181b' }}>
                               <span style={{ fontSize: 11, lineHeight: 1 }}>📞</span>
                               <span title={callAuthor} style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{callAuthor}</span>
-                              <span style={{ fontSize: 10, color: '#a1a1aa', fontWeight: 400 }}>a tracé un appel</span>
+                              <span style={{ fontSize: 10, color: '#a1a1aa', fontWeight: 400 }}>
+                                {trace.name ? <>a appelé <b style={{ color: '#0f766e', fontWeight: 600 }}>{trace.name}</b></> : 'a tracé un appel'}
+                              </span>
                               <AgentPresenceBadge name={callAuthor} size={11} />
                             </span>
                           ) : (
@@ -3134,6 +3307,9 @@ export default function TicketDetail() {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 10px', background: '#f0fdfa', border: '1px solid #5eead4', borderRadius: 8, fontSize: 12, flexWrap: 'wrap' }}>
                           <span style={{ fontWeight: 600, color: outcomeColor, flexShrink: 0 }}>{outcome}</span>
+                          {trace.number && (
+                            <span style={{ color: '#0f766e', flexShrink: 0 }}>☎ {trace.number}</span>
+                          )}
                           {callNoteText && (
                             <span style={{ color: '#64748b', minWidth: 0, wordBreak: 'break-word', overflowWrap: 'break-word' }}>· {callNoteText}</span>
                           )}
@@ -3612,6 +3788,34 @@ export default function TicketDetail() {
               )}
             </div>
 
+            {/* DERNIER CONTACT — qui a réellement été au bout du fil, parfois autre que le
+                demandeur (N+1, collègue, éditeur). Le nom est d'emblée lisible ; le numéro
+                reste derrière un clic ou le survol : c'est une donnée d'appel ponctuelle, la
+                fiche affiche déjà le numéro du demandeur juste au-dessus. */}
+            {(dernierContactNom || dernierContactNumero) && (
+              <div style={SF}>
+                <span style={SL}>Dernier contact</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+                  <span onClick={() => setContactNumberShown(v => !v)}
+                    title={`${dernierContactNom || 'Personne non nommée'}${dernierContactNumero ? ` · ☎ ${dernierContactNumero}` : ''} — ${dernierContact?.outcome_label || ''}${dernierContact ? `, ${new Date(dernierContact.created_at).toLocaleString('fr-FR')}` : ''} · ${calls.length} appel${calls.length > 1 ? 's' : ''} tracé${calls.length > 1 ? 's' : ''} — cliquer pour ${contactNumberShown ? 'masquer' : 'afficher'} le numéro`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: '#f0fdfa', border: '1px solid #99f6e4', color: '#0f766e', cursor: 'pointer' }}>
+                    👤 {dernierContactNom || 'Personne non nommée'}
+                  </span>
+                  {contactNumberShown && dernierContactNumero && (
+                    <button type="button" onClick={() => void copyContactNumber(dernierContactNumero)}
+                      title="Copier le numéro"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: '#fff', border: '1px solid #d4d4d8', color: '#18181b', cursor: 'pointer' }}>
+                      <Phone size={11} /> {dernierContactNumero}
+                      {contactNumberCopied && <span style={{ color: '#16a34a' }}>✓ copié</span>}
+                    </button>
+                  )}
+                  {contactNumberShown && !dernierContactNumero && (
+                    <span style={{ fontSize: 11, color: '#a1a1aa' }}>numéro non tracé</span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* ÉQUIPEMENTS du demandeur (hub_parc) — rubrique déroulée, une ligne par type d’équipement */}
             {requesterEquip !== null && requesterEquip.total >= 0 && (
               <div style={{ ...SF, alignItems: 'flex-start' }}>
@@ -3975,7 +4179,10 @@ export default function TicketDetail() {
                       {h.action === 'qualified' && '🔍 Qualifié par SSD'}
                       {h.action === 'unqualified' && '↩️ Qualification SSD retirée'}
                       {h.action === 'escalation_forced' && `⚠️ Escalade forcée sans qualification${h.new_value ? ' → ' + h.new_value : ''}`}
-                      {h.action === 'call_logged' && `📞 Appel : ${(CALL_OUTCOME_LABELS[h.new_value] || h.new_value).toLowerCase()}`}
+                      {h.action === 'call_logged' && (() => {
+                        const t = callTrace(h);
+                        return `📞 Appel${t.name ? ` à ${t.name}` : ''} : ${(CALL_OUTCOME_LABELS[h.new_value] || h.new_value).toLowerCase()}${t.number ? ` · ☎ ${t.number}` : ''}`;
+                      })()}
                       {h.action === 'qualification_note' && (h.new_value ? `📝 Diagnostic de qualification${h.old_value ? ' mis à jour' : ' rédigé'}` : '📝 Diagnostic de qualification effacé')}
                       {!['call_logged','created','status_changed','assigned','assigned_group','comment_added','comment_propagated','comment_sent_to_requester','task_created','task_status_changed','sla_breached','vip_set','vip_unset','deleted','grouped','ungrouped','problem_created','solved','updated','requester_changed','arbitrage_task_created','arbitrage_decision','onboarding_rhstudio','onboarding_rhstudio_failed','qualified','unqualified','escalation_forced','qualification_note'].includes(h.action) && h.action}
                     </div>
@@ -4307,11 +4514,60 @@ export default function TicketDetail() {
                 ×
               </button>
             </div>
-            {(ticket?.requester_phone || ticket?.requester?.phone) && (
-              <div style={{ fontSize: 12, color: '#52525b', marginBottom: 10 }}>
-                Téléphone du demandeur : <b>{ticket?.requester_phone || ticket?.requester?.phone}</b>
+            {/* Les deux champs d'abord, dans l'ordre du geste : c'est la personne appelée
+                qui décide du numéro composé. Le nom est cherché dans l'annuaire mais reste
+                libre — un correspondant hors liste (éditeur, agent d'accueil) doit pouvoir
+                être tracé. */}
+            <div style={{ marginBottom: 12, position: 'relative' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 5 }}>
+                Personne appelée <span style={{ color: '#dc2626' }}>*</span>
               </div>
-            )}
+              <input value={callPerson}
+                onChange={e => { callPersonFromKeyboardRef.current = true; setCallPerson(e.target.value); }}
+                onKeyDown={callPersonKeyDown}
+                onFocus={e => e.target.select()}
+                placeholder="Qui a été au bout du fil ?"
+                autoComplete="off" autoFocus aria-label="Personne appelée"
+                style={{ width: '100%', boxSizing: 'border-box', border: `1px solid ${callPerson.trim() ? '#d4d4d8' : '#fca5a5'}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit' }} />
+              {callPersonSearching && (
+                <div style={{ fontSize: 11, color: '#a1a1aa', marginTop: 3 }}>Recherche dans l'annuaire…</div>
+              )}
+              {callPersonResults.length > 0 && (
+                <div ref={callPersonListRef}
+                  style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, background: '#fff', border: '1px solid #e4e4e7', borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', overflow: 'hidden', maxHeight: 170, overflowY: 'auto' }}>
+                  {callPersonResults.map((u, i) => (
+                    <div key={`${u.username || u.name}-${i}`} data-idx={i}
+                      onMouseEnter={() => setCallPersonHighlight(i)} onClick={() => selectCallPerson(u)}
+                      style={{ padding: '7px 10px', cursor: 'pointer', fontSize: 12, background: callPersonHighlight === i ? '#eef2ff' : '#fff', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontWeight: 600, color: '#18181b', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name || u.username}</span>
+                      <span style={{ color: '#a1a1aa', fontSize: 11, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</span>
+                      {u.phone && <span style={{ marginLeft: 'auto', color: '#0f766e', fontSize: 11, whiteSpace: 'nowrap' }}>☎ {u.phone}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!callPerson.trim() && (
+                <div style={{ fontSize: 11, color: '#dc2626', marginTop: 3 }}>
+                  Indiquez qui a été appelé — sans cela, l'appel ne peut pas être tracé.
+                </div>
+              )}
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 5 }}>
+                Numéro contacté
+              </div>
+              <input value={callNumber} onChange={e => setCallNumber(e.target.value)}
+                placeholder="Numéro composé" autoComplete="off" aria-label="Numéro contacté"
+                style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #d4d4d8', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit' }} />
+              {/* Le numéro du ticket reste à portée de clic : on change de correspondant
+                  sans perdre celui du demandeur des yeux. */}
+              {callRequesterPhone && callNumber.trim() !== callRequesterPhone && (
+                <button type="button" onClick={() => setCallNumber(callRequesterPhone)}
+                  style={{ marginTop: 4, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 11, color: '#1e40af', textDecoration: 'underline' }}>
+                  Reprendre le numéro du demandeur ({callRequesterPhone})
+                </button>
+              )}
+            </div>
             <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
               {([['joint', '✅ Joint'], ['non_joint', '❌ Non joint'], ['message', '📨 Message laissé']] as const).map(([v, l]) => (
                 <button key={v} onClick={() => setCallOutcome(v)}
@@ -4322,7 +4578,9 @@ export default function TicketDetail() {
                 </button>
               ))}
             </div>
-            <textarea value={callNote} onChange={e => setCallNote(e.target.value)} rows={3} autoFocus
+            {/* Le focus est pris par « Personne appelée » (le champ que l'on a le plus de
+                chance de corriger), la note reste au clavier par Tab. */}
+            <textarea value={callNote} onChange={e => setCallNote(e.target.value)} rows={3}
               placeholder="Note (facultative) : ce qui a été dit, rappel prévu…"
               style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #d4d4d8', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }} />
             {calls.length > 0 && (
@@ -4332,6 +4590,11 @@ export default function TicketDetail() {
                   {calls.map(c => (
                     <div key={c.id} style={{ fontSize: 12, color: '#3f3f46', background: '#f8fafc', borderRadius: 6, padding: '5px 8px' }}>
                       <b>{c.outcome_label}</b> · {new Date(c.created_at).toLocaleString('fr-FR')}{c.user_name ? ` · ${c.user_name}` : ''}
+                      {(c.called_name || c.called_number) && (
+                        <div style={{ color: '#0f766e', marginTop: 2 }}>
+                          👤 {c.called_name || '—'}{c.called_number ? ` · ☎ ${c.called_number}` : ''}
+                        </div>
+                      )}
                       {c.note && <div style={{ color: '#71717a', marginTop: 2 }}>{c.note}</div>}
                     </div>
                   ))}
@@ -4343,8 +4606,8 @@ export default function TicketDetail() {
                 style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #e4e4e7', background: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>
                 Annuler
               </button>
-              <button onClick={submitCall} disabled={callSaving}
-                style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#1e40af', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', opacity: callSaving ? 0.6 : 1 }}>
+              <button onClick={submitCall} disabled={callSaving || !callPerson.trim()}
+                style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#1e40af', color: '#fff', fontWeight: 700, fontSize: 12, cursor: callSaving || !callPerson.trim() ? 'not-allowed' : 'pointer', opacity: callSaving || !callPerson.trim() ? 0.6 : 1 }}>
                 {callSaving ? 'Enregistrement…' : "Enregistrer l'appel"}
               </button>
             </div>
