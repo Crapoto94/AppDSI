@@ -5,6 +5,14 @@
 process.env.TZ = process.env.TZ || 'Europe/Paris';
 
 process.env.TZ = 'Europe/Paris';
+
+// Configuration locale : backend/.env (hors dépôt, .gitignore). À charger AVANT la moindre
+// autre require — le pool PostgreSQL de shared/pg_db se construit à l'exécution de son
+// module et lit process.env à cet instant ; chargé trop tard, il garderait les valeurs de
+// repli codées en dur et échouerait à l'authentification (28P01). En conteneur, le fichier
+// est absent : le process tourne sur ses variables d'environnement, comme avant.
+require('dotenv').config({ path: require('path').join(__dirname, '.env'), quiet: true });
+
 const STARTUP_T0 = Date.now();
 
 const express = require('express');
@@ -18,6 +26,18 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; // Bypass SSL certificate verifi
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const { setupDb, pgDb, pool, setupPgDb } = require('./shared/database');
+// De quelle base on parle, dès la première ligne du journal : c'est ce qui manquait quand
+// l'authentification a échoué sans qu'on sache si le mot de passe venait de l'environnement
+// ou du repli codé. Jamais le mot de passe lui-même.
+{
+  const o = pool.options || {};
+  // Le pool porte toujours un mot de passe (celui du repli sinon celui de l'environnement) :
+  // c'est donc process.env qu'on interroge pour dire d'où il vient.
+  const origine = process.env.POSTGRES_PASSWORD
+    ? 'fourni (environnement ou backend/.env)'
+    : 'ABSENT — repli codé de shared/pg_db.js utilisé';
+  console.log(`[PG] Cible ${o.user}@${o.host}:${o.port}/${o.database} — mot de passe ${origine}`);
+}
 const { logMouchard, flattenLDAPEntry, decodeLDAPString, excelDateToISO } = require('./shared/utils');
 const { searchADUsersByQuery } = require('./shared/ad_helper');
 const rhStudio = require('./shared/rh_studio');
