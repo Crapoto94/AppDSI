@@ -12,6 +12,9 @@ process.env.TZ = 'Europe/Paris';
 // repli codées en dur et échouerait à l'authentification (28P01). En conteneur, le fichier
 // est absent : le process tourne sur ses variables d'environnement, comme avant.
 require('dotenv').config({ path: require('path').join(__dirname, '.env'), quiet: true });
+// Puis le .env de la racine du dépôt (celui de docker-compose : compte usr_hub, clés d'API…)
+// pour les variables encore absentes ; dotenv ne remplace jamais une variable déjà définie.
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
 
 const STARTUP_T0 = Date.now();
 
