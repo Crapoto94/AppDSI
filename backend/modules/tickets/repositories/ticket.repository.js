@@ -306,12 +306,34 @@ const RESOLVED_AUTHOR_JOIN = historyAuthorLateral('resolved',
 const CLOSED_AUTHOR_JOIN = historyAuthorLateral('closed',
     "(h.action = 'status_changed' AND h.field_name = 'status' AND h.new_value = '6')");
 
+// Nom affiché du demandeur. GLPI renseigne parfois le login dans requester_name
+// (« NDjarouane » au lieu de « Nora DJAROUANE ») : dans ce cas seulement on cherche un
+// « Prénom NOM », dans cet ordre — la fiche hub.users de la personne par identifiant
+// (comportement historique), puis par e-mail, puis le cache des noms résolus dans
+// l'Active Directory (hub_tickets.requester_names, alimenté en tâche de fond par
+// services/requester-names.service.js). La condition sur l'espace est le point de
+// perf : un nom déjà correct (« Nora DJAROUANE ») ne coûte AUCUNE des recherches
+// supplémentaires, soit ~93 % des lignes.
+const REQUESTER_NAME_SELECT = `
+           CASE
+             WHEN t.requester_name ~ '\\s' THEN t.requester_name
+             ELSE COALESCE(
+                    NULLIF((SELECT hu.displayName FROM hub.users hu
+                             WHERE LOWER(hu.username) = LOWER(t.requester_name)
+                               AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''),
+                    (SELECT NULLIF(TRIM(hu_mail.displayName), '') FROM hub.users hu_mail
+                      WHERE LOWER(hu_mail.email) = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1),
+                    (SELECT NULLIF(TRIM(rn.nom), '') FROM hub_tickets.requester_names rn
+                      WHERE rn.email = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1),
+                    t.requester_name
+                  )
+           END AS requester_name,`;
+
 // Version allégée : supprime les 2 agrégations JSON lourdes, history_count et waiting_reason.
 // Utilisée pour le 1er chargement afin d'afficher la liste immédiatement.
 const LITE_BASE_SELECT = `
 SELECT t.*,
-           COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,
-           COALESCE(NULLIF((SELECT hu.displayName FROM hub.users hu WHERE LOWER(hu.username) = LOWER(t.requester_name) AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''), t.requester_name) AS requester_name,
+           COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,${REQUESTER_NAME_SELECT}
            ta.technician_id, tga.group_id,
            tca.category_id as assigned_category_id,
            ts.label as status_label,
@@ -403,7 +425,7 @@ SELECT t.*,
            -- l'email du technicien ; le champ 34 (email_alt) porte alors le vrai demandeur.
            COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,
            -- Résout le displayName du demandeur si requester_name est un login
-           COALESCE(NULLIF((SELECT hu.displayName FROM hub.users hu WHERE LOWER(hu.username) = LOWER(t.requester_name) AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''), t.requester_name) AS requester_name,
+           ${REQUESTER_NAME_SELECT}
            ta.technician_id, tga.group_id,
            tca.category_id as assigned_category_id,
            ts.label as status_label,

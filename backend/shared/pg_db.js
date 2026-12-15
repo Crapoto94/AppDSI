@@ -620,6 +620,25 @@ async function setupPgDbFull() {
     // Série « dépassements SLA par jour » du tableau de bord : index partiel sur
     // les seules lignes journalisées par sla.service.checkSLAs (peu nombreuses).
     await client.query(`CREATE INDEX IF NOT EXISTS idx_th_action_sla ON hub_tickets.ticket_history(created_at) WHERE action = 'sla_breached'`);
+    // ── Noms affichés des demandeurs ───────────────────────────────────────────
+    // GLPI stocke parfois le login dans tickets.requester_name (« NDjarouane ») au
+    // lieu du « Prénom NOM », et hub.users ne connaît que les 50 comptes de
+    // l'application : la liste affichait alors le login. Ce cache mémorise le nom
+    // résolu dans l'Active Directory par e-mail, pour que la liste le montre sans
+    // jamais interroger l'AD pendant le chargement de la page
+    // (modules/tickets/services/requester-names.service.js).
+    // nom = '' est un résultat négatif : l'AD ne connaît pas cette adresse, on ne
+    // la re-demande qu'après un délai (colonne checked_at).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS hub_tickets.requester_names (
+        email VARCHAR(320) PRIMARY KEY,
+        nom VARCHAR(200) NOT NULL DEFAULT '',
+        source VARCHAR(20) NOT NULL DEFAULT 'ad',
+        misses INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
     // ── Index critiques pour la performance de la liste tickets ────────────────
     // ticket_followups.ticket_id : AUCUN index → full scan 42MB × 25 lignes par page.
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tf_ticket_id ON hub_tickets.ticket_followups(ticket_id)`);

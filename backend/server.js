@@ -1188,6 +1188,16 @@ app.get('/api/ad/user-info', authenticateJWT, async (req, res) => {
         }
     } catch (e) { console.error('[AD user-info]', e.message); }
 
+    // Le nom que l'AD vient de donner pour cette adresse profite aussi à la liste des
+    // tickets : celle-ci lit le cache hub_tickets.requester_names et n'interroge jamais
+    // l'annuaire elle-même. Un agent qui survole un demandeur fait donc apparaître son
+    // nom complet pour tout le monde à l'ouverture suivante.
+    if (email && result.displayName) {
+        require('./modules/tickets/services/requester-names.service')
+            .enregistrer(email, result.displayName)
+            .catch(() => { /* le cache n'est pas critique, la liste retentera */ });
+    }
+
     _adUserInfoCache.set(cacheKey, { data: result, ts: Date.now() });
     res.json(result);
 });

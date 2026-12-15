@@ -142,6 +142,93 @@ async function searchADUsersByQuery(query, config) {
 }
 
 /**
+ * Récupère les noms affichés de plusieurs adresses e-mail en UNE seule requête LDAP.
+ * Sert à compléter les demandeurs dont GLPI ne détient que le login : la résolution
+ * a lieu HORS chemin de requête (tâche de fond), jamais pendant le chargement d'une
+ * page — d'où le lot unique plutôt qu'une recherche par adresse.
+ * Comme searchADUsersByQuery, la Promise se résout toujours et dispose d'un
+ * garde-temps dur : l'appelant ne doit jamais attendre l'AD pour afficher quelque
+ * chose à un agent.
+ * Une adresse peut être joints par `mail` ou par `userPrincipalName` (souvent le cas
+ * des comptes récents) : les deux sont acceptés en entrée comme en sortie.
+ */
+async function lookupAdUsersByEmails(emails, config) {
+    const demandes = [...new Set((emails || [])
+        .map(e => String(e || '').trim().toLowerCase())
+        .filter(e => e.includes('@')))];
+    if (!demandes.length) return [];
+
+    return new Promise((resolve) => {
+        const trouves = new Map();
+        let settled = false;
+
+        const client = ldap.createClient({
+            url: `ldap://${config.host}:${config.port}`,
+            connectTimeout: 5000,
+            timeout: 8000
+        });
+
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(guard);
+            try { client.destroy(); } catch (e) { /* ignore */ }
+            resolve([...trouves.values()]);
+        };
+
+        // Garde-temps dur : l'AD peut ne jamais émettre « end ». On rend ce qu'on a.
+        const guard = setTimeout(() => {
+            console.error(`[AD] Timeout sur la recherche groupée (${demandes.length} adresse(s)) — ${trouves.size} trouvée(s).`);
+            finish();
+        }, 12000);
+
+        client.on('error', (err) => {
+            console.error('LDAP Client Error:', err.message);
+            finish();
+        });
+
+        client.bind(config.bind_dn, config.bind_password, (err) => {
+            if (err) {
+                console.error('LDAP Bind Error:', err.message);
+                return finish();
+            }
+
+            const alternative = demandes.map(e => `(mail=${escapeLdapLiteral(e)})`).join('');
+            const alternativeUpn = demandes.map(e => `(userPrincipalName=${escapeLdapLiteral(e)})`).join('');
+            const opts = {
+                filter: `(&(objectClass=user)(|${alternative}${alternativeUpn}))`,
+                scope: 'sub',
+                attributes: ['mail', 'userPrincipalName', 'displayName', 'cn', 'sAMAccountName'],
+                sizeLimit: demandes.length
+            };
+
+            client.search(config.base_dn, opts, (err, searchRes) => {
+                if (err) return finish();
+
+                searchRes.on('searchEntry', (entry) => {
+                    const u = flattenLDAPEntry(entry);
+                    if (!u) return;
+                    const nom = String(decodeLDAPString(u.displayName || u.cn || '') || '').trim();
+                    if (!nom) return;
+                    // On ne retient que les adresses effectivement demandées : une entrée
+                    // peut porter plusieurs mails, dont un qui n'a rien à voir avec la requête.
+                    const candidats = [u.mail, u.userPrincipalName]
+                        .flatMap(v => (Array.isArray(v) ? v : [v]))
+                        .map(v => String(decodeLDAPString(v || '') || '').trim().toLowerCase())
+                        .filter(v => demandes.includes(v));
+                    for (const email of candidats) {
+                        if (!trouves.has(email)) trouves.set(email, { email, displayName: nom });
+                    }
+                });
+
+                searchRes.on('error', finish);
+                searchRes.on('end', finish);
+            });
+        });
+    });
+}
+
+/**
  * Convertit un « generalizedTime » LDAP (ex. « 20230115093000.0Z ») en Date JS.
  */
 function parseGeneralizedTime(val) {
@@ -504,6 +591,7 @@ module.exports = {
     removeADRecipientMember,
     addADRecipientMember,
     searchADUsersByQuery,
+    lookupAdUsersByEmails,
     lookupADUsersOrg,
     searchADComputers,
     searchADRecipientMembers,
