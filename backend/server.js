@@ -6896,6 +6896,8 @@ ticketsAutoActionsCtrl.setSendMail(sendMail);
 app.use('/api/tickets/groups', ticketGroupsRouter);
 app.use('/api/tickets/admin', ticketsAdminRouter);
 app.use('/api/tickets/auto-actions', ticketsAutoActionsRouter);
+// Statistiques de téléphonie de la hotline (import Excel CCSupervisor)
+app.use('/api/tickets/hotline', require('./modules/tickets/hotline.routes'));
 app.use('/api/request-forms', requestFormsRouter);
 app.use('/api/mailboxes', mailboxesRouter);
 // Enquête de satisfaction du mail de résolution : publique (accès par jeton, sans connexion).

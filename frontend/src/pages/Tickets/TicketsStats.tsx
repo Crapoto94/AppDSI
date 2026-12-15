@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import Header from '../../components/Header';
 import LiveChatAnalysis from './LiveChatAnalysis';
 import ClosuresPerAgentCard from './ClosuresPerAgentKpi';
+import HotlineStatsCard from './HotlineStats';
 import axios from 'axios';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -323,6 +324,9 @@ export default function TicketsStats() {
 
         {/* Chats en direct : indicateurs, performance par technicien, détail de chaque échange */}
         <LiveChatAnalysis headers={headers} />
+
+        {/* Téléphonie de la hotline : rapports Excel du CCSupervisor (CCD) importés chaque mois */}
+        <HotlineStatsCard headers={headers} />
 
         {/* Row 3: three columns */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20, marginBottom: 20 }}>
