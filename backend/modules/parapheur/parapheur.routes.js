@@ -24,6 +24,11 @@ router.post('/public/:token/rgs/start', controller.requireSigner, controller.rgs
 router.get('/public/:token/rgs/:jobId', controller.requireSigner, controller.rgsPoll);
 router.post('/public/:token/rgs/:jobId/answer', controller.requireSigner, controller.rgsAnswer);
 router.post('/public/:token/reject', controller.requireSigner, controller.reject);
+// Assistant IA du signataire : analyse puis questions/réponses (internes uniquement, IA interne de la Ville)
+router.get('/public/:token/ai-analysis/angles', controller.requireSigner, controller.aiAngles);
+router.post('/public/:token/ai-analysis', controller.requireSigner, controller.aiAnalysisStart);
+router.get('/public/:token/ai-analysis/jobs/:jobId', controller.requireSigner, controller.aiAnalysisPoll);
+router.post('/public/:token/ai-analysis/:conversationId/messages', controller.requireSigner, controller.aiAnalysisAsk);
 
 // ─── Vérification publique (QR code intégré aux PDF signés, sans auth) ────────
 router.get('/verify/:token', controller.verifyPublic);

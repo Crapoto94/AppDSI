@@ -2010,7 +2010,7 @@ async function getPublicInfo(token, req) {
         [p.id]
     );
     const signatures = await pgDb.all(
-        `SELECT document_id, page, x_pct, y_pct, w_pt, h_pt, note_x, note_y, applied FROM hub_parapheur.signatures WHERE signataire_id = ?`,
+        `SELECT id, document_id, page, x_pct, y_pct, w_pt, h_pt, note_x, note_y, date_x_pct, applied FROM hub_parapheur.signatures WHERE signataire_id = ? ORDER BY id`,
         [signataire.id]
     );
 
@@ -2094,7 +2094,10 @@ async function getPublicInfo(token, req) {
         documents: documents.filter(d => !d.is_annexe).map(d => ({ id: d.id, original_name: d.original_name, mime_type: d.mime_type, size: d.size, page_count: d.page_count })),
         annexes: documents.filter(d => d.is_annexe).map(d => ({ id: d.id, original_name: d.original_name, mime_type: d.mime_type, size: d.size, page_count: d.page_count })),
         signatures_summary: signaturesSummary,
+        // Analyse IA du document : signataires internes uniquement (cf. parapheur-ai.js).
+        ai_analysis_available: !(req && req.user && req.user.scope === 'parapheur_external') && !(await isExternalSigner(signataire)),
         positions: signatures.map(s => ({
+            id: s.id,
             document_id: s.document_id,
             page: s.page,
             x: Number(s.x_pct),
@@ -2103,6 +2106,8 @@ async function getPublicInfo(token, req) {
             h: s.h_pt,
             noteX: s.note_x == null ? null : Number(s.note_x),
             noteY: s.note_y == null ? null : Number(s.note_y),
+            // Date imposée à un emplacement fixe par un formulaire : la signature ne peut pas être déplacée.
+            form_zone: s.date_x_pct != null,
             applied: s.applied,
         })),
     };
@@ -2465,7 +2470,63 @@ async function notifySignersCompleted(parapheur, signataires) {
     }
 }
 
-async function signWithToken(token, { signatureDataUrl, signatureNote, signatureNoteDataUrl, noteOffsetX, noteOffsetY, noteSize, memorize, certificatePassword, otpCode, documentIds, delegation, rgs: rgsRequest, req }) {
+/**
+ * Applique les emplacements de signature choisis par le signataire.
+ * `overrides` : [{ id, page, x, y }] où `id` est une ligne hub_parapheur.signatures
+ * du signataire (les autres sont ignorées). Page bornée au nombre de pages du
+ * document, x/y (centre du cadre, en % de la page) bornés à [0, 100]. Les emplacements
+ * déjà appliqués et ceux imposés par un formulaire (date à position fixe) ne bougent pas.
+ * Renvoie la liste des déplacements effectués (pour l'audit).
+ */
+async function applySignerPositionOverrides(signataire, overrides, docs) {
+    if (!Array.isArray(overrides) || !overrides.length) return [];
+    const rows = await pgDb.all(
+        `SELECT id, document_id, page, x_pct, y_pct, date_x_pct, applied FROM hub_parapheur.signatures WHERE signataire_id = ?`,
+        [signataire.id]
+    );
+    const byId = new Map(rows.map(r => [Number(r.id), r]));
+    const pagesByDoc = new Map((docs || []).map(d => [Number(d.id), Math.max(1, Number(d.page_count) || 1)]));
+    const clampPct = (v) => Math.max(0, Math.min(100, Math.round(Number(v) * 100) / 100));
+    const moved = [];
+    for (const o of overrides.slice(0, 50)) {
+        const row = byId.get(Number(o && o.id));
+        if (!row || row.applied || row.date_x_pct != null) continue;
+        if (!pagesByDoc.has(Number(row.document_id))) continue;
+        const x = Number(o.x), y = Number(o.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const maxPage = pagesByDoc.get(Number(row.document_id));
+        const page = Math.max(1, Math.min(maxPage, parseInt(o.page, 10) || Number(row.page) || 1));
+        const nx = clampPct(x), ny = clampPct(y);
+        if (page === Number(row.page) && nx === Number(row.x_pct) && ny === Number(row.y_pct)) continue;
+        await pgDb.run(`UPDATE hub_parapheur.signatures SET page = ?, x_pct = ?, y_pct = ? WHERE id = ?`, [page, nx, ny, row.id]);
+        moved.push({ document_id: Number(row.document_id), de: { page: Number(row.page), x: Number(row.x_pct), y: Number(row.y_pct) }, vers: { page, x: nx, y: ny } });
+    }
+    return moved;
+}
+
+/**
+ * Documents du parapheur du signataire à soumettre à l'analyse IA : ceux demandés
+ * (documents à signer ou annexes de CE parapheur), sinon tous les documents à signer.
+ */
+async function getParapheurTitle(parapheurId) {
+    const p = await pgDb.get(`SELECT title FROM hub_parapheur.parapheurs WHERE id = ?`, [parapheurId]);
+    return p ? p.title : null;
+}
+
+async function loadDocumentsForAi(signataire, documentIds) {
+    const docs = await pgDb.all(
+        `SELECT id, original_name, storage_path, is_annexe, mime_type FROM hub_parapheur.documents WHERE parapheur_id = ? ORDER BY sort_order, id`,
+        [signataire.parapheur_id]
+    );
+    const wanted = Array.isArray(documentIds) ? new Set(documentIds.map(Number)) : null;
+    const selected = docs.filter(d => (wanted && wanted.size ? wanted.has(Number(d.id)) : !d.is_annexe))
+        .filter(d => !d.mime_type || /pdf/i.test(d.mime_type) || /\.pdf$/i.test(d.original_name || ''));
+    const out = [];
+    for (const d of selected.slice(0, 10)) out.push({ id: d.id, name: d.original_name, buffer: await readStorageFile(d.storage_path) });
+    return out;
+}
+
+async function signWithToken(token, { signatureDataUrl, signatureNote, signatureNoteDataUrl, noteOffsetX, noteOffsetY, noteSize, memorize, certificatePassword, otpCode, documentIds, positionOverrides, delegation, rgs: rgsRequest, req }) {
     const signataire = await getSignerByToken(token);
     if (!signataire) throw { status: 404, message: 'Lien de signature introuvable.' };
     if (signataire.status === 'refuse') throw { status: 400, message: 'Vous avez déjà refusé de signer.' };
@@ -2564,6 +2625,11 @@ async function signWithToken(token, { signatureDataUrl, signatureNote, signature
             );
         }
     }
+
+    // Emplacement de signature déplacé par le signataire (page et position choisies
+    // dans la visionneuse) : appliqué AVANT la lecture des positions par la signature
+    // PAdES / RGS et la génération du PDF signé. Tracé dans le journal d'audit.
+    const movedPositions = await applySignerPositionOverrides(signataire, positionOverrides, allDocs);
 
     // Signature partielle : le signataire peut ne signer qu'une partie des
     // documents. On ne marque « appliquées » que les signatures des documents
@@ -2728,6 +2794,7 @@ async function signWithToken(token, { signatureDataUrl, signatureNote, signature
             ...(rgsCert ? { certificat: rgsCert.subject, emetteur: rgsCert.issuer, serie: rgsCert.serial, empreinte: rgsCert.fingerprint, email_certificat: rgsCert.email || null } : {}),
             ...(signataire.signature_mode === 'sms' ? { telephone: signataire.sms_phone } : {}),
             ...(delegating ? { delegant: signataire.nom, delegataire: delegation.delegate_email } : {}),
+            ...(movedPositions.length ? { emplacement_deplace_par_signataire: movedPositions } : {}),
             ip,
         },
         ip
@@ -3697,6 +3764,9 @@ module.exports = {
     getPublicInfo,
     requestOtp,
     signWithToken,
+    loadDocumentsForAi,
+    applySignerPositionOverrides,
+    getParapheurTitle,
     startRgsSigning,
     startRgsTest,
     testMyCertificate,

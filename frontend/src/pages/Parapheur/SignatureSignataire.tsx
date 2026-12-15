@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import SignatureCanvas from 'react-signature-canvas';
-import { AlertCircle, CheckCircle2, Clock, Download, Eraser, Eye, FileText, KeyRound, Loader2, Lock, LogOut, Paperclip, PenLine, ShieldCheck, Smartphone, User, Users, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Download, Eraser, Eye, FileText, KeyRound, Loader2, Lock, LogOut, Move, Paperclip, PenLine, ShieldCheck, Smartphone, User, Users, XCircle } from 'lucide-react';
 import PdfPageCanvas from '../../components/parapheur/PdfPageCanvas';
 import DocumentPdfViewer from '../../components/parapheur/DocumentPdfViewer';
 import { usePdfDocument, type PageSize } from '../../components/parapheur/pdf';
 import SignaturePad from '../../components/parapheur/SignaturePad';
+import SignerAiAnalysis from '../../components/parapheur/SignerAiAnalysis';
 import { handwrittenTextDataUrl, signatureDataUrl } from '../../components/parapheur/signatureUtils';
 import { commonName, detectAgent, listCertificates, signWithHardwareKey, type AgentCertificate } from './rgsAgent';
 
@@ -27,8 +28,12 @@ interface PublicInfo {
   delegation?: { delegant_nom: string; delegant_email: string; delegate_nom: string; delegate_email: string; date_start: string; date_end: string } | null;
   signatures_summary?: { name: string; mode: string; signed_at?: string | null; delegated_by?: string | null; note?: string | null; technique_certificate?: { serial?: string | null; issuer?: string | null; fingerprint?: string | null; signing_time?: string | null } | null; certificate?: { subject?: string | null; issuer?: string | null; serial?: string | null; valid_from?: string | null; valid_to?: string | null } | null }[];
   seal?: { sealed_at?: string | null; serial?: string | null } | null;
-  positions: { document_id: number; page: number; x: number; y: number; w: number; h: number; noteX?: number | null; noteY?: number | null; applied: boolean }[];
+  positions: { id: number; document_id: number; page: number; x: number; y: number; w: number; h: number; noteX?: number | null; noteY?: number | null; form_zone?: boolean; applied: boolean }[];
+  ai_analysis_available?: boolean;
 }
+
+/** Emplacement de signature choisi par le signataire (centre du cadre, en % de la page). */
+interface MovedPosition { page: number; x: number; y: number; }
 
 /**
  * Résout l'identité du signataire :
@@ -296,6 +301,8 @@ function SignerView({ token, auth, onLogout }: { token: string; auth: SignerAuth
   const [note, setNote] = useState('');
   const [noteOffset, setNoteOffset] = useState<{ x: number; y: number }>({ x: 0, y: 66 });
   const [noteSize, setNoteSize] = useState(12);
+  // Emplacements de signature déplacés par le signataire, par ligne de position (id).
+  const [movedPositions, setMovedPositions] = useState<Record<number, MovedPosition>>({});
   // Signature « en masse » : documents cochés sans lecture intégrale.
   const [ackDocs, setAckDocs] = useState<Set<number>>(new Set());
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
@@ -463,6 +470,11 @@ function SignerView({ token, auth, onLogout }: { token: string; auth: SignerAuth
       }
       if (isSecure) body.certificatePassword = password;
       body.documentIds = Array.from(ackDocs);
+      // Emplacements déplacés par le signataire (documents signés uniquement)
+      const overrides = (info.positions || [])
+        .filter(p => movedPositions[p.id] && ackDocs.has(p.document_id))
+        .map(p => ({ id: p.id, ...movedPositions[p.id] }));
+      if (overrides.length) body.positionOverrides = overrides;
       if (otpCodeValue) body.otpCode = otpCodeValue;
 
       let d: { message?: string; done?: boolean } = {};
@@ -794,13 +806,35 @@ function SignerView({ token, auth, onLogout }: { token: string; auth: SignerAuth
                 </div>
                 <div style={{ padding: 16 }}>
                   {pos
-                    ? <SignableDocumentView docId={d.id} url={`/api/parapheur/public/${token}/doc/${d.id}`} authToken={auth.token} position={pos} signerName={info.signataire.nom} onViewed={markViewed} noteImage={notePreview} noteOffset={noteOffset} noteSize={noteSize} onNoteOffsetChange={setNoteOffset} />
+                    ? <SignableDocumentView
+                        docId={d.id}
+                        url={`/api/parapheur/public/${token}/doc/${d.id}`}
+                        authToken={auth.token}
+                        position={movedPositions[pos.id] ? { ...pos, ...movedPositions[pos.id] } : pos}
+                        originalPosition={pos}
+                        movable={!pos.applied && !pos.form_zone}
+                        onMove={(np) => setMovedPositions(m => {
+                          const next = { ...m };
+                          if (np) next[pos.id] = np; else delete next[pos.id];
+                          return next;
+                        })}
+                        signerName={info.signataire.nom}
+                        onViewed={markViewed}
+                        noteImage={notePreview}
+                        noteOffset={noteOffset}
+                        noteSize={noteSize}
+                        onNoteOffsetChange={setNoteOffset}
+                      />
                     : <p style={{ fontSize: 12, color: '#94a3b8' }}>Aucune position définie.</p>}
                 </div>
               </div>
             );
           })}
         </div>
+
+        {info.ai_analysis_available && info.parapheur.status === 'en_cours' && (
+          <SignerAiAnalysis token={token} authToken={auth.token} documents={[...info.documents, ...(info.annexes || [])]} />
+        )}
 
         {info.annexes && info.annexes.length > 0 && (
           <>
@@ -1073,11 +1107,17 @@ function SignerView({ token, auth, onLogout }: { token: string; auth: SignerAuth
  * la fin du document — le bas du défilement — pour que `onViewed(true)` soit
  * émis, ce qui débloque la signature.
  */
-function SignableDocumentView({ docId, url, authToken, position, signerName, onViewed, noteImage, noteOffset, noteSize, onNoteOffsetChange }: {
+function SignableDocumentView({ docId, url, authToken, position, originalPosition, movable, onMove, signerName, onViewed, noteImage, noteOffset, noteSize, onNoteOffsetChange }: {
   docId: number;
   url: string;
   authToken: string;
   position: { page: number; x: number; y: number; w: number; h: number };
+  /** Emplacement prévu par le demandeur (pour « Rétablir »). */
+  originalPosition?: { page: number; x: number; y: number };
+  /** Le signataire peut-il déplacer sa signature (pas déjà apposée, pas imposée par un formulaire) ? */
+  movable?: boolean;
+  /** Nouvel emplacement choisi, ou null pour revenir à l'emplacement prévu. */
+  onMove?: (p: MovedPosition | null) => void;
   signerName: string;
   onViewed: (id: number, viewed: boolean) => void;
   noteImage?: string | null;
@@ -1086,10 +1126,15 @@ function SignableDocumentView({ docId, url, authToken, position, signerName, onV
   onNoteOffsetChange?: (o: { x: number; y: number }) => void;
 }) {
   const { doc, loading, error } = usePdfDocument({ url }, authToken);
-  const [size, setSize] = useState<PageSize | null>(null);
+  // Taille rendue de chaque page (les pages d'un PDF n'ont pas toutes le même format).
+  const [sizes, setSizes] = useState<Record<number, PageSize>>({});
+  const size = sizes[position.page] || null;
+  const [moveMode, setMoveMode] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const reported = useRef(false);
   const noteDrag = useRef<{ startX: number; startY: number; offX: number; offY: number } | null>(null);
+  const sigDrag = useRef<{ startX: number; startY: number; x: number; y: number; rect: DOMRect } | null>(null);
 
   const onNoteDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -1105,6 +1150,54 @@ function SignableDocumentView({ docId, url, authToken, position, signerName, onV
     onNoteOffsetChange?.({ x: Math.round(noteDrag.current.offX + dx), y: Math.round(noteDrag.current.offY - dy) });
   };
   const onNoteUp = () => { noteDrag.current = null; };
+
+  // Garde le cadre de signature entièrement dans la page (x, y = centre du cadre, en %).
+  const clampToPage = (page: number, x: number, y: number, rect?: { width: number; height: number }): MovedPosition => {
+    const s = sizes[page] || size;
+    const pw = rect?.width || s?.width || 0;
+    const ph = rect?.height || s?.height || 0;
+    const bw = s ? (position.w / s.baseWidth) * pw : 0;
+    const bh = s ? (position.h / s.baseHeight) * ph : 0;
+    const hx = pw ? (bw / 2 / pw) * 100 : 0;
+    const hy = ph ? (bh / 2 / ph) * 100 : 0;
+    const round = (v: number) => Math.round(v * 100) / 100;
+    return { page, x: round(Math.max(hx, Math.min(100 - hx, x))), y: round(Math.max(hy, Math.min(100 - hy, y))) };
+  };
+
+  const scrollToPage = (p: number) => {
+    const el = pageRefs.current[p];
+    const box = scrollRef.current;
+    if (el && box) box.scrollTo({ top: el.offsetTop - 12, behavior: 'smooth' });
+  };
+
+  const choosePage = (p: number) => {
+    onMove?.(clampToPage(p, position.x, position.y));
+    scrollToPage(p);
+  };
+
+  // Mode déplacement : un clic sur une page y place la signature (centre du cadre au point cliqué).
+  const onPageClick = (p: number, e: React.MouseEvent<HTMLDivElement>) => {
+    if (!moveMode) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    onMove?.(clampToPage(p, ((e.clientX - rect.left) / rect.width) * 100, ((e.clientY - rect.top) / rect.height) * 100, rect));
+  };
+
+  const onSigDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!moveMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    sigDrag.current = { startX: e.clientX, startY: e.clientY, x: position.x, y: position.y, rect };
+  };
+  const onSigMove = (e: React.PointerEvent) => {
+    const d = sigDrag.current;
+    if (!d) return;
+    const nx = d.x + ((e.clientX - d.startX) / d.rect.width) * 100;
+    const ny = d.y + ((e.clientY - d.startY) / d.rect.height) * 100;
+    onMove?.(clampToPage(position.page, nx, ny, d.rect));
+  };
+  const onSigUp = () => { sigDrag.current = null; };
 
   const evaluate = useCallback(() => {
     const el = scrollRef.current;
@@ -1137,69 +1230,109 @@ function SignableDocumentView({ docId, url, authToken, position, signerName, onV
   const sigBottom = size ? (position.y / 100) * size.height - box.h / 2 + box.h : 0;
   const noteLeft = sigLeft + (noteOffset?.x ?? 0) * pxScale;
   const noteTop = sigBottom - ((noteOffset?.y ?? 66) + (noteSize || 12)) * pxScale;
+  const isMoved = !!originalPosition && (originalPosition.page !== position.page || originalPosition.x !== position.x || originalPosition.y !== position.y);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 30, color: '#94a3b8' }}><Loader2 size={22} className="spin" /></div>;
   if (error) return <div style={{ padding: 14, background: '#fef2f2', color: '#b91c1c', borderRadius: 8, fontSize: 12 }}>{error}</div>;
   if (!doc) return null;
 
   return (
-    <div
-      ref={scrollRef}
-      onScroll={evaluate}
-      style={{ maxHeight: 560, overflowY: 'auto', background: '#e2e8f0', borderRadius: 8, padding: 12 }}
-    >
-      {Array.from({ length: doc.numPages }, (_, i) => i + 1).map((p) => (
-        <div key={p} style={{ position: 'relative', marginBottom: 12, boxShadow: '0 1px 3px rgba(0,0,0,0.15)' }}>
-          <PdfPageCanvas doc={doc} page={p} onSize={p === position.page ? setSize : undefined}>
-            {p === position.page && (
-              <>
-                <div style={{
-                  position: 'absolute',
-                  left: `calc(${position.x}% - ${box.w / 2}px)`,
-                  top: `calc(${position.y}% - ${box.h / 2}px)`,
-                  width: box.w, height: box.h,
-                  border: '2px solid #7c3aed', background: 'rgba(237,233,254,0.85)', borderRadius: 6,
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(124,58,237,0.25)',
-                }}>
-                  <PenLine size={13} color="#7c3aed" />
-                  <span style={{ fontSize: 9, fontWeight: 800, color: '#6d28d9', textTransform: 'uppercase', textAlign: 'center', padding: '0 4px', lineHeight: 1.1 }}>{signerName}</span>
-                </div>
-                {noteImage && size && (
-                  <img
-                    src={noteImage}
-                    alt="mention"
-                    onPointerDown={onNoteDown}
-                    onPointerMove={onNoteMove}
-                    onPointerUp={onNoteUp}
-                    title="Faites glisser pour positionner votre mention"
+    <>
+      {movable && onMove && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, color: '#475569' }}>
+          <button type="button" onClick={() => setMoveMode(m => !m)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: `1px solid ${moveMode ? '#7c3aed' : '#cbd5e1'}`, background: moveMode ? '#7c3aed' : '#fff', color: moveMode ? '#fff' : '#475569', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
+            <Move size={13} /> {moveMode ? 'Terminer le déplacement' : 'Déplacer ma signature'}
+          </button>
+          <span>Page de signature :</span>
+          <select value={position.page} onChange={e => choosePage(Number(e.target.value))} style={{ padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: 7, fontSize: 12 }}>
+            {Array.from({ length: doc.numPages }, (_, i) => i + 1).map(p => (
+              <option key={p} value={p}>{p}{p === originalPosition?.page ? ' (prévue)' : ''}{p === doc.numPages ? ' — dernière' : ''}</option>
+            ))}
+          </select>
+          <button type="button" onClick={() => scrollToPage(position.page)} style={smallLink}>Aller à la signature</button>
+          {isMoved && <button type="button" onClick={() => { onMove(null); if (originalPosition) scrollToPage(originalPosition.page); }} style={smallLink}>Rétablir l'emplacement prévu</button>}
+          {isMoved && <span style={{ color: '#7c3aed', fontWeight: 700 }}>Emplacement modifié (page {position.page})</span>}
+        </div>
+      )}
+      {moveMode && (
+        <div style={{ fontSize: 12, color: '#6d28d9', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
+          Faites glisser le cadre violet, ou cliquez à l'endroit voulu sur n'importe quelle page pour y placer votre signature.
+        </div>
+      )}
+      <div
+        ref={scrollRef}
+        onScroll={evaluate}
+        style={{ maxHeight: 560, overflowY: 'auto', background: '#e2e8f0', borderRadius: 8, padding: 12, position: 'relative' }}
+      >
+        {Array.from({ length: doc.numPages }, (_, i) => i + 1).map((p) => (
+          <div
+            key={p}
+            ref={el => { pageRefs.current[p] = el; }}
+            onClick={(e) => onPageClick(p, e)}
+            style={{ position: 'relative', marginBottom: 12, boxShadow: '0 1px 3px rgba(0,0,0,0.15)', cursor: moveMode ? 'crosshair' : undefined }}
+          >
+            <PdfPageCanvas doc={doc} page={p} onSize={(s) => setSizes(prev => (prev[p] && prev[p].width === s.width && prev[p].height === s.height) ? prev : { ...prev, [p]: s })}>
+              {p === position.page && (
+                <>
+                  <div
+                    onPointerDown={onSigDown}
+                    onPointerMove={onSigMove}
+                    onPointerUp={onSigUp}
+                    onClick={(e) => { if (moveMode) e.stopPropagation(); }}
+                    title={moveMode ? 'Faites glisser pour déplacer votre signature' : undefined}
                     style={{
                       position: 'absolute',
-                      left: noteLeft,
-                      top: noteTop,
-                      height: (noteSize || 40) * pxScale,
-                      width: 'auto',
-                      maxWidth: Math.max(box.w, 240),
-                      objectFit: 'contain',
-                      cursor: 'grab',
-                      touchAction: 'none',
-                      border: '1px dashed #0e7490',
-                      background: 'rgba(236,254,255,0.7)',
-                      borderRadius: 4,
-                      zIndex: 6,
-                      userSelect: 'none',
+                      left: `calc(${position.x}% - ${box.w / 2}px)`,
+                      top: `calc(${position.y}% - ${box.h / 2}px)`,
+                      width: box.w, height: box.h,
+                      border: `2px ${moveMode ? 'dashed' : 'solid'} #7c3aed`, background: 'rgba(237,233,254,0.85)', borderRadius: 6,
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(124,58,237,0.25)',
+                      cursor: moveMode ? 'grab' : undefined, touchAction: moveMode ? 'none' : undefined, userSelect: 'none', zIndex: 5,
                     }}
-                  />
-                )}
-              </>
-            )}
-          </PdfPageCanvas>
-          <div style={{ position: 'absolute', bottom: 4, right: 6, fontSize: 10, color: '#64748b', background: 'rgba(255,255,255,0.85)', borderRadius: 4, padding: '0 5px' }}>{p}/{doc.numPages}</div>
-        </div>
-      ))}
-      <p style={{ textAlign: 'center', fontSize: 11, color: '#64748b', margin: '4px 0 0' }}>— Fin du document —</p>
-    </div>
+                  >
+                    {moveMode ? <Move size={13} color="#7c3aed" /> : <PenLine size={13} color="#7c3aed" />}
+                    <span style={{ fontSize: 9, fontWeight: 800, color: '#6d28d9', textTransform: 'uppercase', textAlign: 'center', padding: '0 4px', lineHeight: 1.1 }}>{signerName}</span>
+                  </div>
+                  {noteImage && size && (
+                    <img
+                      src={noteImage}
+                      alt="mention"
+                      onPointerDown={onNoteDown}
+                      onPointerMove={onNoteMove}
+                      onPointerUp={onNoteUp}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Faites glisser pour positionner votre mention"
+                      style={{
+                        position: 'absolute',
+                        left: noteLeft,
+                        top: noteTop,
+                        height: (noteSize || 40) * pxScale,
+                        width: 'auto',
+                        maxWidth: Math.max(box.w, 240),
+                        objectFit: 'contain',
+                        cursor: 'grab',
+                        touchAction: 'none',
+                        border: '1px dashed #0e7490',
+                        background: 'rgba(236,254,255,0.7)',
+                        borderRadius: 4,
+                        zIndex: 6,
+                        userSelect: 'none',
+                      }}
+                    />
+                  )}
+                </>
+              )}
+            </PdfPageCanvas>
+            <div style={{ position: 'absolute', bottom: 4, right: 6, fontSize: 10, color: '#64748b', background: 'rgba(255,255,255,0.85)', borderRadius: 4, padding: '0 5px' }}>{p}/{doc.numPages}</div>
+          </div>
+        ))}
+        <p style={{ textAlign: 'center', fontSize: 11, color: '#64748b', margin: '4px 0 0' }}>— Fin du document —</p>
+      </div>
+    </>
   );
 }
+
+const smallLink: React.CSSProperties = { border: 'none', background: 'none', color: '#7c3aed', fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline', padding: 0 };
 
 function Center({ children }: { children: React.ReactNode }) {
   return <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', padding: 24, textAlign: 'center' }}>{children}</div>;
