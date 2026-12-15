@@ -333,6 +333,8 @@ SELECT t.*,
             WHERE LOWER(vu.email) = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1) as requester_is_elu,
            (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) as observer_count,
            (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) as followups_count,
+           COALESCE(calls.calls_count, 0) as calls_count,
+           calls.last_call_name, calls.last_call_number, calls.last_call_at,
            -- Tâches : dédupliqué sur team_group_id (une ligne par membre pour
             -- une tâche d'équipe), voir LITE_BASE_SELECT.
             (SELECT COUNT(*) FROM (
@@ -344,6 +346,17 @@ SELECT t.*,
            resolved.resolved_by_name, resolved.resolved_by_system,
            closed.closed_by_name, closed.closed_by_system
      FROM hub_tickets.tickets t
+     -- Appels tracés depuis la fiche (bouton « 📞 Appel », action « call_logged » du journal) :
+     -- la pastille « Appels » de la liste. Une seule passe sur idx_th_ticket(ticket_id) donne
+     -- le nombre et le dernier correspondant (metadata posée par qualification.service).
+     LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS calls_count,
+                (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
+                (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
+                MAX(h_call.created_at) AS last_call_at
+           FROM hub_tickets.ticket_history h_call
+          WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
+     ) calls ON true
      LEFT JOIN LATERAL (
          SELECT technician_id FROM hub_tickets.ticket_assignments
          WHERE ticket_id = t.glpi_id AND technician_id IS NOT NULL
@@ -415,6 +428,8 @@ SELECT t.*,
              (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) as observer_count,
             (SELECT COUNT(*) FROM hub_tickets.ticket_history h WHERE h.ticket_id = t.glpi_id) as history_count,
             (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) as followups_count,
+            COALESCE(calls.calls_count, 0) as calls_count,
+            calls.last_call_name, calls.last_call_number, calls.last_call_at,
 -- Tâches : une tâche d'équipe est stockée sur UNE LIGNE PAR MEMBRE
            -- (même team_group_id). Compter les lignes gonfle donc la pastille
            -- (ticket 45309 : 23 lignes = 3 tâches réelles). On déduplique sur le
@@ -431,6 +446,17 @@ SELECT t.*,
              resolved.resolved_by_name, resolved.resolved_by_system,
              closed.closed_by_name, closed.closed_by_system
      FROM hub_tickets.tickets t
+     -- Appels tracés depuis la fiche (bouton « 📞 Appel », action « call_logged » du journal) :
+     -- la pastille « Appels » de la liste. Une seule passe sur idx_th_ticket(ticket_id) donne
+     -- le nombre et le dernier correspondant (metadata posée par qualification.service).
+     LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS calls_count,
+                (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
+                (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
+                MAX(h_call.created_at) AS last_call_at
+           FROM hub_tickets.ticket_history h_call
+          WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
+     ) calls ON true
 -- Technicien principal : une seule ligne par ticket (évite les doublons quand
      -- plusieurs techniciens/membres de groupe sont affectés au même ticket).
      LEFT JOIN LATERAL (

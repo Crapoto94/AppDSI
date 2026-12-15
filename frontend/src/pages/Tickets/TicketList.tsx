@@ -34,6 +34,30 @@ const IMPACT_LABELS: Record<number, { icon: string; label: string; color: string
   5: { icon: '🌍', label: 'Global', color: '#ef4444' },
 };
 
+// Infobulle de la pastille « Appels » de la liste : combien d'appels ont été tracés sur le
+// ticket et qui a été joint en dernier. Colonnes fournies par la requête de liste
+// (LEFT JOIN LATERAL sur hub_tickets.ticket_history, action « call_logged »).
+function callPillTitle(data: {
+  calls_count?: number | string | null;
+  last_call_name?: string | null;
+  last_call_number?: string | null;
+  last_call_at?: string | Date | null;
+}): string {
+  const n = Number(data.calls_count) || 0;
+  if (!n) return 'Aucun appel tracé';
+  const name = data.last_call_name ? String(data.last_call_name).trim() : '';
+  const number = data.last_call_number ? String(data.last_call_number).trim() : '';
+  const qui = name || number ? `dernier : ${[name, number].filter(Boolean).join(' au ')}` : '';
+  let quand = '';
+  if (data.last_call_at) {
+    const d = new Date(data.last_call_at);
+    if (!Number.isNaN(d.getTime())) {
+      quand = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+  }
+  return [`${n} appel${n > 1 ? 's' : ''}`, qui, quand].filter(Boolean).join(' — ');
+}
+
 function PriorityDots({ priorityId }: { priorityId: number }) {
   const activeDots = Math.max(0, Math.min(4, (priorityId || 3) - 1));
   const color = PRIORITY_COLORS[priorityId] || '#64748b';
@@ -355,7 +379,7 @@ export default function TicketList({
                 { key: 'impact',     label: 'Impact',     align: 'center' },
                 { key: 'software',   label: 'Logiciel',   align: 'center' },
                 { key: 'type',       label: 'Type',       align: 'center' },
-                { key: 'indicators', label: 'Comm  Tâches  Obs  Actif', align: 'center' },
+                { key: 'indicators', label: 'Indicateurs', align: 'center' },
                 { key: 'requester',  label: 'Demandeur',  align: 'left'   },
                 { key: 'source',     label: 'Source',     align: 'center' },
                 { key: 'technician', label: 'Technicien', align: 'left'   },
@@ -628,7 +652,11 @@ export default function TicketList({
                       {isChild ? (
                         <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>
                       ) : (
-                      <div style={{ display: 'flex', gap: 3, justifyContent: 'center', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center' }}>
+                        {/* Deux rangées pour ne pas voler de largeur au titre : ce qui se traite
+                            (commentaires, tâches, appels) en haut, ce qui qualifie le suivi
+                            (observateurs, jours actifs réels) en bas. */}
+                        <div style={{ display: 'flex', gap: 3, justifyContent: 'center', alignItems: 'center' }}>
                         <span style={{
                           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                           minWidth: 20, height: 20, borderRadius: 10, padding: '0 5px',
@@ -651,6 +679,17 @@ export default function TicketList({
                           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                           minWidth: 20, height: 20, borderRadius: 10, padding: '0 5px',
                           fontSize: 10, fontWeight: 600,
+                          background: (data.calls_count || 0) > 0 ? '#f0fdfa' : '#f1f5f9',
+                          color: (data.calls_count || 0) > 0 ? '#0f766e' : '#94a3b8'
+                        }} title={callPillTitle(data)}>
+                          📞{data.calls_count || 0}
+                        </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 3, justifyContent: 'center', alignItems: 'center' }}>
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                          minWidth: 20, height: 20, borderRadius: 10, padding: '0 5px',
+                          fontSize: 10, fontWeight: 600,
                           background: (data.observer_count || 0) > 0 ? '#ede9fe' : '#f1f5f9',
                           color: (data.observer_count || 0) > 0 ? '#7c3aed' : '#94a3b8'
                         }} title="Observateurs">
@@ -669,6 +708,7 @@ export default function TicketList({
                             ? data.active_days < 1 ? '<1j' : `${Math.round(data.active_days)}j`
                             : '?'}
                         </span>
+                        </div>
                       </div>
                       )}
                     </td>
