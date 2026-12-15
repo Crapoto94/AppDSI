@@ -1968,6 +1968,8 @@ async function setupPgDbFull() {
     try {
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_mes_factures BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_entretiens_pro BOOLEAN DEFAULT false`);
+      // SDSI (ateliers du Schéma Directeur des SI) : application externe, BETA tant que décoché
+      await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_sdsi BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_assistant_finances BOOLEAN DEFAULT false`);
       // Del-Ivry : ménage et RGPD de la boîte mail, du poste et du lecteur I: (BETA tant que décoché)
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_del_ivry BOOLEAN DEFAULT false`);
@@ -6800,6 +6802,13 @@ async function setupPgDbFull() {
         INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name)
         VALUES ('rh_studio_presence', 'API RH Studio (présence agents)', 'https://studiorh.ivry.local/api', '/agents/presence',
                 'rh_75f6b6559d6fab7b820687b1dea7b1bfe3d526609af23117', 'x-api-key')
+        ON CONFLICT (key) DO NOTHING
+      `);
+      // SDSI : adresse de l'application et secret partagé (MAGAPP_SSO_SECRET côté SDSI), à renseigner
+      // dans /admin/infra ; désactivée tant qu'elle n'est pas configurée (pas de tuile).
+      await client.query(`
+        INSERT INTO hub.infra_apis (key, label, base_url, endpoint, api_key, header_name, enabled)
+        VALUES ('sdsi', 'SDSI (ateliers du Schéma Directeur des SI)', '', '/api/v1/auth/magapp', '', 'x-sdsi-key', FALSE)
         ON CONFLICT (key) DO NOTHING
       `);
       // Clé DISTINCTE de rh_studio_presence (lecture seule) : celle-ci doit

@@ -510,9 +510,14 @@ async function qrEnabled(entretien) {
 }
 
 /** Code de page : « EPC.<id>.<page>.<signature courte> » (signé : un QR code forgé ou d'un autre système est ignoré). */
-function pageCode(id, page) {
-    const sig = require('crypto').createHmac('sha256', require('../../shared/config').SECRET_KEY).update(`ep-crep-page:${id}:${page}`).digest('hex').slice(0, 6);
+function pageCode(id, page, key = require('../../shared/config').SECRET_KEY) {
+    const sig = require('crypto').createHmac('sha256', key).update(`ep-crep-page:${id}:${page}`).digest('hex').slice(0, 6);
     return `EPC.${id}.${page}.${sig}`;
+}
+
+/** Codes acceptés : clé courante puis anciennes clés (CREP imprimés avant un changement de JWT_SECRET). */
+function acceptedPageCodes(id, page) {
+    return [pageCode(id, page)].concat(require('../../shared/config').PREVIOUS_SECRET_KEYS.map((k) => pageCode(id, page, k)));
 }
 
 /**
@@ -524,7 +529,7 @@ function parsePageCode(text, lenient = false) {
     const m = String(text || '').trim().match(/^EPC\.(\d+)\.(\d+)\.([0-9a-f]{6})$/);
     if (!m) return null;
     const id = Number(m[1]), page = Number(m[2]);
-    if (pageCode(id, page) === m[0]) return { id, page };
+    if (acceptedPageCodes(id, page).includes(m[0])) return { id, page };
     return lenient ? { id, page, unverified: true } : null;
 }
 
@@ -542,9 +547,14 @@ function drawDashcode(page, code) {
 }
 
 /** Jeton d'identification du PDF formulaire : « EP<id>.<signature courte> » (HMAC du numéro d'entretien). */
-function formToken(id) {
-    const sig = require('crypto').createHmac('sha256', require('../../shared/config').SECRET_KEY).update(`ep-crep-form:${id}`).digest('hex').slice(0, 12);
+function formToken(id, key = require('../../shared/config').SECRET_KEY) {
+    const sig = require('crypto').createHmac('sha256', key).update(`ep-crep-form:${id}`).digest('hex').slice(0, 12);
     return `EP${id}.${sig}`;
 }
 
-module.exports = { buildCrepPdf, formToken, pageCode, parsePageCode };
+/** Jetons acceptés à l'import : clé courante puis anciennes clés (formulaires téléchargés avant un changement de JWT_SECRET). */
+function acceptedFormTokens(id) {
+    return [formToken(id)].concat(require('../../shared/config').PREVIOUS_SECRET_KEYS.map((k) => formToken(id, k)));
+}
+
+module.exports = { buildCrepPdf, formToken, acceptedFormTokens, pageCode, parsePageCode };

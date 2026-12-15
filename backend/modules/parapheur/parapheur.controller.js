@@ -1,4 +1,5 @@
 const service = require('./parapheur.service');
+const parapheurAi = require('./parapheur-ai');
 const { authenticateJWT, isSuperAdmin, isAdminLike } = require('../../shared/middleware');
 const path = require('path');
 const fs = require('fs');
@@ -21,6 +22,11 @@ function serveFile(res, f, { inline = true, filename } = {}) {
     res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(name)}"`);
     if (f.absolutePath) return res.sendFile(f.absolutePath);
     return res.send(f.buffer);
+}
+
+// Analyse IA : jamais pour un signataire extérieur ni un jeton de signataire extérieur.
+async function isExternalAiRequest(req) {
+    return (req.user && req.user.scope === 'parapheur_external') || await service.isExternalSigner(req.signataire);
 }
 
 const controller = {
@@ -263,11 +269,44 @@ const controller = {
                 certificatePassword: req.body && req.body.certificatePassword,
                 otpCode: req.body && req.body.otpCode,
                 documentIds: req.body && req.body.documentIds,
+                positionOverrides: req.body && req.body.positionOverrides,
                 delegation: req.delegation || null,
                 req,
             });
             res.json(result);
         } catch (e) { sendError(res, e, 'Signature impossible'); }
+    },
+
+    // ─── Analyse IA du document (signataires internes, IA interne uniquement) ───
+    aiAngles: async (req, res) => {
+        res.json({ angles: parapheurAi.listAngles() });
+    },
+
+    aiAnalysisStart: async (req, res) => {
+        try {
+            if (await isExternalAiRequest(req)) return res.status(403).json({ message: "L'analyse IA est réservée aux signataires internes." });
+            const b = req.body || {};
+            const r = parapheurAi.startConversation(req.params.token, {
+                angle: b.angle,
+                consigne: b.consigne,
+                title: await service.getParapheurTitle(req.signataire.parapheur_id),
+                loadDocs: () => service.loadDocumentsForAi(req.signataire, b.documentIds),
+            });
+            res.json(r);
+        } catch (e) { sendError(res, e, 'Analyse IA impossible'); }
+    },
+
+    aiAnalysisAsk: async (req, res) => {
+        try {
+            if (await isExternalAiRequest(req)) return res.status(403).json({ message: "L'analyse IA est réservée aux signataires internes." });
+            res.json(parapheurAi.ask(req.params.token, req.params.conversationId, (req.body || {}).question));
+        } catch (e) { sendError(res, e, 'Question impossible'); }
+    },
+
+    aiAnalysisPoll: async (req, res) => {
+        const job = parapheurAi.getJob(req.params.token, req.params.jobId);
+        if (!job) return res.status(404).json({ message: 'Analyse introuvable ou expirée.' });
+        res.json(job);
     },
 
     // ─── Signature avec une clé matérielle RGS** (agent local) : démarrage, interrogation, réponse ───
@@ -285,6 +324,7 @@ const controller = {
                 memorize: b.memorize,
                 otpCode: b.otpCode,
                 documentIds: b.documentIds,
+                positionOverrides: b.positionOverrides,
                 certB64: b.certificate,
                 chainB64: b.chain,
                 delegation: null,

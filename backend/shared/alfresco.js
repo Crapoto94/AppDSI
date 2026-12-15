@@ -22,20 +22,28 @@ const https = require('https');
 const FormData = require('form-data');
 const { getSqlite } = require('./database');
 const { createSecretBox, looksEncrypted } = require('./secretbox');
-const { SECRET_KEY } = require('./config');
+const { SECRET_KEY, PREVIOUS_SECRET_KEYS } = require('./config');
 
 const API = '/alfresco/api/-default-/public/alfresco/versions/1';
 
 // Nom du site / dossier racine : entièrement paramétrable via /admin/ged
 // (clé SQLite « alfresco.root_path »). Aucune valeur par défaut n'est imposée.
 
-const box = createSecretBox(SECRET_KEY, 'ged');
+const box = createSecretBox(SECRET_KEY, 'ged', PREVIOUS_SECRET_KEYS);
 
+/**
+ * Déchiffre le mot de passe stocké : { password, unreadable, stale }.
+ * unreadable : une valeur est enregistrée mais aucune clé ne la déchiffre
+ * (JWT_SECRET changé sans JWT_SECRET_PREVIOUS) ; stale : déchiffrée avec une
+ * ancienne clé, à rechiffrer avec la clé courante.
+ */
 function decryptStoredPassword(stored) {
-    if (!stored) return '';
+    if (!stored) return { password: '', unreadable: false, stale: false };
     // Rétro-compatibilité : les mots de passe enregistrés avant le chiffrement
     // sont stockés en clair ; on les accepte tels quels.
-    return looksEncrypted(stored) ? box.dechiffre(stored) : String(stored);
+    if (!looksEncrypted(stored)) return { password: String(stored), unreadable: false, stale: false };
+    const r = box.ouvre(stored);
+    return { password: r.texte, unreadable: !r.ok, stale: r.ok && r.ancienneCle };
 }
 
 async function readSetting(key) {
@@ -53,10 +61,23 @@ async function getConfig() {
         readSetting('alfresco.password'),
         readSetting('alfresco.root_path'),
     ]);
+    const pass = decryptStoredPassword(storedPass);
+    if (pass.stale) {
+        // Lu avec l'ancienne clé : rechiffré avec la clé courante, pour que
+        // JWT_SECRET_PREVIOUS puisse ensuite être retiré du .env.
+        try {
+            await getSqlite().run('UPDATE app_settings SET setting_value = ? WHERE setting_key = ?',
+                [box.chiffre(pass.password), 'alfresco.password']);
+            console.log('[ALFRESCO] Mot de passe rechiffré avec la clé courante.');
+        } catch (e) {
+            console.warn('[ALFRESCO] Rechiffrement du mot de passe échoué :', e.message);
+        }
+    }
     return {
         url: (url || '').trim(),
         username: (username || '').trim(),
-        password: decryptStoredPassword(storedPass),
+        password: pass.password,
+        passwordUnreadable: pass.unreadable,
         rootPath: (rootPath || '').trim(),
     };
 }
@@ -84,6 +105,10 @@ function isConfigured(cfg) {
 function assertConfigured(cfg) {
     if (!cfg || !cfg.url) throw new Error('Alfresco non configuré : renseignez l\'URL dans /admin/ged.');
     if (!cfg.username) throw new Error('Alfresco : compte de service non configuré.');
+    if (!cfg.password && cfg.passwordUnreadable) {
+        throw new Error('Alfresco : mot de passe enregistré illisible (la clé JWT_SECRET a changé). '
+            + 'Ressaisissez-le dans /admin/ged, ou renseignez l\'ancienne clé dans JWT_SECRET_PREVIOUS.');
+    }
     if (!cfg.password) throw new Error('Alfresco : mot de passe non configuré.');
     if (!(cfg.rootPath || '').trim()) throw new Error('Alfresco : site/dossier racine GED non configuré (voir /admin/ged).');
 }

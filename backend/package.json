@@ -47,7 +47,6 @@
     "node-forge": "^1.4.0",
     "nodemailer": "^8.0.1",
     "nodemailer-brevo-transport": "^2.2.1",
-    "nodemailer-sendinblue-transport": "^2.0.1",
     "oracledb": "^6.10.0",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",

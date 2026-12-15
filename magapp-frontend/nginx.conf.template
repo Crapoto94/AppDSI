@@ -50,6 +50,21 @@ server {
         proxy_set_header Host $host;
     }
 
+    # SDSI (ateliers du Schéma Directeur des SI) : application à part, affichée dans une fenêtre du MagApp.
+    # Relayée sous le domaine du MagApp (même origine, donc HTTPS du MagApp et fenêtre autorisée).
+    # ^~ : prioritaire sur les blocs regex ; variable + resolver : MagApp démarre même si SDSI est arrêté.
+    location ^~ /sdsi/ {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $sdsi_front ${SDSI_FRONTEND_URL};
+        proxy_pass $sdsi_front;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 30M;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

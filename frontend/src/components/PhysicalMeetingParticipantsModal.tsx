@@ -23,10 +23,15 @@ interface Props {
     token: string;
     participants: MeetingParticipantInput[];
     onClose: () => void;
-    onLaunch: (participants: MeetingParticipantInput[]) => void;
-    onSkip: () => void;
+    /** Contexte libre (facultatif) transmis à l'IA pour aider à déchiffrer la transcription. */
+    initialContext?: string;
+    onLaunch: (participants: MeetingParticipantInput[], context: string) => void;
+    onSkip: (context: string) => void;
     launching?: boolean;
 }
+
+/** Même borne que côté serveur (MAX_MEETING_CONTEXT_CHARS). */
+const MAX_CONTEXT_CHARS = 2000;
 
 const keyOf = (email: string) => String(email || '').trim().toLowerCase();
 
@@ -44,7 +49,8 @@ interface ApiErrorLike {
  *     de service définis dans /admin/ville › Encadrants, groupes particuliers,
  *     groupes AD).
  */
-export default function PhysicalMeetingParticipantsModal({ token, participants, onClose, onLaunch, onSkip, launching }: Props) {
+export default function PhysicalMeetingParticipantsModal({ token, participants, initialContext, onClose, onLaunch, onSkip, launching }: Props) {
+    const [context, setContext] = useState(initialContext || '');
     const [selected, setSelected] = useState<Map<string, MeetingParticipantInput>>(() => {
         const m = new Map<string, MeetingParticipantInput>();
         for (const p of participants || []) {
@@ -147,7 +153,7 @@ export default function PhysicalMeetingParticipantsModal({ token, participants, 
             <div style={{ background: 'white', borderRadius: 16, width: '94%', maxWidth: 760, maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1.25rem 1.5rem 0.5rem' }}>
                     <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Users size={18} /> Réunion en présentiel — participants
+                        <Users size={18} /> Réunion en présentiel — participants et contexte
                     </h3>
                     <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18} /></button>
                 </div>
@@ -155,6 +161,24 @@ export default function PhysicalMeetingParticipantsModal({ token, participants, 
                 <div style={{ padding: '0 1.5rem 0.5rem', fontSize: '0.82rem', color: '#475569', lineHeight: 1.6 }}>
                     Cette réunion a été enregistrée depuis un <strong>seul compte Teams</strong> : elle s'est tenue <strong>en présentiel</strong> et plusieurs personnes y ont participé.
                     Ajoutez les personnes présentes pour aider l'IA à identifier l'assistance et produire un compte rendu fiable.
+                </div>
+
+                <div style={{ padding: '0 1.5rem 0.85rem' }}>
+                    <label htmlFor="physical-meeting-context" style={{ display: 'block', fontWeight: 700, fontSize: '0.8rem', color: '#334155', marginBottom: 4 }}>
+                        Contexte de la réunion <span style={{ fontWeight: 500, color: '#94A3B8' }}>(facultatif)</span>
+                    </label>
+                    <textarea
+                        id="physical-meeting-context"
+                        value={context}
+                        onChange={e => setContext(e.target.value.slice(0, MAX_CONTEXT_CHARS))}
+                        rows={2}
+                        maxLength={MAX_CONTEXT_CHARS}
+                        placeholder="Ex. : « CODIR entre les directeurs de la Ville », « réunion de cadrage technique entre la DSI et le prestataire »…"
+                        style={{ width: '100%', padding: '0.5rem 0.75rem', border: '1px solid #CBD5E1', borderRadius: 8, fontSize: '0.84rem', fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box', lineHeight: 1.5 }}
+                    />
+                    <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: 3 }}>
+                        Nature de la réunion, personnes attendues et leur rôle, sujets prévus : ces indications aident l'IA à repérer qui parle.
+                    </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, padding: '0 1.5rem 0.75rem' }}>
@@ -341,14 +365,14 @@ export default function PhysicalMeetingParticipantsModal({ token, participants, 
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.85rem 1.5rem', borderTop: '1px solid #F1F5F9', background: '#FBFDFF' }}>
-                    <button onClick={onSkip} disabled={launching} style={{ background: 'none', border: 'none', padding: 0, color: '#64748B', fontSize: '0.78rem', fontWeight: 600, cursor: launching ? 'default' : 'pointer', textDecoration: 'underline' }}>
+                    <button onClick={() => onSkip(context)} disabled={launching} style={{ background: 'none', border: 'none', padding: 0, color: '#64748B', fontSize: '0.78rem', fontWeight: 600, cursor: launching ? 'default' : 'pointer', textDecoration: 'underline' }}>
                         Lancer sans ajouter de participant
                     </button>
                     <div style={{ display: 'flex', gap: '0.75rem' }}>
                         <button onClick={onClose} disabled={launching} style={{ background: '#F1F5F9', color: '#475569', border: 'none', padding: '0.55rem 1.15rem', borderRadius: 8, fontWeight: 600, cursor: launching ? 'default' : 'pointer', fontSize: '0.85rem' }}>
                             Plus tard
                         </button>
-                        <button onClick={() => onLaunch(selectedList)} disabled={launching} style={{ background: '#DC2626', color: 'white', border: 'none', padding: '0.55rem 1.25rem', borderRadius: 8, fontWeight: 700, cursor: launching ? 'default' : 'pointer', fontSize: '0.85rem', opacity: launching ? 0.7 : 1 }}>
+                        <button onClick={() => onLaunch(selectedList, context)} disabled={launching} style={{ background: '#DC2626', color: 'white', border: 'none', padding: '0.55rem 1.25rem', borderRadius: 8, fontWeight: 700, cursor: launching ? 'default' : 'pointer', fontSize: '0.85rem', opacity: launching ? 0.7 : 1 }}>
                             {launching ? 'Lancement…' : "Lancer l'analyse IA"}
                         </button>
                     </div>

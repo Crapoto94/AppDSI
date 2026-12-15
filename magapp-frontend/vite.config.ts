@@ -25,6 +25,12 @@ export default defineConfig({
       '/storage': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,
+      },
+      // SDSI local (lancé avec VITE_BASE=/sdsi/) : même chemin qu'en production
+      '/sdsi': {
+        target: 'http://127.0.0.1:3251',
+        changeOrigin: true,
+        ws: true,
       }
     }
   }

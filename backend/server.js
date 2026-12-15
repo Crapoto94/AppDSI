@@ -2517,6 +2517,7 @@ app.use('/api/assistant-finances', require('./modules/assistant-finances/routes'
 // MagApp « Del-Ivry » : ménage et analyse RGPD de la boîte mail, du poste et du lecteur I: de l'agent
 app.use('/api/del-ivry', require('./modules/del-ivry/del-ivry.routes'));
 app.use('/api/mes-conges', require('./modules/mes-conges/mes-conges.routes')); // tuile « Mes congés » du MagApp (widget de VibeCongés)
+app.use('/api/sdsi', require('./modules/sdsi/sdsi.routes')); // tuile « SDSI » du MagApp (application externe, identité du MagApp)
 app.use('/api/budget-prep', require('./modules/budget-prep/budget-prep.routes'));
 app.use('/api/demandes-commande', require('./modules/demandes-commande/demandes-commande.routes'));
 app.use('/api/boite-idees', require('./modules/boite-idees/boite-idees.routes'));
@@ -6982,8 +6983,12 @@ app.get('/api/public/kb-document/:id', async (req, res) => {
     const { pgDb } = require('./shared/database');
     const id = parseInt(req.params.id);
     const sig = req.query.sig;
-    const expected = crypto.createHmac('sha256', SECRET_KEY).update(`kbdoc|${id}`).digest('hex');
-    if (!sig || sig !== expected) return res.status(403).send('Lien invalide');
+    const { PREVIOUS_SECRET_KEYS } = require('./shared/config');
+    // Clé courante, ou ancienne clé : liens générés avant un changement de JWT_SECRET
+    // (réponses types et e-mails déjà envoyés).
+    const accepted = [SECRET_KEY].concat(PREVIOUS_SECRET_KEYS)
+      .map((k) => crypto.createHmac('sha256', k).update(`kbdoc|${id}`).digest('hex'));
+    if (!sig || !accepted.includes(sig)) return res.status(403).send('Lien invalide');
     const doc = await pgDb.get('SELECT * FROM hub_tickets.knowledge_documents WHERE id=$1', [id]);
     if (!doc) return res.status(404).send('Document introuvable');
     const path = require('path');
