@@ -6,8 +6,11 @@ import UserHoverCard from '../../components/tickets/UserHoverCard';
 import AgentPresenceBadge from '../../components/AgentPresenceBadge';
 import DsiPresenceBadge from '../../components/DsiPresenceBadge';
 
+// Le \n de « En cours » est volontaire : la pastille est en white-space: pre-line, il donne
+// un retour à la ligne après « En cours » — ces deux statuts sont les plus longs et
+// faisaient déborder la colonne Statut (voir le badge, plus bas dans le rendu des lignes).
 const STATUS_NAMES: Record<number, string> = {
-  1: 'Nouveau', 2: 'En cours (Attribué)', 3: 'En cours (Planifié)',
+  1: 'Nouveau', 2: 'En cours\n(Attribué)', 3: 'En cours\n(Planifié)',
   4: 'En attente', 5: 'Résolu', 6: 'Clos', 7: 'Clos', 8: 'Rejeté'
 };
 
@@ -551,14 +554,12 @@ export default function TicketList({
                           display: 'inline-flex', alignItems: 'center', gap: 4,
                           padding: isChild ? '2px 8px' : '3px 10px', borderRadius: 20,
                           fontSize: isChild ? 11 : 12, fontWeight: 600,
+                          whiteSpace: 'pre-line', // voir STATUS_NAMES : « En cours » / « (Attribué) »
                           background: (STATUS_COLORS[sId] || '#64748b') + '20',
                           color: STATUS_COLORS[sId] || '#64748b',
                           cursor: sId === 4 && data.waiting_reason ? 'help' : 'default',
                         }}>
                         {STATUS_NAMES[sId] || 'Inconnu'}
-                        {sId === 4 && data.waiting_reason && (
-                          <span style={{ fontSize: 11, opacity: 0.75 }}>💬</span>
-                        )}
                       </span>
                       {[5, 6, 7].includes(sId) && (data.resolved_by_name || data.resolved_by_system) && (
                         <div title={`Résolu par ${data.resolved_by_name || 'le système (action automatique)'}`}
