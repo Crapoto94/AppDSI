@@ -6,7 +6,7 @@
 const { lazy } = require('../../shared/lazy');
 const { PDFDocument } = lazy('pdf-lib');
 const { N } = require('./crep-form.names');
-const { formToken } = require('./crep-pdf.service');
+const { acceptedFormTokens } = require('./crep-pdf.service');
 const { normalizeCrep, definitionFor, groupsOf, NB_OBJECTIFS } = require('./crep.definition');
 
 class FormError extends Error { constructor(m) { super(m); this.status = 400; } }
@@ -42,9 +42,9 @@ async function readCrepForm(buffer, entretien, cdef) {
 
     const text = (name) => { try { return form.getTextField(name).getText() || ''; } catch { return null; } };
     const token = text(N.meta);
-    const expected = formToken(entretien.id);
+    const expected = acceptedFormTokens(entretien.id);
     if (token === null) throw new FormError('Ce PDF n’est pas un formulaire CREP généré par l’application.');
-    if (token !== expected) throw new FormError('Ce formulaire a été généré pour un autre entretien : il ne peut pas être importé ici.');
+    if (!expected.includes(token)) throw new FormError('Ce formulaire a été généré pour un autre entretien : il ne peut pas être importé ici.');
 
     const warnings = [];
     let filled = 0;

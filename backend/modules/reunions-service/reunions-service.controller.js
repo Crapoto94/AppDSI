@@ -14,7 +14,7 @@ const { pgDb } = require('../../shared/database');
 const { isAdminLike, isModuleAdmin } = require('../../shared/middleware');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { SECRET_KEY } = require('../../shared/config');
+const { SECRET_KEY, PREVIOUS_SECRET_KEYS } = require('../../shared/config');
 const storage = require('../../shared/storage');
 const docsService = require('../../shared/documents.service');
 const reunionSocket = require('./reunions-service.socket');
@@ -511,10 +511,26 @@ function pollVisibility(poll) {
 
 /** Clé de participation : identité réelle (nominatif/semi) ou empreinte
  *  irréversible (totalement anonyme, pour éviter les doublons sans stocker qui). */
-function pollAnswerKey(poll, user) {
+function pollAnswerKey(poll, user, secret = SECRET_KEY) {
     const raw = pollParticipantKey(user);
     if (pollVisibility(poll) !== 'totalement_anonyme') return raw;
-    return crypto.createHash('sha256').update(`${poll.id}:${raw}:${SECRET_KEY || 'dsihub'}`).digest('hex');
+    return crypto.createHash('sha256').update(`${poll.id}:${raw}:${secret || 'dsihub'}`).digest('hex');
+}
+
+/** Sondage totalement anonyme : une réponse enregistrée sous l'empreinte d'une
+ *  ancienne clé (avant un changement de JWT_SECRET) est rattachée à l'empreinte
+ *  courante, pour que la personne retrouve sa réponse et ne puisse pas revoter. */
+async function adoptLegacyPollAnswer(poll, user) {
+    if (!poll || pollVisibility(poll) !== 'totalement_anonyme' || !PREVIOUS_SECRET_KEYS.length) return;
+    const current = pollAnswerKey(poll, user);
+    for (const old of PREVIOUS_SECRET_KEYS) {
+        await pgDb.run(
+            `UPDATE reunions_service.poll_answers SET participant_key = ?
+              WHERE poll_id = ? AND participant_key = ?
+                AND NOT EXISTS (SELECT 1 FROM reunions_service.poll_answers WHERE poll_id = ? AND participant_key = ?)`,
+            [current, poll.id, pollAnswerKey(poll, user, old), poll.id, current]
+        );
+    }
 }
 
 function normalizePollRow(row) {
@@ -1148,6 +1164,7 @@ const controller = {
             try {
                 const latest = meeting.polls?.[0];
                 if (latest) {
+                    await adoptLegacyPollAnswer(latest, req.user);
                     const mine = await pgDb.get(
                         'SELECT answer FROM reunions_service.poll_answers WHERE poll_id = ? AND participant_key = ?',
                         [latest.id, pollAnswerKey(latest, req.user)]
@@ -1432,6 +1449,7 @@ const controller = {
             );
             if (!row) return res.json({ poll: null, results: null, my_answer: null });
             const poll = normalizePollRow(row);
+            await adoptLegacyPollAnswer(poll, req.user);
             const results = await computePollResults(poll);
             const mine = await pgDb.get(
                 'SELECT answer FROM reunions_service.poll_answers WHERE poll_id = ? AND participant_key = ?',
@@ -1456,6 +1474,7 @@ const controller = {
                 return res.status(400).json({ error: 'Réponse requise' });
             }
             const totalAnon = pollVisibility(row) === 'totalement_anonyme';
+            await adoptLegacyPollAnswer(normalizePollRow(row), req.user);
             const key = pollAnswerKey(normalizePollRow(row), req.user);
             await pgDb.run(
                 `INSERT INTO reunions_service.poll_answers
