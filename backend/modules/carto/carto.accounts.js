@@ -10,9 +10,9 @@
  */
 const { pool } = require('../../shared/database');
 const { createSecretBox } = require('../../shared/secretbox');
-const { SECRET_KEY } = require('../../shared/config');
+const { SECRET_KEY, PREVIOUS_SECRET_KEYS } = require('../../shared/config');
 
-const box = createSecretBox(SECRET_KEY, 'carto-comptes');
+const box = createSecretBox(SECRET_KEY, 'carto-comptes', PREVIOUS_SECRET_KEYS);
 const KINDS = ['Administrateur', 'Service', 'API', 'Base de données', 'Test', 'Autre'];
 const q = (sql, params) => pool.query(sql, params);
 const err = (res, e) => { console.error('[carto/comptes]', e.message || e); res.status(500).json({ message: e.message || String(e) }); };

@@ -10,9 +10,37 @@
  */
 const crypto = require('crypto');
 
-function createSecretBox(secret, usage) {
-    const key = crypto.createHash('sha256').update(`${secret}:${usage}`).digest();
+function deriveKey(secret, usage) {
+    return crypto.createHash('sha256').update(`${secret}:${usage}`).digest();
+}
+
+function openWith(key, s) {
+    const [iv, tag, enc] = String(s).split('.').map((x) => Buffer.from(x, 'base64'));
+    const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
+}
+
+/**
+ * @param {string} secret   secret courant (chiffre et déchiffre)
+ * @param {string} usage    usage (ged, carto-comptes…)
+ * @param {string[]} [previousSecrets] anciens secrets, pour déchiffrer seulement
+ *        (les contenus chiffrés avant un changement de JWT_SECRET).
+ */
+function createSecretBox(secret, usage, previousSecrets = []) {
+    const key = deriveKey(secret, usage);
+    const oldKeys = (previousSecrets || []).filter((p) => p && p !== secret).map((p) => deriveKey(p, usage));
+    /** Déchiffre : { ok, texte, ancienneCle } — ancienneCle : à rechiffrer avec la clé courante. */
+    function ouvre(s) {
+        if (!s) return { ok: false, texte: '', ancienneCle: false };
+        try { return { ok: true, texte: openWith(key, s), ancienneCle: false }; } catch { /* clé suivante */ }
+        for (const k of oldKeys) {
+            try { return { ok: true, texte: openWith(k, s), ancienneCle: true }; } catch { /* clé suivante */ }
+        }
+        return { ok: false, texte: '', ancienneCle: false };
+    }
     return {
+        ouvre,
         chiffre(texte) {
             if (texte === null || texte === undefined) return null;
             const iv = crypto.randomBytes(12);
@@ -21,13 +49,7 @@ function createSecretBox(secret, usage) {
             return `${iv.toString('base64')}.${c.getAuthTag().toString('base64')}.${enc.toString('base64')}`;
         },
         dechiffre(s) {
-            if (!s) return '';
-            try {
-                const [iv, tag, enc] = String(s).split('.').map((x) => Buffer.from(x, 'base64'));
-                const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
-                d.setAuthTag(tag);
-                return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
-            } catch { return ''; }
+            return ouvre(s).texte;
         },
     };
 }

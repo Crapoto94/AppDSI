@@ -33,6 +33,9 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER manquant dans .env}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET manquant dans .env}
+      # Ancienne(s) valeur(s) de JWT_SECRET, séparées par des virgules : sert seulement
+      # à relire les secrets chiffrés avant le changement de clé (Alfresco, carto, certificats).
+      - JWT_SECRET_PREVIOUS=${JWT_SECRET_PREVIOUS:-}
       # Utilisée UNIQUEMENT par l'aperçu OnlyOffice (previewExplorerOnlyOffice) pour
       # que le conteneur "documentserver" récupère le fichier à afficher en direct,
       # via le réseau Docker interne — jamais par le certificat auto-signé du

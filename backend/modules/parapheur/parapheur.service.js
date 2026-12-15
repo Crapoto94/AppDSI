@@ -13,7 +13,7 @@ const jwt = require('jsonwebtoken');
 const { pgDb, getSqlite } = require('../../shared/database');
 const storage = require('../../shared/storage');
 const docsService = require('../../shared/documents.service');
-const { SECRET_KEY } = require('../../shared/config');
+const { SECRET_KEY, PREVIOUS_SECRET_KEYS } = require('../../shared/config');
 const forge = require('node-forge');
 const axios = require('axios');
 const QRCode = require('qrcode');
@@ -639,7 +639,10 @@ async function audit(parapheurId, actor, action, details, ip) {
 }
 
 // ─── Certificats P12 (chiffrés au repos) ─────────────────────────────────────
-const CERT_KEY = crypto.createHash('sha256').update(`parapheur-cert:${SECRET_KEY || 'secret'}`).digest();
+const certKey = (secret) => crypto.createHash('sha256').update(`parapheur-cert:${secret || 'secret'}`).digest();
+const CERT_KEY = certKey(SECRET_KEY);
+// Anciennes clés (JWT_SECRET_PREVIOUS) : déchiffrement seulement.
+const OLD_CERT_KEYS = PREVIOUS_SECRET_KEYS.filter((s) => s !== SECRET_KEY).map(certKey);
 
 function encryptBuffer(buf) {
     const iv = crypto.randomBytes(12);
@@ -649,13 +652,22 @@ function encryptBuffer(buf) {
     return Buffer.concat([iv, tag, enc]);
 }
 
-function decryptBuffer(data) {
+function decryptBufferWith(key, data) {
     const iv = data.slice(0, 12);
     const tag = data.slice(12, 28);
     const enc = data.slice(28);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', CERT_KEY, iv);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(enc), decipher.final()]);
+}
+
+function decryptBuffer(data) {
+    try { return decryptBufferWith(CERT_KEY, data); } catch (e) {
+        for (const k of OLD_CERT_KEYS) {
+            try { return decryptBufferWith(k, data); } catch { /* clé suivante */ }
+        }
+        throw e;
+    }
 }
 
 /**
