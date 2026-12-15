@@ -11,6 +11,7 @@ const observerRepo = require('../repositories/observer.repository');
 const ticketDto = require('../dtos/ticket.dto');
 const { normalizeRole } = require('../middleware/ticket-permissions');
 const teamsService = require('./teams.service');
+const requesterNames = require('./requester-names.service');
 
 function normalizeTicketType(type) {
     if (type === 1 || type === '1' || type === 'incident') return 1;
@@ -70,6 +71,16 @@ module.exports = {
                 time_spent_seconds: timeSpentSeconds
             } : {})
         };
+
+        // Tickets du MagApp : le nom vient du navigateur, où /api/agents/me l'a remis en
+        // forme « Nom Prénom » à partir de RH Studio — d'où des « Masson Martin » restés
+        // en base à la place du « MASSON Martin » de l'annuaire. On lui préfère la forme
+        // du cache ; à défaut on garde ce qu'a envoyé le client et la résolution part en
+        // tâche de fond. Jamais d'attente AD sur une création.
+        if (String(data.source || '').toLowerCase() === 'magapp') {
+            ticketData.requester_name = await requesterNames.nomCanonique(
+                ticketData.requester_email, ticketData.requester_name);
+        }
 
         const ticketId = await ticketRepo.create(ticketData);
 

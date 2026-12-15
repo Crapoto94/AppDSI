@@ -307,22 +307,42 @@ const CLOSED_AUTHOR_JOIN = historyAuthorLateral('closed',
     "(h.action = 'status_changed' AND h.field_name = 'status' AND h.new_value = '6')");
 
 // Nom affiché du demandeur. GLPI renseigne parfois le login dans requester_name
-// (« NDjarouane » au lieu de « Nora DJAROUANE ») : dans ce cas seulement on cherche un
-// « Prénom NOM », dans cet ordre — la fiche hub.users de la personne par identifiant
+// (« NDjarouane » au lieu de « Nora DJAROUANE ») : dans ce cas on cherche un « Prénom
+// NOM », dans cet ordre — la fiche hub.users de la personne par identifiant
 // (comportement historique), puis par e-mail, puis le cache des noms résolus dans
 // l'Active Directory (hub_tickets.requester_names, alimenté en tâche de fond par
-// services/requester-names.service.js). La condition sur l'espace est le point de
-// perf : un nom déjà correct (« Nora DJAROUANE ») ne coûte AUCUNE des recherches
-// supplémentaires, soit ~93 % des lignes.
+// services/requester-names.service.js).
+// Quand le nom est déjà écrit (« Masson Martin »), on ne le remplace que si le cache
+// contient exactement les mêmes mots : seule la casse ou l'ordre des mots changent.
+// Les deux branches ne lisent qu'une clé en base — l'Active Directory n'est jamais
+// interrogé d'ici, Postgres seul répond de l'affichage.
+
+// Clé « mêmes mots » d'un nom : minuscules, puis accents et ponctuation retirés, et mots
+// rangés dans l'ordre alphabétique. « Masson Martin », « Martin MASSON » et
+// « MASSON Martin » donnent la même clé ; « Gilles DETIMMERMAN-RUEL » et
+// « AHAMADA Houssein » n'ont rien à voir. Elle sert à ne remplacer un nom déjà écrit que
+// lorsqu'il désigne la même personne : l'e-mail du ticket est souvent celui de l'agent
+// qui l'a saisi au téléphone, et son nom à lui ne doit jamais écraser celui de l'appelant.
+const clesDeMots = (expr) => `
+        (SELECT string_agg(regexp_replace(mot, '[^a-z0-9]', '', 'g'), '|' ORDER BY mot)
+           FROM unnest(string_to_array(
+                    translate(lower(${expr}), 'àâäéèêëïîôöùûüçœ', 'aaaeeeeiioouuuco'), ' ')) AS mot
+          WHERE regexp_replace(mot, '[^a-z0-9]', '', 'g') <> '')`;
+const EMAIL_DU_TICKET = `LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22))`;
+
 const REQUESTER_NAME_SELECT = `
            CASE
-             WHEN t.requester_name ~ '\\s' THEN t.requester_name
+             WHEN t.requester_name ~ '\\s' THEN COALESCE(
+                   (SELECT NULLIF(TRIM(rn2.nom), '') FROM hub_tickets.requester_names rn2
+                     WHERE rn2.email = ${EMAIL_DU_TICKET}
+                       AND ${clesDeMots('rn2.nom')} = ${clesDeMots('t.requester_name')} LIMIT 1),
+                   t.requester_name)
              ELSE COALESCE(
                     NULLIF((SELECT hu.displayName FROM hub.users hu
                              WHERE LOWER(hu.username) = LOWER(t.requester_name)
                                AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''),
                     (SELECT NULLIF(TRIM(hu_mail.displayName), '') FROM hub.users hu_mail
-                      WHERE LOWER(hu_mail.email) = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1),
+                      WHERE LOWER(hu_mail.email) = ${EMAIL_DU_TICKET} LIMIT 1),
                     (SELECT NULLIF(TRIM(rn.nom), '') FROM hub_tickets.requester_names rn
                       WHERE rn.email = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1),
                     t.requester_name

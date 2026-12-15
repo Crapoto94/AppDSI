@@ -163,6 +163,36 @@ function programmerVidange(dansMs) {
 }
 
 /**
+ * Le nom tel que l'annuaire le connaît pour cette adresse, ou `defaut` si on ne l'a pas
+ * sous la main. Sert à la création d'un ticket du MagApp, où le nom vient du client : il
+ * est arrivé d'y voir « Masson Martin », reconstruit par /api/agents/me, à la place de
+ * « MASSON Martin ».
+ * Comme pour la liste, l'Active Directory n'est JAMAIS attendu ici : on lit le cache —
+ * une lecture d'index — et s'il manque une entrée on la met en file pour la tâche de
+ * fond. Le tout premier ticket d'un agent garde donc le nom envoyé par le client, et la
+ * règle d'affichage le rattrape dès que le cache est rempli. Postgres en panne, AD éteint
+ * ou injoignable : on rend `defaut`, la création n'a rien à savoir.
+ */
+async function nomCanonique(email, defaut) {
+    const adresse = String(email || '').trim().toLowerCase();
+    if (!adresse.includes('@')) return defaut;
+    try {
+        const trouve = await pgDb.get(
+            `SELECT nom FROM hub_tickets.requester_names
+              WHERE email = $1 AND NULLIF(TRIM(nom), '') IS NOT NULL`, [adresse]);
+        if (trouve && trouve.nom) return trouve.nom;
+        // Rien (ou rien de positif) en cache : on demande la résolution, en tâche de fond.
+        if (DOMAINE_ORGANISATION.test(adresse) && !enCours.has(adresse)) {
+            planifier([{ requester_name: adresse, email_alt: adresse }]);
+        }
+        return defaut;
+    } catch (e) {
+        console.warn('[NOMS] nomCanonique abandonné :', e.message);
+        return defaut;
+    }
+}
+
+/**
  * À appeler APRÈS avoir envoyé la réponse : prépare la résolution des noms restés en
  * login sur cette page. Ne bloque jamais l'appelant — aucune attente AD sur le chemin.
  */
@@ -235,6 +265,7 @@ module.exports = {
     resoudre,
     enregistrer,
     balayage,
+    nomCanonique,
     // exposés pour les tests
     emailsALesolutionner,
     nomEstUnLogin,
