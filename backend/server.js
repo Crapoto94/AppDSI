@@ -910,7 +910,7 @@ async function getEnabledAdSettings() {
 // renseigner un displayName exploitable (ex. "Marc CHEVALIER") à la connexion.
 async function resolveAgentIdentity(username, email) {
     const uname = String(username || '').toLowerCase();
-    const out = { username: uname, displayName: '', prenom: '', nom: '', email: email || '', service: '', direction: '', source: 'none' };
+    const out = { username: uname, displayName: '', displayNameAd: '', prenom: '', nom: '', email: email || '', service: '', direction: '', source: 'none' };
 
     try {
         const u = await db.get('SELECT displayName, email, service_code, service_complement FROM users WHERE LOWER(username)=?', [uname]);
@@ -928,7 +928,12 @@ async function resolveAgentIdentity(username, email) {
             const matches = await searchADUsersByQuery(uname, adSettings);
             const hit = (matches || []).find(m => (m.username || '').toLowerCase() === uname) || (matches || [])[0];
             if (hit) {
-                if (hit.displayName) out.displayName = hit.displayName;
+                if (hit.displayName) {
+                    out.displayName = hit.displayName;
+                    // On mémorise aussi la forme brute de l'AD (« MASSON Martin ») : le
+                    // displayName ci-dessus sera reformaté plus bas pour d'autres écrans.
+                    out.displayNameAd = String(hit.displayName).trim();
+                }
                 if (hit.email && !out.email) out.email = hit.email;
                 if (hit.service) out.service = hit.service;
                 if (hit.direction) out.direction = hit.direction;
@@ -961,11 +966,16 @@ async function resolveAgentIdentity(username, email) {
 
     // Nom affiché : « Nom Prénom » (ex. "Chevalier Marc") quand prénom/nom RH
     // connus ; sinon on normalise simplement la casse du displayName existant.
+    // Forme de l'annuaire avant reformatage : les écrans « réunion / demande de commande »
+    // veulent un « Nom Prénom » lisible, mais le MagApp a besoin du nom tel que l'AD
+    // l'écrit (« MASSON Martin ») pour le demandeur de ses tickets.
+    const formeAvantReformatage = out.displayName;
     if (rhAgent && (rhAgent.prenom || rhAgent.nom)) {
         out.displayName = `${titleCaseName(out.nom)} ${titleCaseName(out.prenom)}`.trim() || out.displayName;
     } else if (out.displayName) {
         out.displayName = titleCaseName(out.displayName);
     }
+    if (!out.displayNameAd) out.displayNameAd = formeAvantReformatage || out.displayName;
 
     if (!out.prenom && !out.nom) {
         const { prenom, nom } = splitDisplayName(out.displayName, uname);
@@ -1060,6 +1070,10 @@ app.get('/api/agents/me', authenticateJWT, async (req, res) => {
         res.json({
             ...ident,
             displayName: ident.displayName || req.user?.displayName || username,
+            // Deux formes exposées : « displayName » (« Nom Prénom », pour les écrans
+            // internes) et « displayNameAd », celle de l'annuaire, à utiliser quand le nom
+            // doit être enregistré quelque part (ticket créé depuis le MagApp).
+            displayNameAd: ident.displayNameAd || ident.displayName || req.user?.displayName || username,
             email: ident.email || req.user?.email || '',
             emailMissing: !(ident.email || req.user?.email),
         });
@@ -1067,6 +1081,7 @@ app.get('/api/agents/me', authenticateJWT, async (req, res) => {
         res.json({
             username,
             displayName: req.user?.displayName || username,
+            displayNameAd: req.user?.displayName || username,
             prenom: '', nom: '',
             email: req.user?.email || '',
             service: '', direction: '',

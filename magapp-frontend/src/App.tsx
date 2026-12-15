@@ -181,6 +181,10 @@ function App() {
   const [windowLogin, setWindowLogin] = useState<string>('');
   toolUsageLogin = windowLogin;
   const [displayName, setDisplayName] = useState<string>('bel.le inconnu.e');
+  // Forme de l'annuaire (« MASSON Martin »). `displayName` est reconstruit en
+  // « Nom Prénom » par /api/agents/me pour les écrans internes ; c'est celle-ci qu'il
+  // faut envoyer quand le nom est enregistré quelque part (demandeur d'un ticket).
+  const [displayNameAd, setDisplayNameAd] = useState<string>('');
   const [userEmail, setUserEmail] = useState<string>('');
   const [showSubs, setShowSubs] = useState(false);
   const [mySubs, setMySubs] = useState<{ is_admin: boolean; email: string; subscriptions: { app_id: number; app_name: string; icon?: string; is_maintenance?: boolean; email_alerts: boolean; forced: boolean }[] }>({ is_admin: false, email: '', subscriptions: [] });
@@ -477,6 +481,7 @@ function App() {
           const resolvedEmail = user.email && user.email.trim() !== '' ? user.email : `${user.username}@ivry94.fr`;
           setWindowLogin(user.username);
           setDisplayName(user.displayName);
+          setDisplayNameAd(user.displayNameAd || user.displayName || '');
           setUserEmail(resolvedEmail);
           setIsLoggedIn(true);
           setIsAutoLogging(false);
@@ -489,6 +494,9 @@ function App() {
               if (r.data?.displayName) {
                 setDisplayName(r.data.displayName);
                 user.displayName = r.data.displayName;
+                const formeAnnuaire = r.data.displayNameAd || r.data.displayName;
+                setDisplayNameAd(formeAnnuaire);
+                user.displayNameAd = formeAnnuaire;
                 sessionStorage.setItem('magapp_user', JSON.stringify(user));
                 if (localStorage.getItem('magapp_user')) localStorage.setItem('magapp_user', JSON.stringify(user));
               }
@@ -816,6 +824,7 @@ function App() {
     setIsLoggedIn(false);
     setWindowLogin('');
     setDisplayName('bel.le inconnu.e');
+    setDisplayNameAd('');
   };
 
   if (!isLoggedIn) {
@@ -1057,7 +1066,9 @@ function App() {
         priority,
         source: 'magapp',
         requester_email: userEmail,
-        requester_name: displayName,
+        // Le nom de l'annuaire, pas celui remis en forme pour l'en-tête : c'est lui qui
+        // sera le demandeur du ticket (et ce que verra le support).
+        requester_name: displayNameAd || displayName,
         requester_phone: ticketPhone || ''
       }, {
         headers: { Authorization: `Bearer ${token}` }
