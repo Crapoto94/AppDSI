@@ -6088,6 +6088,9 @@ async function setupPgDbFull() {
     try { await client.query("ALTER TABLE hub_tickets.saved_filters ALTER COLUMN id SET DEFAULT nextval('hub_tickets.saved_filters_id_seq')"); } catch (e) {}
     try { await client.query("ALTER SEQUENCE hub_tickets.saved_filters_id_seq OWNED BY hub_tickets.saved_filters.id"); } catch (e) {}
 
+    // ─── Téléphonie hotline (import CCSupervisor) ──────────────────────
+    try { await require('../modules/tickets/services/hotline-stats.service').ensureTables(); } catch (e) { console.error('[Hotline] tables:', e.message); }
+
     // Live chat destinations
     try { await client.query("ALTER TABLE hub_tickets.live_sessions ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) DEFAULT 'ville'"); } catch (e) {}
 
