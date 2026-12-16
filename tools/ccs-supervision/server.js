@@ -154,10 +154,16 @@ function parseSnapshot(b) {
 
 // ---------------------------------------------------------------- temps réel (0:4)
 // Liste d'enregistrements (longueur u16, id u16, …).
-//   Pilote (20 o) : @4 appels présents u16, @6 appels en guide/dissuasion u16
+//   Pilote (20 o) : @4 appels présents u16 (accueil / message de fermeture), @6 appels en guide/dissuasion u16,
+//                   @10 appels en file d'attente u16, @12 appels servis en cours u16,
+//                   @18 appels arrivés depuis la dernière minute u16 (remis à zéro chaque minute)
+//                   (@10/@12 déduits de l'appel 0x136464 du 16/12 : 10 s en file, puis pris par un agent)
 //   Agent (16 o)  : @4 0x10, @5 n° d'appel u32, @9 code d'état, @12 horodatage
-//                   codes vus : 0x00 connecté, 0x0e log off, 0x10 sonnerie, 0x18 en communication
-const AGENT_RT = { 0x10: 'sonnerie', 0x18: 'communication' };
+//                   codes vus : 0x00 connecté, 0x0e log off, 0x10 sonnerie, 0x18 en communication,
+//                   0x04 en communication (appel distribué par la file)
+const AGENT_RT = { 0x10: 'sonnerie', 0x18: 'communication', 0x04: 'communication' };
+const nowPabx = () => state.serverTime == null ? Math.round(Date.now() / 1000)
+  : state.serverTime + Math.round((Date.now() - state.serverTimeAt) / 1000);
 function setAgentRt(o, code, callId, ts) {
   o.rtCode = code;
   o.appel = AGENT_RT[code] ? { etat: AGENT_RT[code], callId, depuis: ts } : null;
@@ -172,6 +178,14 @@ function parseRealtime(b) {
     if (o && o.kind === 'pilote' && ln === 20) {
       const n = u16(b, r + 4) + u16(b, r + 6);
       if (o.enCours !== n) { o.enCours = n; touched = true; }
+      const att = u16(b, r + 10);
+      if (o.attente !== att) {
+        // début de l'attente = premier appel entré en file (horloge PABX si disponible)
+        if (att && !o.attente) o.attenteDepuis = nowPabx();
+        if (!att) o.attenteDepuis = null;
+        o.attente = att;
+        touched = true;
+      }
     } else if (o && o.kind === 'agent' && ln === 16 && b[r + 4] === 0x10) {
       setAgentRt(o, b[r + 9], u32(b, r + 5), u32(b, r + 12));
       touched = true;
@@ -385,9 +399,12 @@ function publicState() {
   return {
     version,
     connection: state.connection,
-    serverTime: state.serverTime == null ? null : state.serverTime + Math.round((Date.now() - state.serverTimeAt) / 1000),
+    serverTime: state.serverTime == null ? null : nowPabx(),
     groupes: pick('groupe').map(g => ({ id: g.id, name: g.name, etat: g.etat, code: g.code, depuis: g.depuis, membres: g.membres || [] })),
-    pilotes: pick('pilote').map(p => ({ id: p.id, name: p.name, etat: p.etat, code: p.code, depuis: p.depuis, dernierAppel: p.dernierAppel || null, enCours: p.enCours || 0 })),
+    pilotes: pick('pilote').map(p => ({
+      id: p.id, name: p.name, etat: p.etat, code: p.code, depuis: p.depuis, dernierAppel: p.dernierAppel || null, enCours: p.enCours || 0,
+      attente: p.attente || 0, attenteDepuis: p.attenteDepuis || null,
+    })),
     files: pick('file').map(f => ({ id: f.id, name: f.name })),
     agents: pick('agent').map(a => ({
       id: a.id, name: a.name, poste: a.poste, etat: a.etat || (a.snapLogged ? 'connecte' : 'logoff'), code: a.code,
