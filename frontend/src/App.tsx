@@ -8,6 +8,7 @@ import Profile from './pages/Profile';
 import Certif from './pages/Certif';
 import BoitesPartagees from './pages/BoitesPartagees';
 import Documents from './pages/Documents';
+import StatsTelephonie from './pages/StatsTelephonie';
 import MesTaches from './pages/MesTaches';
 import AdminMail from './pages/AdminMail';
 import Tiers from './pages/Tiers';
@@ -19,6 +20,7 @@ import StudioIrsBrowser from './pages/Admin/StudioIrsBrowser';
 import AdminFinance from './pages/AdminFinance';
 import TelecomManagement from './pages/TelecomManagement';
 import PlanSecurisation from './pages/PlanSecurisation';
+import SupervisionCcd from './pages/SupervisionCcd';
 import Cartographie from './pages/Cartographie';
 import AdminMessages from './pages/AdminMessages';
 import AdminIdeas from './pages/AdminIdeas';
@@ -205,6 +207,7 @@ function App() {
         <Route path="/vibecoding" element={<PrivateRoute path="/vibecoding"><VibeCoding /></PrivateRoute>} />
         <Route path="/bpmn" element={<PrivateRoute path="/bpmn"><BpmnEditor /></PrivateRoute>} />
         <Route path="/notes" element={<PrivateRoute path="/notes"><Notes /></PrivateRoute>} />
+        <Route path="/stats-telephone" element={<PrivateRoute path="/stats-telephone"><StatsTelephonie /></PrivateRoute>} />
         <Route path="/reunions-service" element={<PrivateRoute path="/reunions-service"><ReunionsServiceIndex /></PrivateRoute>} />
         <Route path="/reunions-service/templates/:id" element={<PrivateRoute path="/reunions-service"><ReunionServiceTemplateEdit /></PrivateRoute>} />
         <Route path="/reunions-service/meetings/:id" element={<PrivateRoute path="/reunions-service"><ReunionServiceMeetingView /></PrivateRoute>} />
@@ -220,6 +223,7 @@ function App() {
         <Route path="/documents" element={<PrivateRoute path="/documents"><Documents /></PrivateRoute>} />
         <Route path="/mes-taches" element={<PrivateRoute path="/mes-taches"><MesTaches /></PrivateRoute>} />
         <Route path="/plan-securisation" element={<PrivateRoute path="/plan-securisation"><PlanSecurisation /></PrivateRoute>} />
+        <Route path="/supervision-ccd" element={<PrivateRoute path="/supervision-ccd"><SupervisionCcd /></PrivateRoute>} />
         {/* Cartographie du SI : sans contrôle de tuile côté front, l'API ouvre aussi la lecture aux chefs de projet MagApp */}
         <Route path="/cartographie" element={<PrivateRoute><Cartographie /></PrivateRoute>} />
         <Route path="/telecom" element={<PrivateRoute path="/telecom"><TelecomManagement /></PrivateRoute>} />

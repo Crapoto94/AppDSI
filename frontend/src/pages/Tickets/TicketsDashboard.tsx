@@ -247,10 +247,14 @@ export default function TicketsDashboard() {
   const [typeFilter, setTypeFilter] = useState<string>(_initSnap?.typeFilter ?? '');
   const typeFilterRef = useRef<string>(_initSnap?.typeFilter ?? '');
   const [liveNotif, setLiveNotif] = useState<{ count: number; lastSession: any } | null>(null);
+  // Supervision CCD : appel entrant alors qu'aucun poste n'est libre
+  const [ccdAlertes, setCcdAlertes] = useState<{ groupeId: number; groupe: string; enFile: number; debordement: number }[]>([]);
+  const [ccdMasquees, setCcdMasquees] = useState<string>('');
+  const [ccdKpi, setCcdKpi] = useState<{ actif: boolean; centres: { groupeId: number; groupe: string; enAttente: number; libres: number; manques: number; perdus: number; debordement: number }[] } | null>(null);
   const [liveTickerMsg, setLiveTickerMsg] = useState<string | null>(null);
   const [activeLiveFilter, setActiveLiveFilter] = useState(_initSnap?.activeLiveFilter ?? false);
   const [liveStats, setLiveStats] = useState<any>(null);
-  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','resolved_today','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat'];
+  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','resolved_today','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat','ccd_live'];
   const [selectedKpis, setSelectedKpis] = useState<string[]>(ALL_KPI_KEYS);
   const [showKpiConfig, setShowKpiConfig] = useState(false);
 
@@ -643,6 +647,24 @@ export default function TicketsDashboard() {
 
   useEffect(() => {
     loadSavedFilters();
+  }, []);
+
+  // Dans /tickets, seule la Hot-line (support DSI) compte : les autres centres de contact restent dans la tuile Supervision CCD
+  const estHotline = (nom: string) => /hot.?line/i.test(nom || '');
+  // Supervision CCD : interroge toutes les 3 s les centres de contact où un appel attend sans poste libre
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    let stop = false;
+    const tick = () => axios.get('/api/ccd/alertes', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => { if (!stop) setCcdAlertes(Array.isArray(r.data) ? r.data.filter((a: { groupe: string }) => estHotline(a.groupe)) : []); })
+      .catch(() => { if (!stop) setCcdAlertes([]); });
+    const tickKpi = () => axios.get('/api/ccd/kpi', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => { if (!stop) setCcdKpi(r.data ? { ...r.data, centres: (r.data.centres || []).filter((c: { groupe: string }) => estHotline(c.groupe)) } : null); })
+      .catch(() => { if (!stop) setCcdKpi(null); });
+    tick(); tickKpi();
+    const t = setInterval(() => { tick(); tickKpi(); }, 3000);
+    return () => { stop = true; clearInterval(t); };
   }, []);
 
   useEffect(() => {
@@ -1253,6 +1275,28 @@ export default function TicketsDashboard() {
         </div>
       </div>
 
+      {/* ── Alerte CCD : appel entrant sans poste libre ── */}
+      {(() => {
+        const cle = ccdAlertes.map(a => `${a.groupeId}:${a.enFile}:${a.debordement}`).join('|');
+        if (!ccdAlertes.length || cle === ccdMasquees) return null;
+        return (
+          <div style={{
+            marginBottom: 12, padding: '10px 16px',
+            background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: 10,
+            display: 'flex', alignItems: 'center', gap: 12,
+            animation: 'ccdAlertIn 0.3s ease',
+          }}>
+            <style>{`@keyframes ccdAlertIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} } @keyframes ccdAlertPulse { 0%,100%{box-shadow:0 0 0 3px rgba(239,68,68,.35)} 50%{box-shadow:0 0 0 7px rgba(239,68,68,.1)} }`}</style>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444', animation: 'ccdAlertPulse 1.2s infinite', flexShrink: 0, display: 'inline-block' }} />
+            <span style={{ fontSize: 13, fontWeight: 700, color: '#b91c1c' }}>
+              📞 Nouvel appel entrant mais plus de poste libre
+              {' — '}{ccdAlertes.map(a => `${a.groupe}${a.enFile ? ` (${a.enFile} en file)` : ''}${a.debordement ? ` (${a.debordement} en débordement)` : ''}`).join(', ')}
+            </span>
+            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 16 }}>✕</button>
+          </div>
+        );
+      })()}
+
       {/* ── Bannière live ── */}
       {liveNotif && liveNotif.count > 0 && (
         <div style={{
@@ -1667,6 +1711,23 @@ export default function TicketsDashboard() {
             value: liveStats?.active || 0, histKey: null,
             flowSource: 'live', flowLabel: 'Sessions par jour ouvré',
             sub: `${liveStats?.today || 0} aujourd'hui`, goodDown: false },
+          // Téléphonie (supervision CCD) : une seule carte par centre — attente / libres + manqués du jour
+          { key: 'ccd_live',     label: 'Appels : attente / libres · manqués', color: '#0284c7', filterKey: null, histKey: null,
+            value: ccdKpi?.centres?.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {ccdKpi.centres.map(c => {
+                  const petit = ccdKpi.centres.length > 1;
+                  return (
+                    <span key={c.groupeId} title={`${c.groupe} : ${c.enAttente} appel(s) en attente, ${c.libres} poste(s) libre(s) · ${c.manques} non répondu(s) aujourd'hui (dont ${c.perdus} perdu(s) en file, ${c.debordement} en débordement)`}>
+                      <span style={{ fontSize: petit ? 15 : 22, fontWeight: 700, color: c.enAttente > 0 && c.libres === 0 ? '#dc2626' : '#0284c7' }}>{c.enAttente} / {c.libres}</span>
+                      <span style={{ fontSize: petit ? 12 : 15, fontWeight: 700, color: '#b91c1c', marginLeft: 8 }}>· {c.manques} manqué{c.manques > 1 ? 's' : ''}</span>
+                      {petit && <span style={{ fontSize: 10, fontWeight: 600, color: '#64748b' }}> {c.groupe}</span>}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : '-',
+            sub: !ccdKpi ? 'supervision indisponible' : `${ccdKpi.centres.length === 1 ? ccdKpi.centres[0].groupe + ' · ' : ''}attente / libres · manqués auj. · ${ccdKpi.actif ? 'temps réel' : 'collecte arrêtée'}`, goodDown: true },
         ];
 
         const visibleCards = allCards.filter(c => selectedKpis.includes(c.key));

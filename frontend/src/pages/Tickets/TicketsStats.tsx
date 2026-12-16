@@ -319,6 +319,9 @@ export default function TicketsStats() {
         {/* Tickets fermés par jour et par agent présent (support N1 / autres agents) */}
         <ClosuresPerAgentCard token={tok} />
 
+        {/* Évolution du backlog (tickets actifs) jour par jour, depuis le 1er janvier par défaut */}
+        <BacklogEvolutionCard headers={headers} />
+
         {/* Évolution des modes de soumission (source), pleine largeur, 12 mois par défaut */}
         <SourcesEvolutionCard headers={headers} groupId={fGroup} />
 
@@ -806,6 +809,102 @@ interface SourceCategory { key: string; label: string; color: string; total: num
 interface SourceEvolution { months: number; categories: SourceCategory[]; data: Array<Record<string, any>> }
 
 /** Évolution mensuelle des modes de soumission des tickets (e-mail, téléphone, Hub, MagApp, chat…), en graphique empilable. */
+type BacklogRow = { date: string; new: number; in_progress: number; waiting: number; total: number; created: number; resolved: number };
+type BacklogHistory = { days: number; historyStart: string | null; rows: BacklogRow[] };
+
+function BacklogEvolutionCard({ headers }: { headers: Record<string, string> }) {
+  const [period, setPeriod] = useState<'year' | 365 | 730>('year');
+  const [data, setData] = useState<BacklogHistory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const auth = headers.Authorization;
+
+  useEffect(() => {
+    if (!auth) return;
+    let cancelled = false;
+    setLoading(true); setError('');
+    axios.get<BacklogHistory>('/api/tickets/stats/backlog-history', { headers: { Authorization: auth }, params: period === 'year' ? {} : { days: period } })
+      .then(r => { if (!cancelled) setData(r.data); })
+      .catch(e => { if (!cancelled) setError(e.response?.data?.message || e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [auth, period]);
+
+  // « Nouveaux » et « Attribués / en cours » sont fusionnés : avant le début du suivi des statuts
+  // (ticket_history), les tickets repris de GLPI restaient « Nouveau » jusqu'à leur résolution,
+  // ce qui rendait leur distinction trompeuse.
+  const hs = data?.historyStart || null;
+  const rows = (data?.rows || []).map(r => ({
+    ...r,
+    todo: r.new + r.in_progress,
+    label: `${r.date.slice(8, 10)}/${r.date.slice(5, 7)}${period === 'year' ? '' : `/${r.date.slice(2, 4)}`}`,
+  }));
+  const first = rows[0], last = rows[rows.length - 1];
+  const peak = rows.reduce<BacklogRow | null>((m, r) => (!m || r.total > m.total ? r : m), null);
+  const low = rows.reduce<BacklogRow | null>((m, r) => (!m || r.total < m.total ? r : m), null);
+  const dmy = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
+  const delta = first && last ? last.total - first.total : 0;
+  const approx = !!(hs && first && first.date < hs);
+  const pill = (active: boolean): React.CSSProperties => ({
+    padding: '5px 12px', borderRadius: 8, border: `1px solid ${active ? COLORS.indigo : '#e2e8f0'}`, background: active ? COLORS.indigo : '#fff',
+    color: active ? '#fff' : '#475569', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+  });
+  const stat = (label: string, value: string, sub?: string) => (
+    <div style={{ background: '#f8fafc', borderRadius: 8, padding: '8px 12px', minWidth: 120 }}>
+      <div style={{ fontSize: 11, color: COLORS.slate }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 700, color: '#1e293b' }}>{value}</div>
+      {sub && <div style={{ fontSize: 11, color: '#94a3b8' }}>{sub}</div>}
+    </div>
+  );
+
+  return (
+    <div className="stats-card" style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: '#1e293b' }}>Évolution du backlog</div>
+          <div style={{ fontSize: 12, color: COLORS.slate }}>
+            Tickets actifs chaque jour (à traiter, en attente) · hors résolus et rejetés
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {([['year', 'Année en cours'], [365, '12 mois'], [730, '24 mois']] as const).map(([k, l]) => (
+            <button key={k} type="button" style={pill(period === k)} onClick={() => setPeriod(k)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {loading && !data && <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>Chargement…</div>}
+      {error && <div style={{ color: COLORS.red, padding: 20 }}>{error}</div>}
+      {data && !error && rows.length > 0 && (
+        <div style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .15s' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+            {stat("Aujourd'hui", fmt(last.total))}
+            {stat('Évolution sur la période', `${delta > 0 ? '+' : ''}${fmt(delta)}`, `depuis le ${dmy(first.date)} (${fmt(first.total)})`)}
+            {peak && stat('Plus haut', fmt(peak.total), `le ${dmy(peak.date)}`)}
+            {low && stat('Plus bas', fmt(low.total), `le ${dmy(low.date)}`)}
+          </div>
+          <ResponsiveContainer width="100%" height={340}>
+            <ComposedChart data={rows}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: COLORS.slate }} interval="preserveStartEnd" minTickGap={24} />
+              <YAxis tick={{ fontSize: 11, fill: COLORS.slate }} allowDecimals={false} />
+              <Tooltip labelFormatter={(_l: any, p: any) => (p && p[0] ? `${dmy(p[0].payload.date)} — créés ${p[0].payload.created}, résolus ${p[0].payload.resolved}` : '')} />
+              <Legend />
+              <Area type="monotone" dataKey="todo" name="À traiter (nouveaux + en cours)" stackId="b" stroke={COLORS.indigo} fill={COLORS.indigo} fillOpacity={0.25} />
+              <Area type="monotone" dataKey="waiting" name="En attente" stackId="b" stroke={COLORS.slate} fill={COLORS.slate} fillOpacity={0.25} />
+              <Line type="monotone" dataKey="total" name="Total" stroke="#1e293b" strokeWidth={2} dot={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+          {approx && (
+            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>
+              Avant le {dmy(hs)}, les mises en attente n'étaient pas tracées (tickets repris de GLPI) : sur cette période, les tickets en attente sont comptés dans « À traiter ».
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SourcesEvolutionCard({ headers, groupId }: { headers: Record<string, string>; groupId?: string }) {
   const [months, setMonths] = useState(12);
   const [mode, setMode] = useState<'stack' | 'percent' | 'lines'>('stack');

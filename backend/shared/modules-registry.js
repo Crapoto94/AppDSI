@@ -52,6 +52,7 @@ const MODULES_REGISTRY = [
     { key: 'reunions-service', title: 'Réunions de service', icon: 'Presentation', description: 'Modèles de réunions, préparation des rubriques et tenue en direct synchronisée (maître du temps).', url: '/reunions-service' },
     { key: 'carto',        title: 'Cartographie du SI',    icon: 'Map',         description: 'Cartographie applicative et technique : applications, flux, dépendances, hébergement, sécurité (DICT) et schémas — remplace Mercator.', url: '/cartographie' },
     { key: 'securisation', title: 'Plan de sécurisation', icon: 'Shield',      description: 'Suivi des chantiers cybersécurité et correspondance avec le référentiel ANSSI (NIS2).', url: '/plan-securisation' },
+    { key: 'ccd',          title: 'Supervision CCD',      icon: 'Headphones',  description: 'Centres de contact Alcatel en temps réel : agents, files d\'attente, appels perdus et hors ouverture, tout enregistré pour les statistiques.', url: '/supervision-ccd' },
 ];
 
 module.exports = { MODULES_REGISTRY };

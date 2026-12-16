@@ -498,6 +498,16 @@ export default function ReunionsServiceIndex() {
         distanciel: meetings.filter(m => m.meeting_mode === 'distanciel').length,
     }), [meetings]);
 
+    // Ouvre la réunion trouvée ; pour un item, la vue réunion affiche sa rubrique, défile
+    // jusqu'à lui et y surligne les termes cherchés (paramètres ?item= et ?q=).
+    const openSearchResult = (meetingId: number, itemId?: number) => {
+        const params = new URLSearchParams();
+        if (itemId) params.set('item', String(itemId));
+        if (searchQ.trim()) params.set('q', searchQ.trim());
+        setShowSearch(false);
+        navigate(`/reunions-service/meetings/${meetingId}${params.toString() ? `?${params}` : ''}`);
+    };
+
     const highlightSnippet = (text: string) => {
         const terms = searchQ.trim().split(/\s+/).filter(t => t.length >= 2);
         if (!terms.length) return text;
@@ -515,6 +525,7 @@ export default function ReunionsServiceIndex() {
         <div className="rsx-page">
             <style>{`
                 .rsx-page { min-height: 100vh; background: #f8fafc; }
+                .rsx-search-match:hover { background: #f0f9ff; }
                 .rsx-container { max-width: 1180px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
                 .rsx-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
                 .rsx-title { margin: 0; font-size: 1.6rem; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 10px; }
@@ -882,7 +893,7 @@ export default function ReunionsServiceIndex() {
                                 {searchResults.map(r => (
                                     <div key={r.meeting_id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden' }}>
                                         <button
-                                            onClick={() => { setShowSearch(false); navigate(`/reunions-service/meetings/${r.meeting_id}`); }}
+                                            onClick={() => openSearchResult(r.meeting_id)}
                                             style={{ width: '100%', textAlign: 'left', border: 'none', background: '#f8fafc', padding: '.55rem .7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
                                         >
                                             <b style={{ color: '#0f172a', fontSize: '.88rem' }}>{r.meeting_title}</b>
@@ -893,7 +904,13 @@ export default function ReunionsServiceIndex() {
                                         </button>
                                         <div style={{ padding: '.3rem .7rem .5rem' }}>
                                             {r.matches.map((m, i) => (
-                                                <div key={i} style={{ fontSize: '.8rem', color: '#334155', padding: '.25rem 0', borderBottom: i < r.matches.length - 1 ? '1px solid #f8fafc' : 'none' }}>
+                                                <div
+                                                    key={i}
+                                                    className="rsx-search-match"
+                                                    title={m.kind === 'item' ? "Ouvrir la réunion sur cet item" : 'Ouvrir la réunion'}
+                                                    onClick={() => openSearchResult(r.meeting_id, m.kind === 'item' ? m.item_id : undefined)}
+                                                    style={{ fontSize: '.8rem', color: '#334155', padding: '.25rem .35rem', margin: '0 -.35rem', borderRadius: 6, cursor: 'pointer', borderBottom: i < r.matches.length - 1 ? '1px solid #f8fafc' : 'none' }}
+                                                >
                                                     {m.kind === 'item' && (
                                                         <span style={{ display: 'inline-block', fontSize: '.68rem', fontWeight: 800, color: '#0078a4', background: '#e0f2fe', borderRadius: 999, padding: '0 7px', marginRight: 6 }}>
                                                             {m.section_title}{m.item_title ? ` · ${m.item_title}` : ''}

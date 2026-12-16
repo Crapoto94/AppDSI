@@ -1,0 +1,6 @@
+logs/
+*.env
+tickets/*.csv
+tickets/*.CSV
+tickets/*.xls
+tickets/*.xlsx

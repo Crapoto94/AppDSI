@@ -1,4 +1,4 @@
-﻿{
+{
   "version": "0.0.1",
   "configurations": [
     {
@@ -16,6 +16,15 @@
       "port": 3001,
       "autoPort": false,
       "cwd": "backend"
+    },
+    {
+      "name": "backend-ccd-collecteur",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3001,
+      "autoPort": false,
+      "cwd": "backend",
+      "env": { "CCD_COLLECTEUR": "1" }
     },
     {
       "name": "magapp-frontend",
@@ -51,6 +60,62 @@
       "runtimeExecutable": "node",
       "runtimeArgs": [".claude/api-nova-toutes.js"],
       "port": 3410,
+      "autoPort": false
+    },
+    {
+      "name": "vibecore-backend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/vibecore/backend", "start"],
+      "port": 3400,
+      "autoPort": false
+    },
+    {
+      "name": "vibecore-backend-ia-simulee",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set IA_SIMULATEUR=true&& npm --prefix C:/dev/vibecore/backend start"],
+      "port": 3400,
+      "autoPort": false
+    },
+    {
+      "name": "vibecore-backend-essai",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set PORT=3425&& npm --prefix C:/dev/vibecore/backend start"],
+      "port": 3425,
+      "autoPort": false
+    },
+    {
+      "name": "vibecore-frontend-essai",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set BACKEND_URL=http://127.0.0.1:3425&& npm --prefix C:/dev/vibecore/frontend run dev -- --port 3426"],
+      "port": 3426,
+      "autoPort": false
+    },
+    {
+      "name": "vibepiscine-backend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/vibepiscine/backend", "start"],
+      "port": 3500,
+      "autoPort": false
+    },
+    {
+      "name": "vibepiscine-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/vibepiscine/frontend", "run", "dev"],
+      "port": 3501,
+      "autoPort": false
+    },
+    {
+      "name": "ccs-supervision",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/ccs-supervision/server.js"],
+      "port": 5190,
+      "autoPort": false
+    },
+    {
+      "name": "vibecore-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:/dev/vibecore/frontend", "run", "dev"],
+      "port": 3401,
       "autoPort": false
     }
   ]

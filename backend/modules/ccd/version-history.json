@@ -1,0 +1,79 @@
+{
+  "module": "ccd",
+  "version": "0.5.1",
+  "date": "2026-12-16",
+  "releases": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-16",
+      "commit": "d9847202",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "La supervision CCD ne passe plus en « données figées » quand le standard est calme"
+        ]
+      }
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-12-16",
+      "commit": "ec3c68e7",
+      "groups": {
+        "nouveautes": [
+          "KPI téléphonie dans les tickets, appels en attente / postes libres et appels manqués du jour"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-16",
+      "commit": "fc6adf47",
+      "groups": {
+        "nouveautes": [
+          "Alerte dans les tickets quand un appel arrive alors qu'aucun poste n'est libre"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-12-16",
+      "commit": "7fe70adf",
+      "groups": {
+        "nouveautes": [
+          "Indicateurs du jour séparés du temps réel, choix des centres de contact visibles et journal en menu"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-12-16",
+      "commit": "90469870",
+      "groups": {
+        "nouveautes": [
+          "L'état de connexion n'affiche plus le nom du poste de supervision"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-16",
+      "commit": "86a792d2",
+      "groups": {
+        "nouveautes": [
+          "Supervision du centre de contacts Alcatel dans le DSIHUB, enregistrée pour les statistiques"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}
