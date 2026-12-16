@@ -176,7 +176,7 @@ export default function SupervisionCcd() {
       <h1 style={{ margin: 0, fontSize: 22, color: '#0f172a' }}>Supervision CCD<Version token={token} /></h1>
       <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#475569' }}>
         <span className={`dot ${fige ? 'ko' : c.status === 'connecté' ? 'ok' : c.status === 'déconnecté' || c.status === 'refusé' ? 'ko' : 'wait'}`} />
-        {fige ? `données figées depuis ${Math.round(col.ageS / 60)} min (collecte arrêtée ?)` : `${c.status || '—'}${c.host ? ' · ' + c.host : ''}${c.station ? ' · poste ' + c.station : ''}${c.error && c.status !== 'connecté' ? ' · ' + c.error : ''}`}
+        {fige ? `données figées depuis ${Math.round(col.ageS / 60)} min (collecte arrêtée ?)` : `${c.status || '—'}${c.host ? ' · ' + c.host : ''}${c.error && c.status !== 'connecté' ? ' · ' + c.error : ''}`}
       </span>
       <span style={{ flex: 1 }} />
       <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13, color: '#64748b' }} title="Horloge du PABX">{new Date(nowSrv() * 1000).toLocaleTimeString('fr-FR')}</span>
