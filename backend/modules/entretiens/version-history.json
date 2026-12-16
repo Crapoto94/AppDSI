@@ -1,8 +1,44 @@
 {
   "module": "entretiens",
-  "version": "1.8.0",
-  "date": "2026-12-10",
+  "version": "1.9.0",
+  "date": "2026-12-16",
   "releases": [
+    {
+      "version": "1.9.0",
+      "date": "2026-12-16",
+      "commit": "f37bc004",
+      "groups": {
+        "nouveautes": [
+          "Arbitrage des lectures incertaines du CREP, relecture IA et filtre « Retour CREP »"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "1.8.2",
+      "date": "2026-12-16",
+      "commit": "5be64d35",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "EP — la prévisualisation affiche les commentaires de l'agent, et les dates lues (convocation/notification) sont reprises en mode agent"
+        ]
+      }
+    },
+    {
+      "version": "1.8.1",
+      "date": "2026-12-15",
+      "commit": "1eb46f5f",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Accepter l'ancien JWT_SECRET pour les documents et liens d'avant"
+        ]
+      }
+    },
     {
       "version": "1.8.0",
       "date": "2026-12-10",
