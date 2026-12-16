@@ -8783,6 +8783,13 @@ async function setupPgDbFull() {
       console.error('[PG DB] reunions_service schema:', e.message);
     }
 
+    // Supervision CCD (module ccd) : enregistrement de la supervision du centre de contacts Alcatel
+    try {
+      await require('../modules/ccd/schema').setupCcdSchema(client);
+    } catch (e) {
+      console.error('[PG DB] hub_ccd schema:', e.message);
+    }
+
     // Plan de sécurisation (module securisation) : tables et chargement initial
     try {
       await require('../modules/securisation/schema').setupSecurisationSchema(client);

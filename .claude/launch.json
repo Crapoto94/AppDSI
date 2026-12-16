@@ -18,6 +18,15 @@
       "cwd": "backend"
     },
     {
+      "name": "backend-ccd-collecteur",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3001,
+      "autoPort": false,
+      "cwd": "backend",
+      "env": { "CCD_COLLECTEUR": "1" }
+    },
+    {
       "name": "magapp-frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],

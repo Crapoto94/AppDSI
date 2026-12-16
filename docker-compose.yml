@@ -73,6 +73,8 @@ services:
       # La ligne « sdsi » de /admin/infra, si elle est activée, prime sur ces valeurs.
       - SDSI_URL=${SDSI_URL:-http://10.103.130.106:3251/sdsi}
       - SDSI_SSO_SECRET=${SDSI_SSO_SECRET:-}
+      # Supervision CCD : cette instance se connecte au PABX Alcatel et enregistre tout dans hub_ccd (une seule instance)
+      - CCD_COLLECTEUR=${CCD_COLLECTEUR:-1}
     volumes:
       # Dossiers de fichiers persistés
       - ./backend/uploads:/app/uploads

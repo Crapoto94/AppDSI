@@ -19,6 +19,7 @@ import StudioIrsBrowser from './pages/Admin/StudioIrsBrowser';
 import AdminFinance from './pages/AdminFinance';
 import TelecomManagement from './pages/TelecomManagement';
 import PlanSecurisation from './pages/PlanSecurisation';
+import SupervisionCcd from './pages/SupervisionCcd';
 import Cartographie from './pages/Cartographie';
 import AdminMessages from './pages/AdminMessages';
 import AdminIdeas from './pages/AdminIdeas';
@@ -220,6 +221,7 @@ function App() {
         <Route path="/documents" element={<PrivateRoute path="/documents"><Documents /></PrivateRoute>} />
         <Route path="/mes-taches" element={<PrivateRoute path="/mes-taches"><MesTaches /></PrivateRoute>} />
         <Route path="/plan-securisation" element={<PrivateRoute path="/plan-securisation"><PlanSecurisation /></PrivateRoute>} />
+        <Route path="/supervision-ccd" element={<PrivateRoute path="/supervision-ccd"><SupervisionCcd /></PrivateRoute>} />
         {/* Cartographie du SI : sans contrôle de tuile côté front, l'API ouvre aussi la lecture aux chefs de projet MagApp */}
         <Route path="/cartographie" element={<PrivateRoute><Cartographie /></PrivateRoute>} />
         <Route path="/telecom" element={<PrivateRoute path="/telecom"><TelecomManagement /></PrivateRoute>} />

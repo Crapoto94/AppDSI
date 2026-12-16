@@ -3475,6 +3475,8 @@ setupDb().then(async database => {
     const tSetupPg = Date.now();
     await setupPgDb();
     console.log(`[STARTUP] PostgreSQL prêt en ${Date.now() - tSetupPg} ms`);
+    // Supervision CCD : connexion au PABX et enregistrement (instance lancée avec CCD_COLLECTEUR=1 uniquement)
+    require('./modules/ccd/ccd.collector').start().catch(e => console.error('[CCD] démarrage de la collecte :', e.message));
     try {
         const rhSync = await require('./shared/rh-api-sync').syncRhFromApi();
         console.log(`[STARTUP] Miroir RH synchronisé depuis l'API SEDIT RH : ${rhSync.agents} agents, ${rhSync.organisations} structures.`);
@@ -6982,6 +6984,7 @@ app.use('/api/dsi-dashboard', require('./modules/dsi-dashboard/dsi-dashboard.rou
 
 // Plan de sécurisation (suivi des chantiers cybersécurité, correspondance ReCyF / NIS2)
 app.use('/api/securisation', require('./modules/securisation/securisation.routes'));
+app.use('/api/ccd', require('./modules/ccd/ccd.routes'));
 
 // Cartographie du SI (vues applicative, flux, technique, physique, sécurité, documents) — reprise intégrale de Mercator
 app.use('/api/carto', require('./modules/carto/carto.routes'));
