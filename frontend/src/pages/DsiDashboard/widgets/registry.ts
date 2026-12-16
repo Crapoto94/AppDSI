@@ -83,6 +83,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 5, h: 3 },
   },
   {
+    key: 'tickets_hotline_per_agent',
+    label: 'Appels hotline par agent',
+    description: "Appels reçus par jour et par agent présent / par agent de hotline, semaine par semaine sur l'année (jours ouvrés, calendrier DSI)",
+    module: 'Tickets',
+    defaultSize: { w: 8, h: 4 },
+    minSize: { w: 5, h: 3 },
+  },
+  {
     key: 'tickets_escalades_non_qualifiees',
     label: 'Escalades sans qualification SSD',
     description: "Tickets escaladés sans qualification SSD ni appel tracé (depuis juin 2026) : total, par mois, par agent",

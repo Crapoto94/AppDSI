@@ -180,6 +180,155 @@ async function importWorkbook(buffer, { filename, username } = {}) {
     }
 }
 
+// ─── Jours ouvrés, présence et planning hotline (calendrier DSI) ─────────────
+const ymdOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const parseYmd = (s) => new Date(`${s}T12:00:00`);
+const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymdOf(d); };
+const mondayOf = (s) => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymdOf(d); };
+const round = (v, n = 2) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
+/** Numéro de semaine ISO (même règle que le calendrier DSI pour les semaines paires/impaires). */
+function isoWeek(s) {
+    const d = parseYmd(s);
+    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
+    const jan4 = new Date(d.getFullYear(), 0, 4, 12);
+    return 1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+}
+
+/** Jours fériés (français + jours saisis dans les fériés SLA) des années couvertes. */
+async function loadHolidays(fromYear, toYear) {
+    const { frenchHolidays } = require('./closures-per-agent.service');
+    const set = new Set();
+    for (let y = fromYear; y <= toYear; y++) frenchHolidays(y).forEach((d) => set.add(d));
+    const r = await pool.query(`SELECT to_char(holiday_date, 'YYYY-MM-DD') AS d FROM hub_tickets.sla_holidays`).catch(() => ({ rows: [] }));
+    r.rows.forEach((x) => set.add(x.d));
+    return set;
+}
+const isWorkday = (d, holidays) => { const wd = parseYmd(d).getDay(); return wd !== 0 && wd !== 6 && !holidays.has(d); };
+
+/**
+ * Agents de hotline par jour, d'après le calendrier DSI : permanences par défaut
+ * (jour de la semaine, semaines paires/impaires, matin/après-midi/journée) corrigées
+ * par les modifications ponctuelles (hotline_overrides). Une demi-journée vaut 0,5.
+ * Renvoie { since, byDay: Map(date → Map(username → fraction)) } ; `since` est la
+ * première date saisie dans le planning hotline : avant, l'information n'existe pas.
+ */
+async function loadHotlineSchedule(days) {
+    const empty = { since: null, byDay: new Map() };
+    if (!days.length) return empty;
+    let defaults, overrides, since;
+    try {
+        [defaults, overrides, since] = await Promise.all([
+            pool.query(`SELECT LOWER(agent_username) AS u, jour_semaine, semaine_type, periode FROM hub_calendrier.agents_hotline_defaults`),
+            pool.query(`SELECT LOWER(agent_username) AS u, to_char(date, 'YYYY-MM-DD') AS d, active, COALESCE(periode, '') AS periode
+                          FROM hub_calendrier.hotline_overrides WHERE date BETWEEN $1::date AND $2::date`, [days[0], days[days.length - 1]]),
+            pool.query(`SELECT to_char(MIN(date), 'YYYY-MM-DD') AS d FROM hub_calendrier.hotline_overrides`),
+        ]);
+    } catch (e) {
+        console.error('[Hotline] planning hotline du calendrier DSI :', e.message);
+        return empty;
+    }
+    const sinceDay = since.rows[0]?.d || null;
+    const ovByDay = new Map();
+    for (const o of overrides.rows) {
+        if (!ovByDay.has(o.d)) ovByDay.set(o.d, []);
+        ovByDay.get(o.d).push(o);
+    }
+    const frac = (p) => (p === 'matin' || p === 'apres-midi' ? 0.5 : 1);
+    const byDay = new Map();
+    for (const d of days) {
+        if (sinceDay && d < sinceDay) continue;
+        const dow = parseYmd(d).getDay();
+        const even = isoWeek(d) % 2 === 0;
+        const ovs = ovByDay.get(d) || [];
+        const ovKey = new Map(ovs.map((o) => [`${o.u}|${o.periode}`, o]));
+        const slots = new Set();
+        for (const r of defaults.rows) {
+            if (Number(r.jour_semaine) !== dow) continue;
+            if (!(r.semaine_type === 'les2' || (r.semaine_type === 'paire' && even) || (r.semaine_type === 'impaire' && !even))) continue;
+            const periode = r.periode === 'journee' ? '' : r.periode;
+            const ov = ovKey.get(`${r.u}|${periode}`);
+            if (ov && !ov.active) continue;
+            slots.add(`${r.u}|${periode}`);
+        }
+        for (const o of ovs) if (o.active) slots.add(`${o.u}|${o.periode}`);
+        const agents = new Map();
+        for (const k of slots) {
+            const [u, p] = k.split('|');
+            agents.set(u, Math.min(1, (agents.get(u) || 0) + frac(p)));
+        }
+        byDay.set(d, agents);
+    }
+    return { since: sinceDay, byDay };
+}
+
+const statsCache = new Map();
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Agents présents (groupe Support, équivalent journée, même règle que le KPI « tickets
+ * fermés par agent présent ») et agents de hotline effectivement présents, par jour ouvré.
+ */
+async function loadStaffing(days) {
+    if (!days.length) return { byDay: new Map(), hotlineSince: null };
+    const key = `${days[0]}|${days[days.length - 1]}|${days.length}`;
+    const hit = statsCache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+    const cpa = require('./closures-per-agent.service');
+    const from = days[0], to = days[days.length - 1];
+    const byDay = new Map();
+    let hotlineSince = null;
+    try {
+        const [data, schedule] = await Promise.all([cpa.loadData(from, to), loadHotlineSchedule(days)]);
+        const { supportSet, presence } = cpa.buildPresence(data, from, to);
+        hotlineSince = schedule.since;
+        for (const d of days) {
+            let present = 0;
+            for (const u of supportSet) present += presence(u, d);
+            const hl = schedule.byDay.get(d);
+            let hotline = null;
+            if (hl) {
+                // Un agent de hotline absent (congé, maladie…) n'a pas tenu la hotline.
+                hotline = 0;
+                for (const [u, f] of hl) hotline += Math.min(f, presence(u, d));
+            }
+            byDay.set(d, { present: round(present), hotline: hotline == null ? null : round(hotline) });
+        }
+    } catch (e) {
+        console.error('[Hotline] présence des agents :', e.message);
+    }
+    const value = { byDay, hotlineSince };
+    statsCache.set(key, { at: Date.now(), value });
+    return value;
+}
+
+/** Agrégat d'un ensemble de jours (sommes et moyennes pondérées). */
+function aggregate(rows) {
+    const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+    const wavg = (k, w) => {
+        let s = 0, n = 0;
+        for (const r of rows) if (r[k] != null && r[w]) { s += Number(r[k]) * r[w]; n += r[w]; }
+        return n ? s / n : null;
+    };
+    const received = sum('received'), served = sum('served');
+    // Ratios sur les seuls jours où l'effectif est connu et non nul.
+    const pRows = rows.filter((r) => r.present > 0);
+    const present = pRows.reduce((s, r) => s + r.present, 0);
+    const pReceived = pRows.reduce((s, r) => s + r.received, 0);
+    const hlRows = rows.filter((r) => r.hotline > 0);
+    const hotline = hlRows.reduce((s, r) => s + r.hotline, 0);
+    const hlReceived = hlRows.reduce((s, r) => s + r.received, 0);
+    return {
+        days: rows.length, received, served, abandoned: sum('abandoned'), redirected: sum('redirected'),
+        avg_talk: wavg('avg_talk', 'served') == null ? null : Math.round(wavg('avg_talk', 'served')),
+        avg_wait: wavg('avg_wait', 'received') == null ? null : Math.round(wavg('avg_wait', 'received')),
+        service_quality: round(wavg('service_quality', 'received'), 1),
+        present: round(present), hotline: hlRows.length ? round(hotline) : null, hotline_days: hlRows.length,
+        per_present: present > 0 ? round(pReceived / present, 1) : null,
+        // Ratio hotline calculé sur les seuls jours où le planning hotline est connu.
+        per_hotline: hotline > 0 ? round(hlReceived / hotline, 1) : null,
+    };
+}
+
 async function getStats({ from, to, pilot } = {}) {
     await ensureTables();
     const pilots = (await pool.query(
@@ -187,28 +336,41 @@ async function getStats({ from, to, pilot } = {}) {
                 to_char(MAX(day),'YYYY-MM-DD') AS last_day, COUNT(*)::int AS days
            FROM hub_tickets.hotline_daily GROUP BY pilot_number ORDER BY pilot_number`)).rows;
     const pilotNumber = pilot || (pilots[0] && pilots[0].pilot_number) || null;
-    const months = pilotNumber ? (await pool.query(
-        `SELECT to_char(date_trunc('month', day),'YYYY-MM') AS month,
-                COUNT(*)::int AS days, SUM(received)::int AS received, SUM(served)::int AS served,
-                SUM(abandoned)::int AS abandoned, SUM(redirected)::int AS redirected,
-                ROUND(SUM(avg_talk::numeric * served) / NULLIF(SUM(served) FILTER (WHERE avg_talk IS NOT NULL),0))::int AS avg_talk,
-                ROUND(SUM(avg_wait::numeric * received) / NULLIF(SUM(received) FILTER (WHERE avg_wait IS NOT NULL),0))::int AS avg_wait,
-                ROUND(SUM(service_quality * received) / NULLIF(SUM(received) FILTER (WHERE service_quality IS NOT NULL),0), 1)::float AS service_quality
-           FROM hub_tickets.hotline_daily WHERE pilot_number = $1
-          GROUP BY 1 ORDER BY 1`, [pilotNumber])).rows : [];
-    const params = [pilotNumber];
-    let where = 'pilot_number = $1';
-    if (from) { params.push(from); where += ` AND day >= $${params.length}`; }
-    if (to) { params.push(to); where += ` AND day <= $${params.length}`; }
-    const daily = pilotNumber ? (await pool.query(
-        `SELECT to_char(day,'YYYY-MM-DD') AS day, ${ALL_FIELDS.join(', ')}
-           FROM hub_tickets.hotline_daily WHERE ${where} ORDER BY day`, params)).rows
-        .map(r => ({ ...r, service_quality: r.service_quality == null ? null : Number(r.service_quality) })) : [];
     const imports = (await pool.query(
         `SELECT id, filename, pilot_name, pilot_number, to_char(period_from,'YYYY-MM-DD') AS period_from,
                 to_char(period_to,'YYYY-MM-DD') AS period_to, days_count, received_total, imported_by, imported_at
            FROM hub_tickets.hotline_imports ORDER BY imported_at DESC LIMIT 20`)).rows;
-    return { pilot: pilotNumber, pilots, months, daily, imports };
+    if (!pilotNumber) return { pilot: null, pilots, months: [], weeks: [], daily: [], imports, hotlineSince: null, year: new Date().getFullYear() };
+
+    // Tous les jours du pilote, week-ends et jours fériés exclus (appels hors ouverture de la hotline).
+    const all = (await pool.query(
+        `SELECT to_char(day,'YYYY-MM-DD') AS day, ${ALL_FIELDS.join(', ')}
+           FROM hub_tickets.hotline_daily WHERE pilot_number = $1 ORDER BY day`, [pilotNumber])).rows
+        .map(r => ({ ...r, service_quality: r.service_quality == null ? null : Number(r.service_quality) }));
+    const holidays = all.length ? await loadHolidays(+all[0].day.slice(0, 4), +all[all.length - 1].day.slice(0, 4)) : new Set();
+    const work = all.filter(r => isWorkday(r.day, holidays));
+
+    const staffing = await loadStaffing(work.map(r => r.day));
+    for (const r of work) {
+        const s = staffing.byDay.get(r.day) || { present: null, hotline: null };
+        r.present = s.present;
+        r.hotline = s.hotline;
+        r.per_present = r.present > 0 ? round(r.received / r.present, 1) : null;
+        r.per_hotline = r.hotline > 0 ? round(r.received / r.hotline, 1) : null;
+    }
+
+    const group = (keyFn) => {
+        const m = new Map();
+        for (const r of work) { const k = keyFn(r.day); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+        return m;
+    };
+    const months = [...group(d => d.slice(0, 7))].map(([month, rows]) => ({ month, ...aggregate(rows) }));
+    // Courbe hebdomadaire de l'année en cours (semaines commençant le lundi)
+    const year = new Date().getFullYear();
+    const weeks = [...group(mondayOf)].filter(([w]) => w.slice(0, 4) === String(year) || addDays(w, 4).slice(0, 4) === String(year))
+        .map(([week_start, rows]) => ({ week_start, week: isoWeek(week_start), ...aggregate(rows) }));
+    const daily = work.filter(r => (!from || r.day >= from) && (!to || r.day <= to));
+    return { pilot: pilotNumber, pilots, months, weeks, daily, imports, hotlineSince: staffing.hotlineSince, year };
 }
 
 module.exports = { parseWorkbook, importWorkbook, getStats, ensureTables };
