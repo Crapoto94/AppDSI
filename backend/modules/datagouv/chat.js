@@ -230,7 +230,7 @@ async function ask(body) {
         const cols = new Set([...f.map((x) => x.column), ...(forced?.filters?.length ? Object.values(territory.territoryColumns(resource.profile)).filter(Boolean) : [])]);
         return { ...p, filters: [...f, ...(p.filters || []).filter((x) => !cols.has(x.column))] };
     };
-    let plan, result, lastError = null;
+    let plan, result, lastError = null, usedVariant = null;
     for (let attempt = 0; attempt < 2; attempt++) {
         const previous = context.query && context.resource_id === resource.id && context.question ? { question: context.question, query: context.query } : null;
         plan = await buildQuery(question, ds, resource, sampleRows, lastError, previous, forced);
@@ -243,7 +243,7 @@ async function ask(body) {
             for (const variant of (!result.rows.length && forced?.alternatives) || []) {
                 const p2 = withForced(plan, variant);
                 const r2 = await mcp.query(resource.id, p2, resource.profile);
-                if (r2.rows.length) { plan = p2; result = r2; break; }
+                if (r2.rows.length) { plan = p2; result = r2; usedVariant = variant; break; }
             }
             if (result.rows.length || attempt === 1) break;
             lastError = 'aucune ligne ne correspond aux filtres (vérifie les valeurs, la casse, l’opérateur)';
@@ -252,7 +252,7 @@ async function ask(body) {
         }
     }
     lap('requete');
-    const terrInfo = terr ? { territory: terr, territory_label: territory.LABEL[terr], territory_filter: forced?.note || null, territory_warning: forced?.warning || null } : {};
+    const terrInfo = terr ? { territory: terr, territory_label: territory.LABEL[terr], territory_filter: usedVariant ? usedVariant.map((f) => `${f.column} ${f.op === 'contains' ? 'contient' : '='} ${Array.isArray(f.value) ? (f.value.length > 6 ? `${f.value.length} valeurs` : f.value.join(', ')) : f.value}`).join(' ; ') : forced?.note || null, territory_warning: forced?.warning || null } : {};
     const base = { ...terrInfo, dataset_note: datasetNote, dataset: ds, resource: { id: resource.id, title: resource.title, format: resource.format, url: resource.url }, resources: others, freshness: freshnessNote(ds, cat), catalog: cat, models, timings };
     if (plan.answerable === false) return { ...base, kind: 'message', message: plan.message || 'Ce fichier ne permet pas de répondre à la question.' };
     if (!result) return { ...base, kind: 'message', message: `La requête sur ce fichier a échoué (${lastError}). Reformulez la question ou choisissez un autre fichier du jeu.` };

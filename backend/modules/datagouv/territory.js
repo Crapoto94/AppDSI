@@ -77,10 +77,10 @@ function territoryColumns(prof) {
         if (!cols.code_commune && (f === 'code_commune' || nameIs(h, /^(code_?insee|insee|code_?commune|codgeo|com|code_?com|depcom|insee_?com)$/))) cols.code_commune = h;
         else if (!cols.code_postal && (f === 'code_postal' || nameIs(h, /^(code_?postal|cp|codepostal)$/))) cols.code_postal = h;
         else if (!cols.code_departement && (f === 'code_departement' || nameIs(h, /^(code_?dep(artement)?|dep|num_?dep|departement_?code)$/))) cols.code_departement = h;
-        else if (!cols.departement && (f === 'departement' || nameIs(h, /^(departement|nom_?departement|libelle_?departement|lib_?dep)$/))) cols.departement = h;
+        else if (!cols.departement && (f === 'departement' || nameIs(h, /^(departement|nom_?departement|libelle_?departement|lib_?dep|n_?dep|nom_?dep)$/))) cols.departement = h;
         else if (!cols.code_region && (f === 'code_region' || nameIs(h, /^(code_?reg(ion)?|reg)$/))) cols.code_region = h;
-        else if (!cols.region && (f === 'region' || nameIs(h, /^(region|nom_?region|libelle_?region|lib_?reg)$/))) cols.region = h;
-        else if (!cols.commune && (f === 'commune' || nameIs(h, /^(commune|nom_?commune|libelle_?commune|ville|nom_?com|lib_?com|localite)$/))) cols.commune = h;
+        else if (!cols.region && (f === 'region' || nameIs(h, /^(region|nom_?region|libelle_?region|lib_?reg|n_?reg|nom_?reg)$/))) cols.region = h;
+        else if (!cols.commune && (f === 'commune' || nameIs(h, /^(commune|nom_?commune|libelle_?commune|ville|nom_?com|lib_?com|localite|n_?com)$/))) cols.commune = h;
     }
     return cols;
 }
@@ -106,8 +106,21 @@ async function forcedFilters(territory, prof) {
             : 'Ce fichier n’a pas de colonne de commune : le filtre Ivry-sur-Seine n’a pas pu être appliqué.' };
     }
     const label = TERRITORIES[t].label;
-    if (t === 'idf' && c.code_region) return one(c.code_region, 'in', ['11', '011'], `${c.code_region} = 11`);
-    if (c.code_departement) return one(c.code_departement, 'in', [...deps, ...deps.map((d) => `0${d}`)], `${c.code_departement} = ${deps.join(', ')}`);
+    // Variantes essayées si le premier filtre ne renvoie rien : codes préfixés (« D94 », « R11 »), nom du département,
+    // puis liste des communes (code INSEE).
+    const fallbacks = async () => {
+        const alts = [];
+        if (c.code_departement) alts.push([{ column: c.code_departement, op: 'in', value: deps.map((d) => `D${d}`) }]);
+        if (c.departement) alts.push([{ column: c.departement, op: t === '94' ? 'contains' : 'in', value: t === '94' ? 'Val-de-Marne' : IDF_DEP_NOMS }]);
+        if (c.code_commune) {
+            const list = await communesOf(deps);
+            if (list) alts.push([{ column: c.code_commune, op: 'in', value: list.map((x) => x.code) }]);
+        }
+        return alts;
+    };
+    const withAlts = async (r, extra = []) => ({ ...r, alternatives: [...extra.map((v) => [{ column: r.column, op: r.filters[0].op, value: v }]), ...(await fallbacks())] });
+    if (t === 'idf' && c.code_region) return withAlts(one(c.code_region, 'in', ['11', '011'], `${c.code_region} = 11`), [['R11']]);
+    if (c.code_departement) return withAlts(one(c.code_departement, 'in', [...deps, ...deps.map((d) => `0${d}`)], `${c.code_departement} = ${deps.join(', ')}`));
     if (t === 'idf' && c.region) return one(c.region, 'contains', 'le-de-France', `${c.region} contient « Île-de-France »`, ['le de France', 'LE-DE-FRANCE']);
     if (c.departement) {
         const noms = t === '94' ? ['Val-de-Marne'] : IDF_DEP_NOMS;
