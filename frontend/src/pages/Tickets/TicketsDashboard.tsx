@@ -144,6 +144,12 @@ function generatePassword(): string {
 
 export default function TicketsDashboard() {
   const { user } = useAuth();
+  const userIdRef = useRef<number | string | undefined>(user?.id);
+  useEffect(() => { userIdRef.current = user?.id; }, [user?.id]);
+  const getCacheUserId = () => {
+    if (userIdRef.current) return userIdRef.current;
+    try { const u = JSON.parse(localStorage.getItem('user') || 'null'); return u?.id || 'anon'; } catch { return 'anon'; }
+  };
 
   const _initSnap = (() => {
     try { return JSON.parse(sessionStorage.getItem(FILTER_SESSION_KEY) || 'null'); } catch { return null; }
@@ -169,6 +175,7 @@ export default function TicketsDashboard() {
   const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'inbox' | 'live'>(initialView);
   const [tickets, setTickets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [revalidating, setRevalidating] = useState(false);
   const [stats, setStats] = useState<any>(null);
   const [dailyMetrics, setDailyMetrics] = useState<any>(null);
   const [durationBuckets, setDurationBuckets] = useState<{ age: number[]; waiting: number[] } | null>(null);
@@ -394,6 +401,8 @@ export default function TicketsDashboard() {
   const CACHE_TTL = 45_000;
   const statsCacheRef = useRef<{ key: string; data: any } | null>(null);
   const inflightLoadRef = useRef<string | null>(null);
+  const lastRevalidateRef = useRef<Record<string, number>>({});
+  const REVALIDATE_COOLDOWN = 5_000;
 
   const lastLoadArgsRef = useRef<any[]>([]);
   const loadData = useCallback(async (
@@ -414,7 +423,9 @@ export default function TicketsDashboard() {
     const requesterFilter: ActiveRequester = requesterEmail !== undefined
       ? (requesterEmail ? { email: requesterEmail, name: '', login: '' } : null)
       : activeRequesterRef.current;
-    if (!silent) setLoading(true);
+    // `loading` n'est activé qu'après dédoublonnement et seulement si on va
+    // réellement attendre le réseau. Un appel en doublon ne doit pas remettre
+    // la liste en "Chargement..." alors qu'une requête est déjà en vol.
     try {
       const token = localStorage.getItem('token');
       const params: Record<string, string> = { limit: String(limit), page: String(pageNum || page) };
@@ -526,38 +537,70 @@ export default function TicketsDashboard() {
         return sr.data;
       };
 
-      // Serve depuis le cache si disponible et récent, puis rafraîchit en arrière-plan.
-      const cached = resultCache.current.get(cacheKey);
-      if (!silent && cached && Date.now() - cached.ts < CACHE_TTL) {
+      const cacheUser = getCacheUserId();
+      const storageKey = `dsihub:tickets:list:v1:${cacheUser}:${cacheKey}`;
+      const legacyStorageKey = cacheUser !== 'anon' ? `dsihub:tickets:list:v1:anon:${cacheKey}` : null;
+      const readStored = () => {
+        try {
+          for (const k of [storageKey, legacyStorageKey].filter(Boolean) as string[]) {
+            const raw = sessionStorage.getItem(k);
+            if (!raw) continue;
+            const p = JSON.parse(raw);
+            if (p && Array.isArray(p.tickets)) return p;
+          }
+        } catch {}
+        return null;
+      };
+      const writeStored = (v: { tickets: any[]; total: number; totalPages: number; stats: any; ts: number }) => {
+        try {
+          sessionStorage.setItem(storageKey, JSON.stringify(v));
+          if (legacyStorageKey) sessionStorage.removeItem(legacyStorageKey);
+        } catch { /* quota / navigation privée */ }
+      };
+
+      // Serve depuis le cache mémoire (frais) ou sessionStorage (persisté), puis revalide en arrière-plan.
+      const memCached = resultCache.current.get(cacheKey);
+      const storedCached = (!silent && !memCached) ? readStored() : null;
+      const cached = (!silent && memCached && Date.now() - memCached.ts < CACHE_TTL) ? memCached : storedCached;
+      if (!silent && cached) {
         setTickets(cached.tickets);
         setTotal(cached.total);
         setTotalPages(cached.totalPages);
         setStats(cached.stats);
-        if (cached.stats) statsCacheRef.current = { key: statsQs, data: cached.stats };
         setLoading(false);
-        // Rafraîchissement silencieux en arrière-plan (ne refetch les stats que si leur clé a changé).
-        (async () => {
-          try {
-            const bgKey = `s:${cacheKey}`;
-            if (inflightLoadRef.current === bgKey) return;
-            inflightLoadRef.current = bgKey;
-            const [tr, statsData] = await Promise.all([
-              axios.get(`/api/tickets?lite=1&${qs}`, { headers: h }),
-              getStats(),
-            ]);
-            const lite = tr.data.data || [];
-            const enriched = await enrichWithDetails(lite);
-            const fresh = { tickets: enriched, total: tr.data.pagination?.total || 0, totalPages: tr.data.pagination?.totalPages || 1, stats: statsData, ts: Date.now() };
-            resultCache.current.set(cacheKey, fresh);
-            setTickets(fresh.tickets); setTotal(fresh.total); setTotalPages(fresh.totalPages); setStats(fresh.stats);
-          } catch { /* ignore background errors */ } finally {
-            if (inflightLoadRef.current?.endsWith(cacheKey)) inflightLoadRef.current = null;
-          }
-        })();
+        // Rafraîchissement silencieux en arrière-plan (revalidation serveur : affiche le cache, applique les nouveautés).
+        // Un reload peut déclencher 3 appels quasi simultanés (StrictMode + SSE/socket) :
+        // un cooldown évite de lancer 3 fois la même revalidation pour rien.
+        const bgKey = `s:${cacheKey}`;
+        const now = Date.now();
+        const last = lastRevalidateRef.current[cacheKey] || 0;
+        if (inflightLoadRef.current !== bgKey && now - last >= REVALIDATE_COOLDOWN) {
+          lastRevalidateRef.current[cacheKey] = now;
+          inflightLoadRef.current = bgKey;
+          setRevalidating(true);
+          (async () => {
+            try {
+              const [tr, statsData] = await Promise.all([
+                axios.get(`/api/tickets?lite=1&${qs}`, { headers: h }),
+                getStats(),
+              ]);
+              const lite = tr.data.data || [];
+              const enriched = await enrichWithDetails(lite);
+              const fresh = { tickets: enriched, total: tr.data.pagination?.total || 0, totalPages: tr.data.pagination?.totalPages || 1, stats: statsData, ts: Date.now() };
+              resultCache.current.set(cacheKey, fresh);
+              writeStored(fresh);
+              setTickets(fresh.tickets); setTotal(fresh.total); setTotalPages(fresh.totalPages); setStats(fresh.stats);
+            } catch { /* ignore background errors */ } finally {
+              if (inflightLoadRef.current === bgKey) inflightLoadRef.current = null;
+              setRevalidating(false);
+            }
+          })();
+        }
         return;
       }
 
       // 1ère passe : liste (toujours) + stats seulement si la clé stats a changé.
+      if (!silent) setLoading(true);
       const [ticketsRes, statsData] = await Promise.all([
         axios.get(`/api/tickets?lite=1&${qs}`, { headers: h }),
         getStats(),
@@ -577,6 +620,7 @@ export default function TicketsDashboard() {
 
       const fresh = { tickets: enriched, total: pag.total || 0, totalPages: pag.totalPages || 1, stats: statsData, ts: Date.now() };
       resultCache.current.set(cacheKey, fresh);
+      writeStored(fresh);
       inflightLoadRef.current = null;
     } catch (e: any) {
       console.error('Failed to load tickets:', e);
@@ -891,7 +935,20 @@ export default function TicketsDashboard() {
       setLiveTickerMsg(`🎫 Nouveau ticket #${payload?.glpi_id ?? ''} : ${payload?.title || ''}`.trim());
       silentReload();
     });
-    socket.on('ticket_updated', () => { resultCache.current.clear(); silentReload(); });
+    socket.on('ticket_updated', () => {
+      resultCache.current.clear();
+      try {
+        const prefixes = [
+          `dsihub:tickets:list:v1:${getCacheUserId()}:`,
+          'dsihub:tickets:list:v1:anon:',
+        ];
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const k = sessionStorage.key(i);
+          if (k && prefixes.some(p => k.startsWith(p))) sessionStorage.removeItem(k);
+        }
+      } catch {}
+      silentReload();
+    });
     return () => { socket.disconnect(); };
   }, []);
 
@@ -1948,6 +2005,13 @@ export default function TicketsDashboard() {
             </button>
           )}
         </div>
+
+        {revalidating && (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#64748b' }} aria-live="polite">
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#6366f1' }} />
+            Mise à jour en arrière-plan…
+          </span>
+        )}
 
         {/* ── Tri ── */}
         <select value={SORT_OPTIONS.findIndex(o => o.sortKey === sortKey && o.sortDir === sortDir)}
