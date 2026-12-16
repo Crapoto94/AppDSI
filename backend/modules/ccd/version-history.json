@@ -16,18 +16,6 @@
       }
     },
     {
-      "version": "0.1.1",
-      "date": "2026-12-16",
-      "commit": "62efcb4f",
-      "groups": {
-        "nouveautes": [],
-        "ameliorations": [
-          "Historique des versions du module"
-        ],
-        "corrections": []
-      }
-    },
-    {
       "version": "0.1.0",
       "date": "2026-12-16",
       "commit": "86a792d2",
