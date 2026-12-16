@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { ChevronDown, Headphones, RefreshCw, ScrollText, Settings } from 'lucide-react';
+import { BellRing, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Headphones, Hourglass, Pause, Phone, PhoneMissed, PhoneOff, RefreshCw, Route, ScrollText, Settings, TriangleAlert, Users } from 'lucide-react';
 import Header from '../../components/Header';
 import { useAuth } from '../../contexts/AuthContext';
 import Version from './Version';
@@ -12,47 +12,81 @@ const STYLE_ID = 'ccd-supervision-styles';
 const CSS = `
 .ccd { --card:#fff; --ink:#1d2430; --muted:#6b7585; --line:#e3e7ee; --libre:#1f9d55; --retrait:#d97706; --logoff:#9aa3b0;
   --connexion:#2563eb; --autre:#7c3aed; --ouvert:#1f9d55; --ferme:#c9a227; --bloque:#dc2626; color:var(--ink); font-size:14px; }
-.ccd .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--logoff); }
+.ccd .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--logoff); flex:none; }
 .ccd .dot.ok { background:#34d399; } .ccd .dot.ko { background:#f87171; } .ccd .dot.wait { background:#fbbf24; }
-.ccd .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
-.ccd .tab { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 14px; cursor:pointer; text-align:left; font:inherit; color:inherit; min-width:190px; }
+.ccd .pill { display:inline-flex; align-items:center; gap:3px; color:#fff; font-size:11px; font-weight:700; border-radius:999px; padding:1px 7px; }
+.ccd .pulse { animation:ccdpulse 1.2s ease-in-out infinite; } @keyframes ccdpulse { 50% { opacity:.55; } }
+.ccd .flash { animation:ccdflash 1s ease-in-out infinite; } @keyframes ccdflash { 50% { background:#fbbf24; color:#16202e; } }
+
+/* 1. Choix du centre de contact */
+.ccd .tabs { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; margin-bottom:14px; }
+.ccd .tab { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 14px; cursor:pointer; text-align:left; font:inherit; color:inherit; }
 .ccd .tab:hover { border-color:#b9c3d3; } .ccd .tab.active { border-color:#16202e; box-shadow:0 0 0 1px #16202e inset; }
 .ccd .t-name { font-weight:600; display:flex; align-items:center; gap:6px; }
 .ccd .t-count { font-size:12px; color:var(--muted); margin-top:2px; }
-.ccd .pill { display:inline-block; color:#fff; font-size:11px; font-weight:700; border-radius:999px; padding:1px 7px; }
-.ccd .pulse { animation:ccdpulse 1.2s ease-in-out infinite; } @keyframes ccdpulse { 50% { opacity:.55; } }
-.ccd .flash { animation:ccdflash 1s ease-in-out infinite; } @keyframes ccdflash { 50% { background:#fbbf24; color:#16202e; } }
-.ccd .pilots { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
-.ccd .pilot { display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--logoff); border-radius:8px; padding:6px 10px; font-size:13px; }
-.ccd .pilot.ouvert { border-left-color:var(--ouvert); } .ccd .pilot.ferme { border-left-color:var(--ferme); } .ccd .pilot.bloque { border-left-color:var(--bloque); }
-.ccd .p-state { font-size:12px; color:var(--muted); }
-.ccd .p-call { font-size:12px; color:var(--connexion); border-left:1px solid var(--line); padding-left:8px; } .ccd .p-call.ho { color:var(--retrait); font-weight:600; }
-.ccd .summary { display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }
-.ccd .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 14px; min-width:110px; }
-.ccd .kpi .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; } .ccd .kpi .l { font-size:12px; color:var(--muted); }
-.ccd .kpi.attente.on { border-color:var(--bloque); background:#fef2f2; }
-.ccd .kpi-group { display:flex; gap:10px; flex-wrap:wrap; align-items:stretch; padding:8px 10px 10px; border-radius:12px; }
-.ccd .kpi-group.live { background:#eef6ff; border:1px solid #cfe3fb; } .ccd .kpi-group.jour { background:#f6f3ee; border:1px solid #e7dfd2; }
-.ccd .kpi-title { width:100%; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#475569; display:flex; align-items:center; gap:6px; }
-.ccd .kpi-title .live-dot { width:7px; height:7px; border-radius:50%; background:#ef4444; animation:ccdpulse 1.2s ease-in-out infinite; } .ccd .kpi.attente.on .v { color:var(--bloque); }
-.ccd .agents { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
-.ccd .agent { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; border-top:4px solid var(--logoff); }
-.ccd .agent.libre { border-top-color:var(--libre); } .ccd .agent.retrait { border-top-color:var(--retrait); }
-.ccd .agent.connexion, .ccd .agent.comm { border-top-color:var(--connexion); } .ccd .agent.autre { border-top-color:var(--autre); }
-.ccd .agent.logoff { opacity:.62; }
-.ccd .a-name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ccd .a-poste { font-size:12px; color:var(--muted); }
-.ccd .badge { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; color:#fff; background:var(--logoff); margin-top:6px; }
+
+/* 2. En ce moment : le bloc prend la couleur de la situation */
+.ccd .live { border-radius:14px; border:1px solid #cfe3fb; background:#eef6ff; padding:12px; margin-bottom:16px; }
+.ccd .live.attente { border-color:#f5c26b; background:#fff8eb; }
+.ccd .live.urgence { border:2px solid var(--bloque); background:#fef2f2; box-shadow:0 0 0 4px rgba(220,38,38,.12); }
+.ccd .live-head { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; margin-bottom:10px; }
+.ccd .sec-t { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#475569; display:flex; align-items:center; gap:6px; }
+.ccd .live-dot { width:7px; height:7px; border-radius:50%; background:#ef4444; animation:ccdpulse 1.2s ease-in-out infinite; }
+.ccd .etat { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:#166534; }
+.ccd .etat.fige { color:#92400e; }
+.ccd .etat.attente { color:#92400e; font-size:15px; }
+.ccd .etat.urgence { color:#fff; background:var(--bloque); border-radius:10px; padding:8px 14px; font-size:18px; font-weight:700; flex:1 1 320px; }
+.ccd .etat small { font-size:13px; font-weight:500; opacity:.92; }
+.ccd .live-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(128px, 1fr)); gap:10px; }
+.ccd .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:0; }
+.ccd .kpi .v { font-size:26px; font-weight:600; line-height:1.15; font-variant-numeric:tabular-nums; } .ccd .kpi .l { font-size:12px; color:var(--muted); }
+.ccd .kpi.hero { grid-column:span 2; display:flex; align-items:center; gap:14px; }
+.ccd .kpi.hero .v { font-size:46px; font-weight:700; line-height:1; }
+.ccd .kpi.hero .l { font-size:14px; color:var(--ink); font-weight:600; } .ccd .kpi.hero .l small { display:block; font-size:12px; font-weight:400; color:var(--muted); }
+.ccd .kpi.hero.on { border-color:var(--bloque); background:#fff; } .ccd .kpi.hero.on .v { color:var(--bloque); }
+
+/* 3. Agents (colonne principale) + chiffres du jour et files (colonne latérale) */
+.ccd .cols { display:grid; grid-template-columns:minmax(0, 1fr); gap:16px; align-items:start; margin-bottom:16px; }
+@media (min-width:1100px) { .ccd .cols { grid-template-columns:minmax(0, 1fr) 360px; } }
+.ccd .rail { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); align-items:start; }
+.ccd .box { background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0; }
+.ccd .box h2 { font-size:14px; margin:0; padding:10px 12px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:7px; }
+.ccd .box-head { display:flex; align-items:center; gap:8px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; padding-right:12px; }
+.ccd .box-head h2 { border:none; margin-right:auto; } .ccd .box-head label { font-size:13px; color:var(--muted); display:flex; gap:6px; align-items:center; cursor:pointer; }
+.ccd .h-sub { font-weight:400; color:var(--muted); font-size:13px; }
+.ccd .agents { display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:10px; padding:12px; }
+.ccd .agent { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; border-left:5px solid var(--logoff); min-width:0; }
+.ccd .agent.libre { border-left-color:var(--libre); background:#f2fbf5; } .ccd .agent.retrait { border-left-color:var(--retrait); background:#fffaf0; }
+.ccd .agent.connexion, .ccd .agent.comm { border-left-color:var(--connexion); background:#f1f6ff; } .ccd .agent.autre { border-left-color:var(--autre); background:#f7f4ff; }
+.ccd .a-name { font-weight:600; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ccd .a-poste { font-size:12px; color:var(--muted); }
+.ccd .badge { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; color:#fff; background:var(--logoff); margin-top:6px; }
 .ccd .badge.libre { background:var(--libre); } .ccd .badge.retrait { background:var(--retrait); } .ccd .badge.connexion, .ccd .badge.comm { background:var(--connexion); }
 .ccd .badge.autre { background:var(--autre); } .ccd .badge.sonnerie { background:var(--connexion); animation:ccdpulse 1s ease-in-out infinite; }
 .ccd .a-since { font-size:12px; color:var(--muted); margin-top:4px; font-variant-numeric:tabular-nums; } .ccd .a-other { font-size:11px; color:var(--autre); margin-top:2px; }
-.ccd .box { background:var(--card); border:1px solid var(--line); border-radius:10px; }
-.ccd .box h2 { font-size:14px; margin:0; padding:10px 12px; border-bottom:1px solid var(--line); }
-.ccd .menu-wrap { position:relative; }
-.ccd .journal { position:absolute; right:0; top:calc(100% + 6px); width:380px; max-width:90vw; z-index:50; box-shadow:0 10px 30px rgba(15,23,42,.18); }
-.ccd .journal ul { list-style:none; margin:0; padding:4px 0; max-height:60vh; overflow:auto; }
-.ccd .journal li { padding:5px 12px; font-size:13px; display:flex; gap:8px; } .ccd .j-t { color:var(--muted); font-variant-numeric:tabular-nums; flex:none; }
-.ccd .appels { margin-top:16px; } .ccd .ap-head { display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--line); flex-wrap:wrap; padding-right:12px; }
-.ccd .ap-head h2 { border:none; margin-right:auto; } .ccd .ap-head label { font-size:13px; color:var(--muted); display:flex; gap:6px; align-items:center; cursor:pointer; }
+/* Déconnectés : une ligne repliable, puis des étiquettes compactes */
+.ccd .off { border-top:1px solid var(--line); }
+.ccd .off-toggle { display:flex; align-items:center; gap:6px; width:100%; background:#f8fafc; border:none; border-radius:0 0 10px 10px; padding:8px 12px; cursor:pointer; font:inherit; font-size:13px; color:var(--muted); text-align:left; }
+.ccd .off-toggle:hover { color:var(--ink); } .ccd .off.open .off-toggle { border-radius:0; }
+.ccd .off-list { display:flex; flex-wrap:wrap; gap:6px; padding:10px 12px 12px; }
+.ccd .off-chip { display:inline-flex; align-items:baseline; gap:6px; background:#f1f5f9; border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:12px; color:#475569; max-width:100%; }
+.ccd .off-chip b { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .ccd .off-chip span { color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+/* Chiffres du jour : une ligne par indicateur */
+.ccd .stat { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.ccd .stat:last-child { border-bottom:none; }
+.ccd .stat .l { font-size:13px; } .ccd .stat .l small { color:var(--muted); }
+.ccd .stat .v { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ccd .stat.main .v { font-size:26px; }
+/* Files et pilotes */
+.ccd .pilots { display:flex; flex-direction:column; gap:8px; padding:10px 12px 12px; }
+.ccd .pilot { border:1px solid var(--line); border-left:4px solid var(--logoff); border-radius:8px; padding:6px 10px; font-size:13px; }
+.ccd .pilot.ouvert { border-left-color:var(--ouvert); } .ccd .pilot.ferme { border-left-color:var(--ferme); } .ccd .pilot.bloque { border-left-color:var(--bloque); }
+.ccd .p-top { display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; }
+.ccd .p-state { font-size:12px; color:var(--muted); }
+.ccd .p-call { font-size:12px; color:var(--connexion); margin-top:3px; } .ccd .p-call.ho { color:var(--retrait); font-weight:600; }
+
+/* 4. Détail des appels */
+.ccd .tables { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap:16px; align-items:start; }
+.ccd .t-scroll { overflow-x:auto; }
 .ccd table { width:100%; border-collapse:collapse; font-size:13px; }
 .ccd th { text-align:left; font-weight:600; color:var(--muted); padding:7px 12px; border-bottom:1px solid var(--line); }
 .ccd td { padding:7px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -60,6 +94,11 @@ const CSS = `
 .ccd .motif { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; color:#fff; background:var(--logoff); }
 .ccd .motif.ferme { background:var(--ferme); } .ccd .motif.bloque, .ccd .motif.perdu_file { background:var(--bloque); } .ccd .motif.dissuasion { background:var(--retrait); }
 .ccd .motif.non_distribue { background:var(--autre); } .ccd .motif.distribue { background:var(--libre); }
+
+.ccd .menu-wrap { position:relative; }
+.ccd .journal { position:absolute; right:0; top:calc(100% + 6px); width:380px; max-width:90vw; z-index:50; box-shadow:0 10px 30px rgba(15,23,42,.18); }
+.ccd .journal ul { list-style:none; margin:0; padding:4px 0; max-height:60vh; overflow:auto; }
+.ccd .journal li { padding:5px 12px; font-size:13px; display:flex; gap:8px; } .ccd .j-t { color:var(--muted); font-variant-numeric:tabular-nums; flex:none; }
 .ccd .empty { color:var(--muted); padding:30px; text-align:center; }
 .ccd .note { font-size:12px; color:var(--muted); margin-top:18px; }
 `;
@@ -89,11 +128,13 @@ export default function SupervisionCcd() {
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
 
   useEffect(() => {
-    if (document.getElementById(STYLE_ID)) return;
-    const s = document.createElement('style');
-    s.id = STYLE_ID;
-    s.textContent = CSS;
-    document.head.appendChild(s);
+    let s = document.getElementById(STYLE_ID);
+    if (!s) {
+      s = document.createElement('style');
+      s.id = STYLE_ID;
+      document.head.appendChild(s);
+    }
+    if (s.textContent !== CSS) s.textContent = CSS;
   }, []);
 
   const load = useCallback(async () => {
@@ -160,7 +201,7 @@ export default function SupervisionCcd() {
   const page = (body: React.ReactNode) => (
     <div style={{ minHeight: '100vh', background: '#f4f6f9' }}>
       <Header />
-      <main className="ccd" style={{ maxWidth: 1400, margin: '0 auto', padding: '16px 20px 32px' }}>{body}</main>
+      <main className="ccd" style={{ maxWidth: 1800, margin: '0 auto', padding: '16px 20px 32px' }}>{body}</main>
     </div>
   );
 
@@ -211,7 +252,16 @@ export default function SupervisionCcd() {
   const fmtS = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')}` : `${sec} s`);
   const hoList = appelsOf(g, x => apDistrib || x.horsOuverture);
   const rank = (a: Any) => (a.appel ? (a.appel.etat === 'postappel' ? 1.8 : 1.5) : ORDER[a.etat] ?? 5);
-  const list = members.filter((a: Any) => !hideOff || a.etat !== 'logoff').sort((a: Any, b: Any) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr'));
+  const tri = (a: Any, b: Any) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr');
+  // Même filtre qu'avant (« Masquer les déconnectés » porte sur l'état Log Off) : les déconnectés sont simplement regroupés à part
+  const actifs = members.filter((a: Any) => a.etat !== 'logoff').sort(tri);
+  const offs = members.filter((a: Any) => a.etat === 'logoff').sort((a: Any, b: Any) => a.name.localeCompare(b.name, 'fr'));
+  const toggleOff = (v: boolean) => { setHideOff(v); localStorage.setItem('ccd.hideOff', v ? '1' : '0'); };
+  // Urgence = même règle que l'alerte de /tickets : un appel attend (en file ou sur un pilote bloqué) et aucun poste n'est libre sur ce centre
+  const libresCentre = members.filter((a: Any) => a.etat === 'libre' && !a.appel && a.groupe === g.id).length;
+  const nDebord = pil.filter((p: Any) => p.etat === 'bloque').reduce((n: number, p: Any) => n + (p.enCours || 0), 0);
+  const nAttente = att.n + nDebord;
+  const niveau = fige ? '' : libresCentre === 0 && nAttente > 0 ? 'urgence' : att.n > 0 ? 'attente' : '';
   const gName = (id: number) => (data.groupes.find((x: Any) => x.id === id) || {}).name;
   const ids = new Set([g.id, ...g.membres, ...pil.map((p: Any) => p.id)]);
   const ev = data.events.filter((e: Any) => (e.ids || [e.id]).some((i: number) => ids.has(i))).slice(0, 60);
@@ -224,7 +274,7 @@ export default function SupervisionCcd() {
         <div className="box journal"><h2>Journal — {g.name}</h2>
           <ul>{ev.length ? ev.map((e: Any, i: number) => (
             <li key={i}><span className="j-t">{heure(e.ts)}</span>
-              {e.kind === 'appel' ? <span>📞 Appel sur {e.name}{e.detail ? <> → <b>{e.detail}</b></> : null}</span> : <span>{e.name} → <b>{label(e.etat)}</b></span>}
+              {e.kind === 'appel' ? <span><Phone size={12} style={{ verticalAlign: '-1px' }} /> Appel sur {e.name}{e.detail ? <> → <b>{e.detail}</b></> : null}</span> : <span>{e.name} → <b>{label(e.etat)}</b></span>}
             </li>)) : <li className="empty">Aucun changement</li>}
           </ul>
         </div>
@@ -232,9 +282,28 @@ export default function SupervisionCcd() {
     </div>
   );
 
+  const agentCard = (a: Any) => {
+    const st = a.appel ? a.appel.etat : a.etat;
+    const since = a.appel ? a.appel.depuis : a.depuis;
+    const k = a.appel ? (st === 'postappel' ? 'retrait' : 'comm') : cls(a.etat);
+    return (
+      <div key={a.id} className={`agent ${k}`} title={`${a.name} — poste ${a.poste}${a.appel && a.appel.callId ? ' — appel n° ' + a.appel.callId : ''}`}>
+        <div className="a-name">{a.name}</div>
+        <div className="a-poste">Poste {a.poste || '—'}</div>
+        <span className={`badge ${a.appel ? (st === 'sonnerie' ? 'sonnerie' : st === 'postappel' ? 'retrait' : 'comm') : k}`}>
+          {a.appel ? (st === 'sonnerie' ? <><BellRing size={12} /> Sonnerie</> : st === 'postappel' ? <><Pause size={12} /> Post-appel</> : <><Phone size={12} /> En communication</>) : label(a.etat)}
+        </span>
+        <div className="a-since">{since ? <>depuis {duree(since)} <span title={jourHeure(since)}>({jourHeure(since)})</span></> : null}</div>
+        {a.etat !== 'logoff' && a.groupe && a.groupe !== g.id && <div className="a-other">connecté sur {gName(a.groupe) || '#' + a.groupe}</div>}
+      </div>
+    );
+  };
+
   return page(<>
     {head(journalMenu)}
     {settingsPanel}
+
+    {/* 1. Centre de contact : tout ce qui suit ne concerne que le centre choisi */}
     <div className="tabs">
       {groups.map((gr: Any) => {
         const m = gr.membres.map((id: number) => agentsById[id]).filter(Boolean);
@@ -250,9 +319,9 @@ export default function SupervisionCcd() {
             <div className="t-name">
               <span className={`dot ${gr.etat === 'disponible' ? 'ok' : gr.etat === 'indisponible' ? 'ko' : ''}`} />{gr.name}
               <span style={{ flex: 1 }} />
-              {na > 0 && <span className="pill pulse" style={{ background: 'var(--bloque)' }} title="Appels en file d'attente en ce moment">⏳ {na}</span>}
-              {np > 0 && <span className="pill" style={{ background: '#7c2d12' }} title="Appels perdus en file aujourd'hui (l'appelant a raccroché en attendant)">📉 {np}</span>}
-              {ho.length > 0 && <span className={`pill ${ho.some(isNew) ? 'flash' : ''}`} style={{ background: '#dc2626' }} title="Appels hors ouverture aujourd'hui pour ce centre de contact">📵 {ho.length}</span>}
+              {na > 0 && <span className="pill pulse" style={{ background: 'var(--bloque)' }} title="Appels en file d'attente en ce moment"><Hourglass size={11} /> {na}</span>}
+              {np > 0 && <span className="pill" style={{ background: '#7c2d12' }} title="Appels perdus en file aujourd'hui (l'appelant a raccroché en attendant)"><PhoneMissed size={11} /> {np}</span>}
+              {ho.length > 0 && <span className={`pill ${ho.some(isNew) ? 'flash' : ''}`} style={{ background: '#dc2626' }} title="Appels hors ouverture aujourd'hui pour ce centre de contact"><PhoneOff size={11} /> {ho.length}</span>}
             </div>
             <div className="t-count"><b style={{ color: 'var(--libre)' }}>{libres}</b> libre{libres > 1 ? 's' : ''} · {comm > 0 && <><b style={{ color: 'var(--connexion)' }}>{comm}</b> en comm. · </>}{co} connecté{co > 1 ? 's' : ''} / {m.length}</div>
           </button>
@@ -260,96 +329,146 @@ export default function SupervisionCcd() {
       })}
     </div>
 
-    <div className="pilots">
-      {pil.map((p: Any) => {
-        const dc = p.dernierAppel;
-        const dest = dc && dc.names.length > 1 ? dc.names[dc.names.length - 1] : null;
-        const issue = !dc ? '' : dc.motif === 'distribue' ? `distribué → ${dest || ''}`
-          : dc.motif === 'dissuasion' ? `${dest || 'dissuasion'} (message de fermeture)`
-          : `non décroché (${(MOTIF[dc.motif] || dc.motif).toLowerCase()})`;
-        return (
-          <div key={p.id} className={`pilot ${p.etat || ''}`} title={p.depuis ? 'Depuis ' + jourHeure(p.depuis) : 'Inchangé depuis minuit'}>
-            <b>{p.name}</b><span className="p-state">{label(p.etat)}{p.depuis ? ' · ' + duree(p.depuis) : ''}</span>
-            {p.enCours > 0 && <span className="pill pulse" style={{ background: 'var(--connexion)', fontSize: 12 }} title="Appels présents sur le pilote, pas encore en file">📞 {p.enCours} appel{p.enCours > 1 ? 's' : ''} {p.etat === 'bloque' ? 'en débordement' : p.etat === 'ferme' ? 'sur message de fermeture' : "à l'accueil"}</span>}
-            {dc && <span className={`p-call ${dc.horsOuverture ? 'ho' : ''}`} title={dc.names.join(' → ')}>dernier appel {heure(dc.ts)} → {issue}</span>}
+    {/* 2. En ce moment : la situation d'urgence colore tout le bloc */}
+    <section className={`live ${niveau}`} aria-live="polite">
+      <div className="live-head">
+        <div className="sec-t"><span className="live-dot" /> En ce moment — {g.name}</div>
+        {fige ? (
+          <div className="etat fige"><TriangleAlert size={16} /> Données figées : l'état ci-dessous n'est plus à jour</div>
+        ) : niveau === 'urgence' ? (
+          <div className="etat urgence pulse" role="alert">
+            <TriangleAlert size={22} style={{ flex: 'none' }} />
+            <span>{nAttente} appel{nAttente > 1 ? 's' : ''} en attente — aucun agent libre
+              <small>{att.n > 0 && <> · {att.n} en file d'attente{att.depuis ? ' depuis ' + duree(att.depuis) : ''}</>}{nDebord > 0 && <> · {nDebord} en débordement</>}</small>
+            </span>
           </div>
-        );
-      })}
-      {att.files.map((f: Any) => (
-        <div key={f.id} className="pilot bloque"><b>{f.name}</b>
-          <span className="pill pulse" style={{ background: 'var(--bloque)', fontSize: 12 }}>⏳ {f.attente} en attente{f.attenteDepuis ? ' · ' + duree(f.attenteDepuis) : ''}</span>
+        ) : niveau === 'attente' ? (
+          <div className="etat attente"><Hourglass size={18} /> {att.n} appel{att.n > 1 ? 's' : ''} en file d'attente{att.depuis ? ' depuis ' + duree(att.depuis) : ''} <small>· {libresCentre} agent{libresCentre > 1 ? 's' : ''} libre{libresCentre > 1 ? 's' : ''}</small></div>
+        ) : (
+          <div className="etat"><CircleCheck size={16} /> Aucun appel en attente</div>
+        )}
+        {att.files.map((f: Any) => (
+          <span key={f.id} className="pill pulse" style={{ background: 'var(--bloque)', fontSize: 12, padding: '2px 9px' }} title="File d'attente">
+            <Hourglass size={12} /> {f.name} : {f.attente} en attente{f.attenteDepuis ? ' · ' + duree(f.attenteDepuis) : ''}
+          </span>
+        ))}
+      </div>
+      <div className="live-grid">
+        <div className={`kpi hero ${att.n ? 'on' : ''}`} title="Appels en file d'attente en ce moment pour ce centre de contact">
+          <div className={`v ${att.n ? 'pulse' : ''}`}>{att.n}</div>
+          <div className="l">En file d'attente<small>{att.n && att.depuis ? 'depuis ' + duree(att.depuis) : 'en ce moment'}</small></div>
         </div>
-      ))}
-    </div>
-
-    <div className="summary">
-      <div className="kpi-group live">
-      <div className="kpi-title"><span className="live-dot" /> En ce moment</div>
-      <div className={`kpi attente ${att.n ? 'on' : ''}`} title="Appels en file d'attente en ce moment pour ce centre de contact"><div className={`v ${att.n ? 'pulse' : ''}`}>{att.n}</div><div className="l">En file d'attente{att.n && att.depuis ? ' · ' + duree(att.depuis) : ''}</div></div>
-      <div className="kpi"><div className="v" style={{ color: 'var(--libre)' }}>{count('libre')}</div><div className="l">Libres</div></div>
-      <div className="kpi"><div className="v" style={{ color: 'var(--connexion)' }}>{nComm}</div><div className="l">En communication</div></div>
-      <div className="kpi"><div className="v" style={{ color: 'var(--retrait)' }}>{nPost}</div><div className="l">Post-appel</div></div>
-      <div className="kpi"><div className="v" style={{ color: 'var(--retrait)' }}>{count('retrait')}</div><div className="l">En retrait</div></div>
-      <div className="kpi"><div className="v" style={{ color: 'var(--logoff)' }}>{count('logoff')}</div><div className="l">Déconnectés</div></div>
-      <div className="kpi"><div className="v">{members.length}</div><div className="l">Agents du groupe</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--libre)' }}>{count('libre')}</div><div className="l">Libres</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--connexion)' }}>{nComm}</div><div className="l">En communication</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--retrait)' }}>{nPost}</div><div className="l">Post-appel</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--retrait)' }}>{count('retrait')}</div><div className="l">En retrait</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--logoff)' }}>{count('logoff')}</div><div className="l">Déconnectés</div></div>
+        <div className="kpi"><div className="v">{members.length}</div><div className="l">Agents du groupe</div></div>
       </div>
-      <div className="kpi-group jour">
-      <div className="kpi-title">Aujourd'hui — {g.name}</div>
-      <div className="kpi" title="Appels arrivés sur les pilotes de ce centre de contact depuis minuit"><div className="v">{jour.length}</div><div className="l">Appels</div></div>
-      <div className="kpi" title={durees.length ? `Du décroché au raccroché, sur ${durees.length} appel(s) dont la durée a été mesurée en direct` : "Aucune durée mesurée : la collecte ne tournait pas pendant les appels"}><div className="v">{dureeMoy == null ? '—' : fmtS(dureeMoy)}</div><div className="l">Durée moyenne{durees.length ? ` (${durees.length})` : ''}</div></div>
-      <div className="kpi" title="Appels pris par aucun agent : perdus en file, débordement, fermeture, dissuasion, raccrochés avant la file"><div className="v" style={{ color: 'var(--bloque)' }}>{nonRepondus}</div><div className="l">Non répondus</div></div>
-      <div className="kpi" title="Appels arrivés quand le pilote était bloqué (plus d'agent disponible) ou passés par un pilote de débordement"><div className="v" style={{ color: 'var(--retrait)' }}>{debordement}</div><div className="l">En débordement</div></div>
-      <div className="kpi" title="L'appelant a raccroché dans la file avant d'être pris"><div className="v" style={{ color: '#7c2d12' }}>{perdus.length}</div><div className="l">Perdus en file</div></div>
-      </div>
-      <label style={{ marginLeft: 'auto', fontSize: 13, color: '#6b7585', display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
-        <input type="checkbox" checked={hideOff} onChange={e => { setHideOff(e.target.checked); localStorage.setItem('ccd.hideOff', e.target.checked ? '1' : '0'); }} /> Masquer les déconnectés
-      </label>
-    </div>
-
-      <div className="agents">
-        {list.length ? list.map((a: Any) => {
-          const st = a.appel ? a.appel.etat : a.etat;
-          const since = a.appel ? a.appel.depuis : a.depuis;
-          const k = a.appel ? (st === 'postappel' ? 'retrait' : 'comm') : cls(a.etat);
-          return (
-            <div key={a.id} className={`agent ${k}`} title={`${a.name} — poste ${a.poste}${a.appel && a.appel.callId ? ' — appel n° ' + a.appel.callId : ''}`}>
-              <div className="a-name">{a.name}</div>
-              <div className="a-poste">Poste {a.poste || '—'}</div>
-              <span className={`badge ${a.appel ? (st === 'sonnerie' ? 'sonnerie' : st === 'postappel' ? 'retrait' : 'comm') : k}`}>
-                {a.appel ? (st === 'sonnerie' ? '🔔 Sonnerie' : st === 'postappel' ? '⏸ Post-appel' : '📞 En communication') : label(a.etat)}
-              </span>
-              <div className="a-since">{since ? <>depuis {duree(since)} <span title={jourHeure(since)}>({jourHeure(since)})</span></> : null}</div>
-              {a.etat !== 'logoff' && a.groupe && a.groupe !== g.id && <div className="a-other">connecté sur {gName(a.groupe) || '#' + a.groupe}</div>}
-            </div>
-          );
-        }) : <div className="empty">Aucun agent à afficher.</div>}
-      </div>
-
-    <section className="box appels">
-      <div className="ap-head"><h2>📉 Appels perdus en file — {g.name} · {perdus.length} aujourd'hui</h2></div>
-      <table><thead><tr><th>Heure</th><th>File d'attente</th><th>Attente avant de raccrocher</th><th>Appelant</th></tr></thead>
-        <tbody>{perdus.length ? perdus.map((x: Any) => (
-          <tr key={x.callId} className={isNew(x) ? 'new' : ''}>
-            <td>{heure(x.ts)}</td><td>{x.names.slice(1).join(' → ') || '—'}</td>
-            <td title={x.attente ? (x.attente.approx ? 'Plusieurs appels attendaient : durée du plus ancien' : 'Mesurée en direct') : "La supervision ne tournait pas pendant l'attente"}>{fmtAttente(x.attente)}</td>
-            <td>{x.appelant || 'non transmis'}</td>
-          </tr>)) : <tr><td colSpan={4} className="empty">Aucun appel perdu en file aujourd'hui</td></tr>}
-        </tbody></table>
     </section>
 
-    <section className="box appels">
-      <div className="ap-head">
-        <h2>📵 Appels hors ouverture — {g.name} · {hoList.length} aujourd'hui</h2>
-        <label><input type="checkbox" checked={apDistrib} onChange={e => setApDistrib(e.target.checked)} /> Inclure les autres appels</label>
+    <div className="cols">
+      {/* 3. Agents : les actifs en cartes, les déconnectés en une ligne repliable */}
+      <section className="box">
+        <div className="box-head">
+          <h2><Users size={16} /> Agents — {g.name} <span className="h-sub">· {actifs.length} actif{actifs.length > 1 ? 's' : ''} sur {members.length}</span></h2>
+          <label><input type="checkbox" checked={hideOff} onChange={e => toggleOff(e.target.checked)} /> Masquer les déconnectés</label>
+        </div>
+        {actifs.length ? <div className="agents">{actifs.map(agentCard)}</div>
+          : <div className="empty">{members.length ? 'Aucun agent connecté.' : 'Aucun agent à afficher.'}</div>}
+        {offs.length > 0 && (
+          <div className={`off ${hideOff ? '' : 'open'}`}>
+            <button type="button" className="off-toggle" onClick={() => toggleOff(!hideOff)} aria-expanded={!hideOff} title={hideOff ? 'Afficher les agents déconnectés' : 'Masquer les agents déconnectés'}>
+              {hideOff ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+              <span className="dot" /> <b>{offs.length}</b> déconnecté{offs.length > 1 ? 's' : ''}{hideOff ? ` (masqué${offs.length > 1 ? 's' : ''})` : ''}
+            </button>
+            {!hideOff && (
+              <div className="off-list">
+                {offs.map((a: Any) => (
+                  <span key={a.id} className="off-chip" title={`${a.name} — poste ${a.poste || '—'} — ${label(a.etat)}${a.depuis ? ' depuis ' + jourHeure(a.depuis) : ''}`}>
+                    <b>{a.name}</b><span>{a.poste ? `poste ${a.poste}` : ''}{a.poste && a.depuis ? ' · ' : ''}{a.depuis ? duree(a.depuis) : ''}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <div className="rail">
+        {/* 4. Chiffres du jour, pour ce centre de contact uniquement */}
+        <section className="box">
+          <h2><CalendarDays size={16} /> Aujourd'hui — {g.name}</h2>
+          <div className="stat main" title="Appels arrivés sur les pilotes de ce centre de contact depuis minuit"><span className="l">Appels</span><span className="v">{jour.length}</span></div>
+          <div className="stat" title={durees.length ? `Du décroché au raccroché, sur ${durees.length} appel(s) dont la durée a été mesurée en direct` : "Aucune durée mesurée : la collecte ne tournait pas pendant les appels"}><span className="l">Durée moyenne{durees.length ? <small> ({durees.length})</small> : null}</span><span className="v">{dureeMoy == null ? '—' : fmtS(dureeMoy)}</span></div>
+          <div className="stat" title="Appels pris par aucun agent : perdus en file, débordement, fermeture, dissuasion, raccrochés avant la file"><span className="l">Non répondus</span><span className="v" style={{ color: 'var(--bloque)' }}>{nonRepondus}</span></div>
+          <div className="stat" title="Appels arrivés quand le pilote était bloqué (plus d'agent disponible) ou passés par un pilote de débordement"><span className="l">En débordement</span><span className="v" style={{ color: 'var(--retrait)' }}>{debordement}</span></div>
+          <div className="stat" title="L'appelant a raccroché dans la file avant d'être pris"><span className="l">Perdus en file</span><span className="v" style={{ color: '#7c2d12' }}>{perdus.length}</span></div>
+        </section>
+
+        {/* 5. Files et pilotes du centre */}
+        <section className="box">
+          <h2><Route size={16} /> Files et pilotes</h2>
+          <div className="pilots">
+            {pil.map((p: Any) => {
+              const dc = p.dernierAppel;
+              const dest = dc && dc.names.length > 1 ? dc.names[dc.names.length - 1] : null;
+              const issue = !dc ? '' : dc.motif === 'distribue' ? `distribué → ${dest || ''}`
+                : dc.motif === 'dissuasion' ? `${dest || 'dissuasion'} (message de fermeture)`
+                : `non décroché (${(MOTIF[dc.motif] || dc.motif).toLowerCase()})`;
+              return (
+                <div key={p.id} className={`pilot ${p.etat || ''}`} title={p.depuis ? 'Depuis ' + jourHeure(p.depuis) : 'Inchangé depuis minuit'}>
+                  <div className="p-top">
+                    <b>{p.name}</b><span className="p-state">{label(p.etat)}{p.depuis ? ' · ' + duree(p.depuis) : ''}</span>
+                    {p.enCours > 0 && <span className="pill pulse" style={{ background: 'var(--connexion)', fontSize: 12 }} title="Appels présents sur le pilote, pas encore en file"><Phone size={11} /> {p.enCours} appel{p.enCours > 1 ? 's' : ''} {p.etat === 'bloque' ? 'en débordement' : p.etat === 'ferme' ? 'sur message de fermeture' : "à l'accueil"}</span>}
+                  </div>
+                  {dc && <div className={`p-call ${dc.horsOuverture ? 'ho' : ''}`} title={dc.names.join(' → ')}>dernier appel {heure(dc.ts)} → {issue}</div>}
+                </div>
+              );
+            })}
+            {att.files.map((f: Any) => (
+              <div key={f.id} className="pilot bloque"><div className="p-top"><b>{f.name}</b>
+                <span className="pill pulse" style={{ background: 'var(--bloque)', fontSize: 12 }}><Hourglass size={11} /> {f.attente} en attente{f.attenteDepuis ? ' · ' + duree(f.attenteDepuis) : ''}</span>
+              </div></div>
+            ))}
+            {!pil.length && !att.files.length && <div className="empty" style={{ padding: 12 }}>Aucun pilote.</div>}
+          </div>
+        </section>
       </div>
-      <table><thead><tr><th>Heure</th><th>Service appelé</th><th>Parcours</th><th>Motif</th><th>Appelant</th></tr></thead>
-        <tbody>{hoList.length ? hoList.map((x: Any) => (
-          <tr key={x.callId} className={isNew(x) ? 'new' : ''}>
-            <td>{heure(x.ts)}</td><td><b>{x.piloteNom}</b></td><td>{x.names.slice(1).join(' → ') || '—'}</td>
-            <td><span className={`motif ${x.motif}`}>{MOTIF[x.motif] || x.motif}</span></td><td>{x.appelant || 'non transmis'}</td>
-          </tr>)) : <tr><td colSpan={5} className="empty">Aucun appel hors ouverture aujourd'hui</td></tr>}
-        </tbody></table>
-    </section>
+    </div>
+
+    {/* 6. Détail des appels du jour */}
+    <div className="tables">
+      <section className="box">
+        <div className="box-head"><h2><PhoneMissed size={16} /> Appels perdus en file — {g.name} <span className="h-sub">· {perdus.length} aujourd'hui</span></h2></div>
+        <div className="t-scroll">
+          <table><thead><tr><th>Heure</th><th>File d'attente</th><th>Attente avant de raccrocher</th><th>Appelant</th></tr></thead>
+            <tbody>{perdus.length ? perdus.map((x: Any) => (
+              <tr key={x.callId} className={isNew(x) ? 'new' : ''}>
+                <td>{heure(x.ts)}</td><td>{x.names.slice(1).join(' → ') || '—'}</td>
+                <td title={x.attente ? (x.attente.approx ? 'Plusieurs appels attendaient : durée du plus ancien' : 'Mesurée en direct') : "La supervision ne tournait pas pendant l'attente"}>{fmtAttente(x.attente)}</td>
+                <td>{x.appelant || 'non transmis'}</td>
+              </tr>)) : <tr><td colSpan={4} className="empty">Aucun appel perdu en file aujourd'hui</td></tr>}
+            </tbody></table>
+        </div>
+      </section>
+
+      <section className="box">
+        <div className="box-head">
+          <h2><PhoneOff size={16} /> Appels hors ouverture — {g.name} <span className="h-sub">· {hoList.length} aujourd'hui</span></h2>
+          <label><input type="checkbox" checked={apDistrib} onChange={e => setApDistrib(e.target.checked)} /> Inclure les autres appels</label>
+        </div>
+        <div className="t-scroll">
+          <table><thead><tr><th>Heure</th><th>Service appelé</th><th>Parcours</th><th>Motif</th><th>Appelant</th></tr></thead>
+            <tbody>{hoList.length ? hoList.map((x: Any) => (
+              <tr key={x.callId} className={isNew(x) ? 'new' : ''}>
+                <td>{heure(x.ts)}</td><td><b>{x.piloteNom}</b></td><td>{x.names.slice(1).join(' → ') || '—'}</td>
+                <td><span className={`motif ${x.motif}`}>{MOTIF[x.motif] || x.motif}</span></td><td>{x.appelant || 'non transmis'}</td>
+              </tr>)) : <tr><td colSpan={5} className="empty">Aucun appel hors ouverture aujourd'hui</td></tr>}
+            </tbody></table>
+        </div>
+      </section>
+    </div>
 
     <div className="note">
       Lecture seule : supervision temps réel du PABX (port 2538), enregistrée dans la base pour les statistiques. Les heures sont celles du PABX.
