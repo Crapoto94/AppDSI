@@ -1,0 +1,19 @@
+{
+  "module": "ccd",
+  "version": "0.1.0",
+  "date": "2026-12-16",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-16",
+      "commit": "86a792d2",
+      "groups": {
+        "nouveautes": [
+          "Supervision du centre de contacts Alcatel dans le DSIHUB, enregistrée pour les statistiques"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}
