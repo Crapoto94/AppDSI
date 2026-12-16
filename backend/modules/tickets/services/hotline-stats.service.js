@@ -348,6 +348,12 @@ function aggregate(rows) {
         per_present: present > 0 ? round(pReceived / present, 1) : null,
         // Ratio hotline calculé sur les seuls jours où le planning hotline est connu.
         per_hotline: hotline > 0 ? round(hlReceived / hotline, 1) : null,
+        // Temps d'appel cumulé (secondes de conversation) : total, moyenne par jour ouvré, et par technicien
+        // SSD présent / agent de hotline et par jour (Σ temps / Σ agent·jours).
+        talk_total: sum('talk_total'),
+        talk_per_day: rows.length ? Math.round(sum('talk_total') / rows.length) : null,
+        talk_per_present: present > 0 ? Math.round(pRows.reduce((s, r) => s + (r.talk_total || 0), 0) / present) : null,
+        talk_per_hotline: hotline > 0 ? Math.round(hlRows.reduce((s, r) => s + (r.talk_total || 0), 0) / hotline) : null,
         // Tickets créés avec le mode de soumission « Téléphone » ces jours-là, et part des appels qui donnent un ticket.
         phone_tickets: phoneTickets,
         ticket_rate: received > 0 ? round((phoneTickets / received) * 100, 1) : null,
@@ -385,6 +391,10 @@ async function getStats({ from, to, pilot } = {}) {
         r.per_present = r.present > 0 ? round(r.received / r.present, 1) : null;
         r.per_hotline = r.hotline > 0 ? round(r.received / r.hotline, 1) : null;
         r.phone_tickets = phone.get(r.day) || 0;
+        // Temps d'appel cumulé du jour = appels servis × durée moyenne de conversation (rapport CCSupervisor).
+        r.talk_total = r.avg_talk != null ? Math.round(r.served * r.avg_talk) : 0;
+        r.talk_per_present = r.present > 0 ? Math.round(r.talk_total / r.present) : null;
+        r.talk_per_hotline = r.hotline > 0 ? Math.round(r.talk_total / r.hotline) : null;
         r.ticket_rate = r.received > 0 ? round((r.phone_tickets / r.received) * 100, 1) : null;
     }
 
