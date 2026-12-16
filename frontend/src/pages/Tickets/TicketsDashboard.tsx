@@ -240,6 +240,9 @@ export default function TicketsDashboard() {
   const [typeFilter, setTypeFilter] = useState<string>(_initSnap?.typeFilter ?? '');
   const typeFilterRef = useRef<string>(_initSnap?.typeFilter ?? '');
   const [liveNotif, setLiveNotif] = useState<{ count: number; lastSession: any } | null>(null);
+  // Supervision CCD : appel entrant alors qu'aucun poste n'est libre
+  const [ccdAlertes, setCcdAlertes] = useState<{ groupeId: number; groupe: string; enFile: number; debordement: number }[]>([]);
+  const [ccdMasquees, setCcdMasquees] = useState<string>('');
   const [liveTickerMsg, setLiveTickerMsg] = useState<string | null>(null);
   const [activeLiveFilter, setActiveLiveFilter] = useState(_initSnap?.activeLiveFilter ?? false);
   const [liveStats, setLiveStats] = useState<any>(null);
@@ -599,6 +602,19 @@ export default function TicketsDashboard() {
 
   useEffect(() => {
     loadSavedFilters();
+  }, []);
+
+  // Supervision CCD : interroge toutes les 3 s les centres de contact où un appel attend sans poste libre
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    let stop = false;
+    const tick = () => axios.get('/api/ccd/alertes', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => { if (!stop) setCcdAlertes(Array.isArray(r.data) ? r.data : []); })
+      .catch(() => { if (!stop) setCcdAlertes([]); });
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => { stop = true; clearInterval(t); };
   }, []);
 
   useEffect(() => {
@@ -1195,6 +1211,28 @@ export default function TicketsDashboard() {
           )}
         </div>
       </div>
+
+      {/* ── Alerte CCD : appel entrant sans poste libre ── */}
+      {(() => {
+        const cle = ccdAlertes.map(a => `${a.groupeId}:${a.enFile}:${a.debordement}`).join('|');
+        if (!ccdAlertes.length || cle === ccdMasquees) return null;
+        return (
+          <div style={{
+            marginBottom: 12, padding: '10px 16px',
+            background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: 10,
+            display: 'flex', alignItems: 'center', gap: 12,
+            animation: 'ccdAlertIn 0.3s ease',
+          }}>
+            <style>{`@keyframes ccdAlertIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} } @keyframes ccdAlertPulse { 0%,100%{box-shadow:0 0 0 3px rgba(239,68,68,.35)} 50%{box-shadow:0 0 0 7px rgba(239,68,68,.1)} }`}</style>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444', animation: 'ccdAlertPulse 1.2s infinite', flexShrink: 0, display: 'inline-block' }} />
+            <span style={{ fontSize: 13, fontWeight: 700, color: '#b91c1c' }}>
+              📞 Nouvel appel entrant mais plus de poste libre
+              {' — '}{ccdAlertes.map(a => `${a.groupe}${a.enFile ? ` (${a.enFile} en file)` : ''}${a.debordement ? ` (${a.debordement} en débordement)` : ''}`).join(', ')}
+            </span>
+            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 16 }}>✕</button>
+          </div>
+        );
+      })()}
 
       {/* ── Bannière live ── */}
       {liveNotif && liveNotif.count > 0 && (
