@@ -1,8 +1,32 @@
 {
   "module": "ccd",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2026-12-16",
+      "commit": "fc6adf47",
+      "groups": {
+        "nouveautes": [
+          "Alerte dans les tickets quand un appel arrive alors qu'aucun poste n'est libre"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-12-16",
+      "commit": "7fe70adf",
+      "groups": {
+        "nouveautes": [
+          "Indicateurs du jour séparés du temps réel, choix des centres de contact visibles et journal en menu"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.2.0",
       "date": "2026-12-16",
