@@ -667,6 +667,49 @@ export default function TicketsDashboard() {
     return () => { stop = true; clearInterval(t); };
   }, []);
 
+  // Appel « en plus » : signal fort (son + notification navigateur + flash du titre) dès qu'un nouvel
+  // appel attend sans poste libre — même logique de visibilité qu'une arrivée de chat.
+  const ccdPrevTotalRef = useRef(0);
+  const ccdTitleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const total = ccdAlertes.reduce((n, a) => n + (a.enFile || 0) + (a.debordement || 0), 0);
+    const prev = ccdPrevTotalRef.current;
+    ccdPrevTotalRef.current = total;
+    if (total <= prev) return;
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        const beep = (freq: number, at: number) => {
+          const o = ctx.createOscillator(); const g = ctx.createGain();
+          o.type = 'sine'; o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
+          g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+          g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + at + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.28);
+          o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.3);
+        };
+        beep(880, 0); beep(1175, 0.33);
+        setTimeout(() => { try { ctx.close(); } catch { /* ignore */ } }, 900);
+      }
+    } catch { /* audio indisponible */ }
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('📞 Appel en attente — aucun poste libre', {
+          body: ccdAlertes.map(a => `${a.groupe} : ${a.enFile} en file${a.debordement ? `, ${a.debordement} en débordement` : ''}`).join('\n'),
+          icon: '/dsi_hub.gif', tag: 'dsihub-ccd-appel', renotify: true,
+        } as NotificationOptions);
+      } else if ('Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission();
+      }
+    } catch { /* ignore */ }
+    try {
+      const base = document.title.replace(/^📞[^·]*· /, '');
+      document.title = `📞 Appel en attente · ${base}`;
+      if (ccdTitleTimerRef.current) clearTimeout(ccdTitleTimerRef.current);
+      ccdTitleTimerRef.current = setTimeout(() => { document.title = base; }, 8000);
+    } catch { /* ignore */ }
+  }, [ccdAlertes]);
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) return;
@@ -1281,18 +1324,23 @@ export default function TicketsDashboard() {
         if (!ccdAlertes.length || cle === ccdMasquees) return null;
         return (
           <div style={{
-            marginBottom: 12, padding: '10px 16px',
-            background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: 10,
-            display: 'flex', alignItems: 'center', gap: 12,
-            animation: 'ccdAlertIn 0.3s ease',
+            marginBottom: 12, padding: '14px 18px',
+            background: '#fef2f2', border: '2px solid #ef4444', borderRadius: 12,
+            display: 'flex', alignItems: 'center', gap: 14,
+            animation: 'ccdAlertIn 0.3s ease, ccdAlertPulse 1.3s infinite',
           }}>
-            <style>{`@keyframes ccdAlertIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} } @keyframes ccdAlertPulse { 0%,100%{box-shadow:0 0 0 3px rgba(239,68,68,.35)} 50%{box-shadow:0 0 0 7px rgba(239,68,68,.1)} }`}</style>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444', animation: 'ccdAlertPulse 1.2s infinite', flexShrink: 0, display: 'inline-block' }} />
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#b91c1c' }}>
-              📞 Nouvel appel entrant mais plus de poste libre
-              {' — '}{ccdAlertes.map(a => `${a.groupe}${a.enFile ? ` (${a.enFile} en file)` : ''}${a.debordement ? ` (${a.debordement} en débordement)` : ''}`).join(', ')}
-            </span>
-            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 16 }}>✕</button>
+            <style>{`@keyframes ccdAlertIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} } @keyframes ccdAlertPulse { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.5)} 70%{box-shadow:0 0 0 10px rgba(239,68,68,0)} } @keyframes ccdBell { 0%,100%{transform:rotate(0)} 15%{transform:rotate(16deg)} 30%{transform:rotate(-13deg)} 45%{transform:rotate(9deg)} 60%{transform:rotate(-6deg)} 75%{transform:rotate(3deg)} }`}</style>
+            <span style={{ fontSize: 24, flexShrink: 0, display: 'inline-block', transformOrigin: '50% 10%', animation: 'ccdBell 1.1s ease-in-out infinite' }}>📞</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: 15, fontWeight: 800, color: '#991b1b' }}>
+                Appel en attente — aucun poste libre
+              </span>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: '#b91c1c' }}>
+                {ccdAlertes.map(a => `${a.groupe} : ${a.enFile} en file${a.debordement ? ` · ${a.debordement} en débordement` : ''}`).join('  ·  ')}
+              </span>
+            </div>
+            <a href="/supervision-ccd" style={{ marginLeft: 'auto', flexShrink: 0, padding: '7px 16px', background: '#ef4444', color: '#fff', borderRadius: 8, fontWeight: 700, fontSize: 12.5, textDecoration: 'none' }}>Voir la supervision</a>
+            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
           </div>
         );
       })()}
