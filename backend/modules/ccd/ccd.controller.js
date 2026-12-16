@@ -27,6 +27,37 @@ function filesOf(g, files) {
 }
 
 module.exports = {
+    // GET /api/ccd/kpi — KPI de /tickets, par centre de contact visible :
+    // appels en attente / postes libres en ce moment, et appels manqués du jour
+    // (raccrochés dans la file ou partis en débordement faute d'agent disponible)
+    kpi: async (req, res) => {
+        try {
+            const { rows } = await pool.query('SELECT data, EXTRACT(EPOCH FROM (NOW() - maj_le)) AS age_s FROM hub_ccd.etat_courant WHERE id = 1');
+            const row = rows[0];
+            if (!row) return res.json({ actif: false, centres: [] });
+            const d = row.data;
+            const visibles = await groupesVisibles();
+            const agents = Object.fromEntries((d.agents || []).map(a => [a.id, a]));
+            const appels = await pool.query(`
+                SELECT pilote_id, motif, noms FROM hub_ccd.appels
+                WHERE jour = (NOW() AT TIME ZONE 'Europe/Paris')::date AND motif IN ('perdu_file', 'bloque', 'non_distribue', 'inconnu')`);
+            const centres = [];
+            for (const g of d.groupes || []) {
+                if (visibles && !visibles.has(g.id)) continue;
+                const membres = (g.membres || []).map(id => agents[id]).filter(Boolean);
+                const libres = membres.filter(a => a.etat === 'libre' && !a.appel && a.groupe === g.id).length;
+                const enFile = filesOf(g, d.files || []).reduce((n, f) => n + (f.attente || 0), 0);
+                const pils = pilotsOf(g, d.pilotes || []);
+                const debordement = pils.filter(p => p.etat === 'bloque').reduce((n, p) => n + (p.enCours || 0), 0);
+                const ids = new Set(pils.map(p => p.id));
+                const duJour = appels.rows.filter(r => ids.has(r.pilote_id));
+                const perdus = duJour.filter(r => r.motif === 'perdu_file').length;
+                const enDebordement = duJour.filter(r => r.motif === 'bloque' || (r.noms || []).some(n => /^d[ée]b\./i.test(n))).length;
+                centres.push({ groupeId: g.id, groupe: g.name, enAttente: enFile + debordement, libres, manques: perdus + enDebordement, perdus, debordement: enDebordement });
+            }
+            res.json({ actif: Number(row.age_s) <= 30, centres });
+        } catch (e) { serverError(res, e); }
+    },
     // GET /api/ccd/alertes — centres de contact où un appel attend alors qu'aucun poste n'est libre (bandeau de /tickets)
     alertes: async (req, res) => {
         try {

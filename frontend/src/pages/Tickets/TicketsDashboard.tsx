@@ -243,10 +243,11 @@ export default function TicketsDashboard() {
   // Supervision CCD : appel entrant alors qu'aucun poste n'est libre
   const [ccdAlertes, setCcdAlertes] = useState<{ groupeId: number; groupe: string; enFile: number; debordement: number }[]>([]);
   const [ccdMasquees, setCcdMasquees] = useState<string>('');
+  const [ccdKpi, setCcdKpi] = useState<{ actif: boolean; centres: { groupeId: number; groupe: string; enAttente: number; libres: number; manques: number; perdus: number; debordement: number }[] } | null>(null);
   const [liveTickerMsg, setLiveTickerMsg] = useState<string | null>(null);
   const [activeLiveFilter, setActiveLiveFilter] = useState(_initSnap?.activeLiveFilter ?? false);
   const [liveStats, setLiveStats] = useState<any>(null);
-  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','resolved_today','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat'];
+  const ALL_KPI_KEYS = ['new','open','in_progress','waiting','critical','resolved','resolved_today','closed','problems','sla_breached','age','wait_time','resolve_time','live_chat','ccd_live','ccd_manques'];
   const [selectedKpis, setSelectedKpis] = useState<string[]>(ALL_KPI_KEYS);
   const [showKpiConfig, setShowKpiConfig] = useState(false);
 
@@ -612,8 +613,11 @@ export default function TicketsDashboard() {
     const tick = () => axios.get('/api/ccd/alertes', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => { if (!stop) setCcdAlertes(Array.isArray(r.data) ? r.data : []); })
       .catch(() => { if (!stop) setCcdAlertes([]); });
-    tick();
-    const t = setInterval(tick, 3000);
+    const tickKpi = () => axios.get('/api/ccd/kpi', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => { if (!stop) setCcdKpi(r.data); })
+      .catch(() => { if (!stop) setCcdKpi(null); });
+    tick(); tickKpi();
+    const t = setInterval(() => { tick(); tickKpi(); }, 3000);
     return () => { stop = true; clearInterval(t); };
   }, []);
 
@@ -1648,6 +1652,31 @@ export default function TicketsDashboard() {
             value: liveStats?.active || 0, histKey: null,
             flowSource: 'live', flowLabel: 'Sessions par jour ouvré',
             sub: `${liveStats?.today || 0} aujourd'hui`, goodDown: false },
+          // Téléphonie (supervision CCD) : une ligne par centre de contact, jamais de total
+          { key: 'ccd_live',     label: 'Appels / postes libres', color: '#0284c7', filterKey: null, histKey: null,
+            value: ccdKpi?.centres?.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {ccdKpi.centres.map(c => (
+                  <span key={c.groupeId} title={`${c.groupe} : ${c.enAttente} appel(s) en attente (file ou débordement), ${c.libres} poste(s) libre(s)`}
+                    style={{ fontSize: ccdKpi.centres.length > 1 ? 15 : 24, color: c.enAttente > 0 && c.libres === 0 ? '#dc2626' : '#0284c7' }}>
+                    {c.enAttente} / {c.libres}{ccdKpi.centres.length > 1 && <span style={{ fontSize: 10, fontWeight: 600, color: '#64748b' }}> {c.groupe}</span>}
+                  </span>
+                ))}
+              </div>
+            ) : '-',
+            sub: !ccdKpi ? 'supervision indisponible' : ccdKpi.actif ? 'en temps réel' : 'collecte arrêtée', goodDown: true },
+          { key: 'ccd_manques',  label: 'Appels manqués auj.', color: '#b91c1c', filterKey: null, histKey: null,
+            value: ccdKpi?.centres?.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {ccdKpi.centres.map(c => (
+                  <span key={c.groupeId} title={`${c.groupe} : ${c.perdus} raccroché(s) dans la file, ${c.debordement} parti(s) en débordement`}
+                    style={{ fontSize: ccdKpi.centres.length > 1 ? 15 : 24 }}>
+                    {c.manques}{ccdKpi.centres.length > 1 && <span style={{ fontSize: 10, fontWeight: 600, color: '#64748b' }}> {c.groupe}</span>}
+                  </span>
+                ))}
+              </div>
+            ) : '-',
+            sub: 'perdus en file + débordement', goodDown: true },
         ];
 
         const visibleCards = allCards.filter(c => selectedKpis.includes(c.key));
