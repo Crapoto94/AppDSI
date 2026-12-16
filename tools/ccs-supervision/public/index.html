@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supervision CCD</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #fff; --ink: #1d2430; --muted: #6b7585; --line: #e3e7ee;
+    --libre: #1f9d55; --retrait: #d97706; --logoff: #9aa3b0; --connexion: #2563eb; --autre: #7c3aed;
+    --ouvert: #1f9d55; --ferme: #c9a227; --bloque: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: #16202e; color: #fff; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .conn { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: .9; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--logoff); }
+  .dot.ok { background: #34d399; } .dot.ko { background: #f87171; } .dot.wait { background: #fbbf24; }
+  header .spacer { flex: 1; }
+  header .clock { font-variant-numeric: tabular-nums; font-size: 13px; opacity: .85; }
+  header button { background: #2b3a50; color: #fff; border: 1px solid #3d4f6a; border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+  header button:hover { background: #34465f; }
+  main { padding: 16px 20px 32px; max-width: 1400px; margin: 0 auto; }
+
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .tab { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; cursor: pointer; text-align: left; font: inherit; color: inherit; min-width: 170px; }
+  .tab:hover { border-color: #b9c3d3; }
+  .tab.active { border-color: #16202e; box-shadow: 0 0 0 1px #16202e inset; }
+  .tab .t-name { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .tab .t-count { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .tab .t-count b { color: var(--libre); }
+
+  .pilots { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pilot { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--logoff); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  .pilot.ouvert { border-left-color: var(--ouvert); } .pilot.ferme { border-left-color: var(--ferme); } .pilot.bloque { border-left-color: var(--bloque); }
+  .pilot .p-state { font-size: 12px; color: var(--muted); }
+  .pilot .p-call { font-size: 12px; color: var(--connexion); border-left: 1px solid var(--line); padding-left: 8px; }
+  .pilot .p-call.dissu { color: var(--retrait); font-weight: 600; }
+  .pilot .p-live { font-size: 12px; font-weight: 700; color: #fff; background: var(--connexion); border-radius: 999px; padding: 2px 8px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  .agent.comm { border-top-color: var(--connexion); }
+  .badge.comm { background: var(--connexion); }
+  .badge.sonnerie { background: var(--connexion); animation: pulse 1s ease-in-out infinite; }
+  .kpi.comm .v { color: var(--connexion); }
+
+  .summary { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-width: 110px; }
+  .kpi .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 12px; color: var(--muted); }
+  .kpi.libre .v { color: var(--libre); } .kpi.retrait .v { color: var(--retrait); } .kpi.logoff .v { color: var(--logoff); }
+  .summary label { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+
+  .layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+
+  .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .agent { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; border-top: 4px solid var(--logoff); }
+  .agent.libre { border-top-color: var(--libre); } .agent.retrait { border-top-color: var(--retrait); }
+  .agent.connexion { border-top-color: var(--connexion); } .agent.autre { border-top-color: var(--autre); }
+  .agent.logoff { opacity: .62; }
+  .agent .a-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agent .a-poste { font-size: 12px; color: var(--muted); }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: #fff; background: var(--logoff); margin-top: 6px; }
+  .badge.libre { background: var(--libre); } .badge.retrait { background: var(--retrait); }
+  .badge.connexion { background: var(--connexion); } .badge.autre { background: var(--autre); }
+  .agent .a-since { font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .agent .a-other { font-size: 11px; color: var(--autre); margin-top: 2px; }
+
+  .journal { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .journal h2 { font-size: 14px; margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .journal ul { list-style: none; margin: 0; padding: 4px 0; max-height: 620px; overflow: auto; }
+  .journal li { padding: 5px 12px; font-size: 13px; display: flex; gap: 8px; }
+  .journal li .j-t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .journal li .j-s { font-weight: 600; }
+  .ho-badge { display: none; background: #dc2626; color: #fff; text-decoration: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; }
+  .ho-badge.on { display: inline-block; }
+  .ho-badge.flash { animation: flash 1s ease-in-out infinite; }
+  @keyframes flash { 50% { background: #fbbf24; color: #16202e; } }
+  .tab .t-ho { display: inline-block; margin-left: auto; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
+  .appels { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-top: 16px; }
+  .ap-head { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .ap-head h2 { font-size: 14px; margin: 0; margin-right: auto; }
+  .ap-head label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .appels table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .appels th { text-align: left; font-weight: 600; color: var(--muted); padding: 7px 12px; border-bottom: 1px solid var(--line); }
+  .appels td { padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .appels tr.new td { background: #fff7d6; }
+  .appels tr.new td:first-child::before { content: 'NOUVEAU '; font-size: 10px; font-weight: 700; color: #b45309; }
+  .motif { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: #fff; }
+  .motif.ferme { background: var(--ferme); } .motif.bloque { background: var(--bloque); } .motif.dissuasion { background: var(--retrait); }
+  .motif.non_distribue { background: var(--autre); } .motif.distribue { background: var(--libre); } .motif.inconnu { background: var(--logoff); }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Supervision CCD</h1>
+  <div class="conn"><span class="dot" id="dot"></span><span id="conn">…</span></div>
+  <div class="spacer"></div>
+  <a class="ho-badge" id="hoBadge" href="#appels" title="Appels arrivés aujourd'hui alors que le service était fermé, bloqué ou en dissuasion"></a>
+  <div class="clock" id="clock"></div>
+  <button id="resync" title="Rouvre la session de supervision pour recharger l'état complet">Resynchroniser</button>
+</header>
+<main>
+  <div class="tabs" id="tabs"></div>
+  <div class="pilots" id="pilots"></div>
+  <div class="summary" id="summary"></div>
+  <div class="layout">
+    <div class="agents" id="agents"></div>
+    <div class="journal"><h2>Journal du groupe</h2><ul id="journal"></ul></div>
+  </div>
+  <section class="appels" id="appels">
+    <div class="ap-head">
+      <h2>📵 Appels hors ouverture <span id="apTitle"></span></h2>
+      <label><input type="checkbox" id="apAll"> Tous les services</label>
+      <label><input type="checkbox" id="apDistrib"> Inclure les appels distribués</label>
+    </div>
+    <table><thead><tr><th>Heure</th><th>Service appelé</th><th>Parcours</th><th>Motif</th><th>Appelant</th></tr></thead>
+    <tbody id="apBody"></tbody></table>
+  </section>
+  <div class="note">Lecture seule : données issues de la supervision temps réel du PABX (port 2538). « Retrait » est une interprétation à confirmer.</div>
+</main>
+<script>
+const LABEL = { libre: 'Libre', retrait: 'Retrait', logoff: 'Log Off', connexion: 'Connexion', connecte: 'Connecté',
+  ouvert: 'Ouvert', ferme: 'Fermé', bloque: 'Bloqué', disponible: 'Agents disponibles', indisponible: 'Aucun agent disponible' };
+const ORDER = { libre: 0, connecte: 1, connexion: 2, retrait: 3, logoff: 9 };
+let data = null, selected = localStorage.getItem('ccs.groupe') || null, hideOff = localStorage.getItem('ccs.hideOff') === '1';
+let clockOffset = 0;
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const label = e => LABEL[e] || (e ? e.replace('code_', 'Code ') : '—');
+const cls = e => (['libre', 'retrait', 'logoff', 'connexion'].includes(e) ? e : e === 'connecte' ? 'libre' : 'autre');
+const nowSrv = () => Math.round(Date.now() / 1000) + clockOffset;
+function duree(ts) {
+  if (!ts) return '';
+  let s = Math.max(0, nowSrv() - ts);
+  const j = Math.floor(s / 86400); if (j >= 1) return `${j} jour${j > 1 ? 's' : ''}`;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  if (h) return `${h} h ${String(m).padStart(2, '0')}`;
+  if (m) return `${m} min ${String(ss).padStart(2, '0')}`;
+  return `${ss} s`;
+}
+const heure = ts => ts ? new Date(ts * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+const jourHeure = ts => {
+  if (!ts) return '';
+  const d = new Date(ts * 1000), today = new Date((nowSrv()) * 1000);
+  return d.toDateString() === today.toDateString() ? heure(ts) : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+
+// Pilotes rattachés à un groupe : ceux dont le nom évoque le groupe (sinon tous)
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[-\s.]+/g, '');
+function pilotsOf(g) {
+  const key = norm(g.name).replace(/^pole/, '').replace(/s$/, '');
+  const pil = data.pilotes.filter(p => norm(p.name).includes(key) || (key.startsWith('hotline') && norm(p.name).includes('hl')));
+  return pil.length ? pil : data.pilotes;
+}
+const MOTIF = { ferme: 'Service fermé', bloque: 'Pilote bloqué', dissuasion: 'Message de dissuasion', non_distribue: 'Non distribué', distribue: 'Distribué', inconnu: '?' };
+let apAll = localStorage.getItem('ccs.apAll') === '1', apDistrib = false;
+
+function renderAppels(g) {
+  const nowMs = Date.now();
+  const ho = data.appels.filter(c => c.horsOuverture);
+  const recent = ho.filter(c => nowMs - c.vuLe < 120000);
+  const badge = document.getElementById('hoBadge');
+  badge.className = 'ho-badge' + (ho.length ? ' on' : '') + (recent.length ? ' flash' : '');
+  badge.textContent = `📵 ${ho.length} appel${ho.length > 1 ? 's' : ''} hors ouverture`;
+
+  const ids = new Set(pilotsOf(g).map(p => p.id));
+  const list = data.appels.filter(c => (apDistrib || c.horsOuverture) && (apAll || ids.has(c.pilote)));
+  document.getElementById('apTitle').textContent = `— ${list.length} aujourd'hui${apAll ? '' : ' · ' + g.name}`;
+  document.getElementById('apAll').checked = apAll;
+  document.getElementById('apDistrib').checked = apDistrib;
+  document.getElementById('apBody').innerHTML = list.length ? list.map(c => `
+    <tr class="${nowMs - c.vuLe < 120000 ? 'new' : ''}">
+      <td>${heure(c.ts)}</td>
+      <td><b>${esc(c.piloteNom)}</b></td>
+      <td>${esc(c.names.slice(1).join(' → ') || '—')}</td>
+      <td><span class="motif ${esc(c.motif)}">${MOTIF[c.motif] || esc(c.motif)}</span></td>
+      <td>${esc(c.appelant || 'non transmis')}</td>
+    </tr>`).join('') : '<tr><td colspan="5" class="empty">Aucun appel hors ouverture aujourd\'hui</td></tr>';
+}
+
+function render() {
+  if (!data) return;
+  const c = data.connection;
+  document.getElementById('dot').className = 'dot ' + (c.status === 'connecté' ? 'ok' : c.status === 'déconnecté' ? 'ko' : 'wait');
+  document.getElementById('conn').textContent = `${c.status}${c.host ? ' · ' + c.host : ''} · poste ${c.station}${c.error && c.status !== 'connecté' ? ' · ' + c.error : ''}`;
+
+  const agentsById = Object.fromEntries(data.agents.map(a => [a.id, a]));
+  const groups = [...data.groupes].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  if (!selected || !groups.some(g => String(g.id) === selected)) selected = groups[0] ? String(groups[0].id) : null;
+
+  document.getElementById('tabs').innerHTML = groups.map(g => {
+    const m = g.membres.map(id => agentsById[id]).filter(Boolean);
+    const libres = m.filter(a => a.etat === 'libre' && !a.appel && a.groupe === g.id).length;
+    const comm = m.filter(a => a.appel).length;
+    const co = m.filter(a => a.etat !== 'logoff').length;
+    const pids = new Set(pilotsOf(g).map(p => p.id));
+    const nho = data.appels.filter(c => c.horsOuverture && pids.has(c.pilote)).length;
+    return `<button class="tab ${String(g.id) === selected ? 'active' : ''}" data-g="${g.id}">
+      <div class="t-name"><span class="dot ${g.etat === 'disponible' ? 'ok' : g.etat === 'indisponible' ? 'ko' : ''}"></span>${esc(g.name)}${nho ? `<span class="t-ho" title="Appels hors ouverture aujourd'hui">📵 ${nho}</span>` : ''}</div>
+      <div class="t-count"><b>${libres}</b> libre${libres > 1 ? 's' : ''} · ${comm ? `<b style="color:var(--connexion)">${comm}</b> en comm. · ` : ''}${co} connecté${co > 1 ? 's' : ''} / ${m.length}</div></button>`;
+  }).join('');
+
+  const g = groups.find(x => String(x.id) === selected);
+  if (!g) { document.getElementById('agents').innerHTML = '<div class="empty">En attente des données du PABX…</div>'; return; }
+
+  const pil = pilotsOf(g);
+  document.getElementById('pilots').innerHTML = pil.map(p =>
+    {
+    const c = p.dernierAppel;
+    const dest = c && c.names.length > 1 ? c.names[c.names.length - 1] : null;
+    const ho = c && c.horsOuverture;
+    const issue = !c ? '' : c.motif === 'distribue' ? `distribué → ${esc(dest || '')}`
+      : c.motif === 'dissuasion' ? `${esc(dest || 'dissuasion')} (message de fermeture)`
+      : `non décroché (${(MOTIF[c.motif] || c.motif).toLowerCase()})`;
+    return `<div class="pilot ${esc(p.etat)}" title="${p.depuis ? 'Depuis ' + jourHeure(p.depuis) : 'Inchangé depuis minuit'}">
+      <b>${esc(p.name)}</b><span class="p-state">${label(p.etat)}${p.depuis ? ' · ' + duree(p.depuis) : ''}</span>
+      ${p.enCours ? `<span class="p-live">📞 ${p.enCours} appel${p.enCours > 1 ? 's' : ''} en cours</span>` : ''}
+      ${c ? `<span class="p-call ${ho ? 'dissu' : ''}" title="${esc(c.names.join(' → '))}">dernier appel ${heure(c.ts)} → ${issue}</span>` : ''}
+    </div>`;
+  }).join('');
+
+  const members = g.membres.map(id => agentsById[id]).filter(Boolean);
+  const count = e => members.filter(a => a.etat === e && !a.appel).length;
+  const nComm = members.filter(a => a.appel).length;
+  document.getElementById('summary').innerHTML = `
+    <div class="kpi libre"><div class="v">${count('libre')}</div><div class="l">Libres</div></div>
+    <div class="kpi comm"><div class="v">${nComm}</div><div class="l">En communication</div></div>
+    <div class="kpi retrait"><div class="v">${count('retrait')}</div><div class="l">En retrait</div></div>
+    <div class="kpi logoff"><div class="v">${count('logoff')}</div><div class="l">Déconnectés</div></div>
+    <div class="kpi"><div class="v">${members.length}</div><div class="l">Agents du groupe</div></div>
+    <label><input type="checkbox" id="hideOff" ${hideOff ? 'checked' : ''}> Masquer les déconnectés</label>`;
+
+  const rank = a => a.appel ? 1.5 : (ORDER[a.etat] ?? 5);
+  const list = members.filter(a => !hideOff || a.etat !== 'logoff')
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr'));
+  const gName = id => (data.groupes.find(x => x.id === id) || {}).name;
+  document.getElementById('agents').innerHTML = list.length ? list.map(a => {
+    const st = a.appel ? a.appel.etat : a.etat;
+    const since = a.appel ? a.appel.depuis : a.depuis;
+    const c = a.appel ? 'comm' : cls(a.etat);
+    return `
+    <div class="agent ${c}" title="${esc(a.name)} — poste ${esc(a.poste)}${a.appel && a.appel.callId ? ' — appel n° ' + a.appel.callId : ''}">
+      <div class="a-name">${esc(a.name)}</div>
+      <div class="a-poste">Poste ${esc(a.poste || '—')}</div>
+      <span class="badge ${a.appel ? (st === 'sonnerie' ? 'sonnerie' : 'comm') : c}">${a.appel ? (st === 'sonnerie' ? '🔔 Sonnerie' : '📞 En communication') : label(a.etat)}</span>
+      <div class="a-since">${since ? `depuis ${duree(since)} <span title="${jourHeure(since)}">(${jourHeure(since)})</span>` : ''}</div>
+      ${a.etat !== 'logoff' && a.groupe && a.groupe !== g.id ? `<div class="a-other">connecté sur ${esc(gName(a.groupe) || '#' + a.groupe)}</div>` : ''}
+    </div>`; }).join('') : '<div class="empty">Aucun agent à afficher.</div>';
+
+  renderAppels(g);
+  const ids = new Set([g.id, ...g.membres, ...pil.map(p => p.id)]);
+  const ev = data.events.filter(e => (e.ids || [e.id]).some(i => ids.has(i))).slice(0, 60);
+  document.getElementById('journal').innerHTML = ev.length ? ev.map(e => e.kind === 'appel'
+    ? `<li><span class="j-t">${heure(e.ts)}</span><span>📞 Appel sur ${esc(e.name)}${e.detail ? ' → <span class="j-s">' + esc(e.detail) + '</span>' : ''}</span></li>`
+    : `<li><span class="j-t">${heure(e.ts)}</span><span>${esc(e.name)} → <span class="j-s">${label(e.etat)}</span></span></li>`).join('')
+    : '<li class="empty">Aucun changement</li>';
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('.tab');
+  if (t) { selected = t.dataset.g; localStorage.setItem('ccs.groupe', selected); render(); }
+  if (e.target.id === 'resync') fetch('/api/resync', { method: 'POST' });
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'apAll') { apAll = e.target.checked; localStorage.setItem('ccs.apAll', apAll ? '1' : '0'); render(); }
+  if (e.target.id === 'apDistrib') { apDistrib = e.target.checked; render(); }
+  if (e.target.id === 'hideOff') { hideOff = e.target.checked; localStorage.setItem('ccs.hideOff', hideOff ? '1' : '0'); render(); }
+});
+
+async function load() {
+  try {
+    data = await (await fetch('/api/state')).json();
+    if (data.serverTime) clockOffset = data.serverTime - Math.round(Date.now() / 1000);
+    render();
+  } catch (err) { document.getElementById('conn').textContent = 'serveur local injoignable'; }
+}
+let pending = null;
+const es = new EventSource('/api/events');
+es.onmessage = () => { clearTimeout(pending); pending = setTimeout(load, 150); };
+setInterval(() => {
+  document.getElementById('clock').textContent = new Date(nowSrv() * 1000).toLocaleTimeString('fr-FR');
+  render();
+}, 1000);
+load();
+</script>
+</body>
+</html>
