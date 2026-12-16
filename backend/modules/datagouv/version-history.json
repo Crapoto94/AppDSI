@@ -1,0 +1,19 @@
+{
+  "module": "datagouv",
+  "version": "0.1.0",
+  "date": "2026-12-16",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-16",
+      "commit": "4ab0f7c4",
+      "groups": {
+        "nouveautes": [
+          "Chatbot data.gouv (BETA) dans le magasin d'applications"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}
