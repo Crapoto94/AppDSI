@@ -189,7 +189,20 @@ async function ask(body) {
     }
 
     // 3. Fichier tabulaire et colonnes
-    const res = await tabularResources(ds.id, terr);
+    let res = await tabularResources(ds.id, terr);
+    let datasetNote = null;
+    // Jeu choisi sans fichier interrogeable : on prend le candidat suivant qui en a un (sans nouvel appel à l'IA).
+    if (!res.usable.length && !context.resource_id && candidates.length > 1) {
+        const others = candidates.filter((c) => c.id !== ds.id).slice(0, 4);
+        const found = await Promise.all(others.map((c) => tabularResources(c.id, terr).catch(() => null)));
+        const i = found.findIndex((f) => f && f.usable.length);
+        if (i >= 0) {
+            datasetNote = `Le jeu « ${ds.title} » n'a pas de fichier interrogeable directement : j'ai utilisé « ${others[i].title} ».`;
+            ds = others[i];
+            if (!ds.freshness) ds.freshness = catalog.freshness(ds);
+            res = found[i];
+        }
+    }
     lap('ressources');
     let resource = (context.resource_id && res.usable.find((r) => r.id === context.resource_id)) || null;
     if (!resource && context.resource_id) {
@@ -240,7 +253,7 @@ async function ask(body) {
     }
     lap('requete');
     const terrInfo = terr ? { territory: terr, territory_label: territory.LABEL[terr], territory_filter: forced?.note || null, territory_warning: forced?.warning || null } : {};
-    const base = { ...terrInfo, dataset: ds, resource: { id: resource.id, title: resource.title, format: resource.format, url: resource.url }, resources: others, freshness: freshnessNote(ds, cat), catalog: cat, models, timings };
+    const base = { ...terrInfo, dataset_note: datasetNote, dataset: ds, resource: { id: resource.id, title: resource.title, format: resource.format, url: resource.url }, resources: others, freshness: freshnessNote(ds, cat), catalog: cat, models, timings };
     if (plan.answerable === false) return { ...base, kind: 'message', message: plan.message || 'Ce fichier ne permet pas de répondre à la question.' };
     if (!result) return { ...base, kind: 'message', message: `La requête sur ce fichier a échoué (${lastError}). Reformulez la question ou choisissez un autre fichier du jeu.` };
     if (!result.rows.length) return { ...base, kind: 'message', message: `Aucune donnée ne correspond à la demande dans ce fichier${terr ? ` pour ${territory.LABEL[terr]}` : ''}.`, query: plan, query_url: result.url };

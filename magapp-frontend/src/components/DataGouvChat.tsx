@@ -26,6 +26,7 @@ interface Answer {
   x?: string | null; y?: string[]; rows?: Record<string, unknown>[]; total?: number | null; query?: unknown; query_url?: string;
   models?: { fast?: string; best?: string }; timings?: Record<string, number>;
   territory?: string; territory_label?: string; territory_filter?: string | null; territory_warning?: string | null;
+  dataset_note?: string | null;
 }
 interface Turn { id: number; question: string; answer?: Answer; error?: string; shown?: Kind | null; at: string }
 interface Context { dataset_id?: string; dataset_title?: string; resource_id?: string; question?: string; query?: unknown }
@@ -435,6 +436,9 @@ function AnswerCard({ t, onShow, onAsk, onPick, context }: { t: Turn; onShow: (k
     <div style={{ marginTop: 8, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, maxWidth: '100%' }}>
       {a.title && hasData && <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>{a.title}</div>}
       {a.message && <div style={{ fontSize: 14, color: '#1e293b', marginBottom: 8 }}>{a.message}</div>}
+      {a.dataset_note && (
+        <div style={{ fontSize: 12, color: '#0369a1', background: '#e0f2fe', borderRadius: 8, padding: '6px 10px', marginBottom: 8 }}>{a.dataset_note}</div>
+      )}
       {a.territory_filter && (
         <div style={{ fontSize: 12, color: '#000091', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
           <MapPin size={12} /> Limité à {a.territory_label} : {a.territory_filter}
