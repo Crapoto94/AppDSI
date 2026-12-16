@@ -8,7 +8,7 @@ import { Phone, PhoneIncoming, PhoneMissed, PhoneForwarded, Clock, Upload, Timer
 /**
  * Téléphonie de la hotline : statistiques issues des rapports Excel « Pilote - Detailed_Report »
  * du CCSupervisor Alcatel (CCD), importés mois par mois. Week-ends et jours fériés exclus.
- * Appels par agent : agents présents du support (même calcul que le KPI « tickets fermés
+ * Appels par agent : techniciens SSD présents (calendrier DSI + SEDIT RH) (même calcul que le KPI « tickets fermés
  * par agent présent ») et agents de hotline du calendrier DSI (depuis que le planning existe).
  */
 
@@ -252,8 +252,8 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
             <Tile icon={<Gauge size={18} />} color={C.teal} bg="#f0fdfa" label="Qualité de service" value={k.qos == null ? '-' : `${k.qos.toFixed(1)} %`} sub="Moyenne pondérée CCD" />
             <Tile icon={<Clock size={18} />} color={C.amber} bg={C.amberBg} label="Attente moyenne" value={fmtDur(k.avgWait)} sub={`Max ${fmtDur(k.maxWait)} · ${fmtN(k.servedGt60)} servis après 60 s`} />
             <Tile icon={<Timer size={18} />} color={C.blue} bg="#eff6ff" label="Conversation moy." value={fmtDur(k.avgTalk)} sub="Par appel servi" />
-            <Tile icon={<Users size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels / agent présent" value={fmtRatio(k.perPresent)}
-              sub={k.present ? `Par jour · ${fmtRatio(k.present / (k.days || 1))} agent(s) du support présent(s) en moyenne` : 'Présence inconnue'} />
+            <Tile icon={<Users size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels / technicien SSD présent" value={fmtRatio(k.perPresent)}
+              sub={k.present ? `Par jour · ${fmtRatio(k.present / (k.days || 1))} technicien(s) SSD présent(s) en moyenne` : 'Présence inconnue'} />
             <Tile icon={<Headphones size={18} />} color={C.green} bg={C.greenBg} label="Appels / agent hotline" value={fmtRatio(k.perHotline)}
               sub={k.hotlineDays ? `Par jour · ${fmtRatio(k.hotline / k.hotlineDays)} agent(s) de hotline en moyenne${k.hotlineDays < k.days ? ` (${k.hotlineDays} j. sur ${k.days})` : ''}` : `Planning hotline du calendrier DSI${data?.hotlineSince ? ` à partir du ${frDate(data.hotlineSince)}` : ' non renseigné'}`} />
           </div>
@@ -291,17 +291,17 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                     formatter={(v: any, name: any, item: any) => {
                       const x = item?.payload;
                       if (name === 'Appels reçus') return [fmtN(Number(v)), name];
-                      if (name === 'Par agent présent') return [`${fmtRatio(v)} (${fmtRatio(x?.present)} agent·jours)`, name];
+                      if (name === 'Par technicien SSD présent') return [`${fmtRatio(v)} (${fmtRatio(x?.present)} agent·jours)`, name];
                       return [`${fmtRatio(v)} (${fmtRatio(x?.hotline)} agent·jours)`, name];
                     }} />
                   <Legend />
                   <Bar yAxisId="right" dataKey="received" name="Appels reçus" fill="#e0e7ff" radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="left" type="monotone" dataKey="per_present" name="Par agent présent" stroke={C.indigo} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+                  <Line yAxisId="left" type="monotone" dataKey="per_present" name="Par technicien SSD présent" stroke={C.indigo} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
                   <Line yAxisId="left" type="monotone" dataKey="per_hotline" name="Par agent de hotline" stroke={C.green} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
                 </ComposedChart>
               </ResponsiveContainer>
               <div style={{ fontSize: 11, color: C.slate }}>
-                Appels reçus de la semaine divisés par les agents présents en équivalent journée : agents du support d'après le calendrier DSI (absences, congés, temps partiels),
+                Appels reçus de la semaine divisés par les agents présents en équivalent journée : techniciens SSD (groupe Support et Déploiement) présents d'après le calendrier DSI et SEDIT RH (absences, congés, maladie, temps partiels), comme pour le KPI des tickets fermés par agent présent,
                 et agents de hotline prévus au planning du calendrier DSI et présents ce jour-là
                 {data.hotlineSince ? ` (planning disponible depuis le ${frDate(data.hotlineSince)})` : ' (planning hotline non renseigné)'}. Week-ends et jours fériés exclus.
               </div>
@@ -355,7 +355,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                     <tr>
                       <th>Jour</th><th>Reçus</th><th>Servis</th><th>Efficacité</th><th>Abandons</th><th>dont &gt; 60 s</th>
                       <th>Redirigés</th><th>Qualité service</th><th>Attente moy.</th><th>Attente max</th><th>Conversation moy.</th>
-                      <th>Agents présents</th><th>Appels / agent</th><th>Agents hotline</th><th>Appels / agent HL</th>
+                      <th>Tech. SSD présents</th><th>Appels / tech. SSD</th><th>Agents hotline</th><th>Appels / agent HL</th>
                     </tr>
                   </thead>
                   <tbody>

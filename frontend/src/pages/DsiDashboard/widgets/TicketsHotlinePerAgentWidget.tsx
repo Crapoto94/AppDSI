@@ -36,7 +36,7 @@ export default function TicketsHotlinePerAgentWidget() {
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             {last && (
               <div style={{ fontSize: 11, color: '#64748b', marginBottom: 4 }}>
-                Semaine {last.week} : <b style={{ color: '#6366f1' }}>{fmt(last.per_present)}</b> appels/j par agent présent ·{' '}
+                Semaine {last.week} : <b style={{ color: '#6366f1' }}>{fmt(last.per_present)}</b> appels/j par technicien SSD présent ·{' '}
                 <b style={{ color: '#16a34a' }}>{fmt(last.per_hotline)}</b> par agent de hotline
               </div>
             )}
@@ -48,7 +48,7 @@ export default function TicketsHotlinePerAgentWidget() {
                   <YAxis tick={{ fontSize: 10, fill: '#64748b' }} width={28} />
                   <Tooltip formatter={(v: any, name: any) => [fmt(Number(v)), name]} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Line type="monotone" dataKey="per_present" name="Par agent présent" stroke="#6366f1" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="per_present" name="Par technicien SSD présent" stroke="#6366f1" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="per_hotline" name="Par agent de hotline" stroke="#16a34a" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
