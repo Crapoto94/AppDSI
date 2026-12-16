@@ -137,6 +137,16 @@ router.get('/stats/closures-per-agent', authenticateJWT, async (req, res) => {
     res.status(500).json({ message: 'Erreur lors du calcul des fermetures par agent présent' });
   }
 });
+// Évolution du backlog jour par jour (?days=N, défaut : depuis le 1er janvier)
+router.get('/stats/backlog-history', authenticateJWT, async (req, res) => {
+  try {
+    const { getBacklogHistory } = require('./services/backlog-history.service');
+    res.json(await getBacklogHistory({ days: req.query.days }));
+  } catch (err) {
+    console.error('[Tickets] backlog-history:', err);
+    res.status(500).json({ message: "Erreur lors du calcul de l'évolution du backlog" });
+  }
+});
 // KPI « tickets escaladés sans qualification SSD ni appel tracé » (depuis ?from=AAAA-MM-JJ, défaut 2026-06-01)
 router.get('/stats/escalations-sans-qualification', authenticateJWT, async (req, res) => {
   try {

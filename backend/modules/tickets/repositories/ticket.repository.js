@@ -2048,3 +2048,6 @@ module.exports = {
         };
     },
 };
+
+// Série journalière brute (aussi utilisée par services/backlog-history.service.js).
+module.exports.DAILY_SERIES_SQL = DAILY_SERIES_SQL;
