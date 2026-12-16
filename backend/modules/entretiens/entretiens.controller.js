@@ -301,7 +301,7 @@ const entretiensController = {
                 evaluatorCount,
                 selfAccess,
                 esignAccess: await svc.esignAllowedFor(actor),
-                scan_reading: await svc.scanReadingOn(),
+                scan_reading: await svc.scanReadingOn(), arbitrage_bloquant: await require('./crep-arbitrage').blocking(),
                 ...(await svc.currentCampaignFlags()),
                 offline_form: await svc.offlineFormOn(),
                 ...(await svc.helpFlags()),
@@ -707,8 +707,38 @@ const entretiensController = {
         try {
             const actor = await svc.getActor(req);
             if (!(await svc.isEpAdmin(actor))) return fail(res, 403, 'Réservé aux administrateurs du module.');
-            res.json({ job: await require('./crep-return.service').reading(Number(req.params.entretienId)) });
+            const job = await require('./crep-return.service').reading(Number(req.params.entretienId));
+            const arb = require('./crep-arbitrage');
+            res.json({ job, doubts: job && job.result ? arb.doubts(job.result) : [], arbitrage_bloquant: await arb.blocking() });
         } catch (err) { fail(res, 500, err.message); }
+    },
+
+    // POST /api/entretiens/returns/reading/:entretienId/arbitrage { choix: { clé: valeur } } — un administrateur tranche une lecture incertaine
+    returnsArbitrage: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            if (!(await svc.isEpAdmin(actor))) return fail(res, 403, 'Réservé aux administrateurs du module.');
+            const id = Number(req.params.entretienId);
+            const job = await require('./crep-return.service').reading(id);
+            if (!job || job.status !== 'termine' || !job.result) return fail(res, 404, 'Aucune lecture terminée pour cet entretien.');
+            const choix = req.body?.choix && typeof req.body.choix === 'object' ? req.body.choix : null;
+            if (!choix || !Object.keys(choix).length) return fail(res, 400, 'Aucun arbitrage transmis.');
+            const arb = require('./crep-arbitrage');
+            const result = await arb.record(job.id, choix, actor.username || actor.email || '');
+            const row = await svc.getEntretienById(id);
+            if (row) await svc.logAudit({ actor, action: 'crep_lecture_arbitree', entretien: row, details: { job: job.id, champs: Object.keys(choix) } });
+            res.json({ ok: true, doubts: arb.doubts(result) });
+        } catch (err) { fail(res, err.status || 500, err.message); }
+    },
+
+    // POST /api/entretiens/returns/reading/:entretienId/relire — relance la lecture IA du CREP signé enregistré (administrateurs)
+    returnsRelire: async (req, res) => {
+        try {
+            const actor = await svc.getActor(req);
+            if (!(await svc.isEpAdmin(actor))) return fail(res, 403, 'Réservé aux administrateurs du module.');
+            const job = await require('./crep-return.service').relire(Number(req.params.entretienId), actor);
+            res.json({ ok: true, job });
+        } catch (err) { fail(res, err.status || 500, err.message); }
     },
 
     // POST /api/entretiens/:id/crep/simple-sent { sent: true|false } — mode simple : l'évaluateur signale avoir envoyé le CREP à la DRH
@@ -898,7 +928,7 @@ const entretiensController = {
             ]);
             res.json({
                 simulation: await require('./simulation').isOn(),
-                scan_reading: await svc.scanReadingOn(),
+                scan_reading: await svc.scanReadingOn(), arbitrage_bloquant: await require('./crep-arbitrage').blocking(),
                 ...(await svc.currentCampaignFlags()),
                 offline_form: await svc.offlineFormOn(),
                 ...(await svc.helpFlags()),
@@ -933,6 +963,10 @@ const entretiensController = {
             }
             if (b.scan_reading !== undefined) {
                 updates.scan_reading = [true, 1, '1', 'true', 'on'].includes(typeof b.scan_reading === 'string' ? b.scan_reading.trim().toLowerCase() : b.scan_reading) ? '1' : '0';
+            }
+            // Paramètre métier : une lecture incertaine non tranchée bloque l'application de la lecture (activé par défaut)
+            if (b.arbitrage_bloquant !== undefined) {
+                updates.arbitrage_bloquant = [true, 1, '1', 'true', 'on'].includes(typeof b.arbitrage_bloquant === 'string' ? b.arbitrage_bloquant.trim().toLowerCase() : b.arbitrage_bloquant) ? '1' : '0';
             }
 
             for (const key of ['help_enabled', 'tuto_enabled']) {
@@ -1072,7 +1106,7 @@ const entretiensController = {
             ]);
             res.json({
                 simulation: await require('./simulation').isOn(),
-                scan_reading: await svc.scanReadingOn(),
+                scan_reading: await svc.scanReadingOn(), arbitrage_bloquant: await require('./crep-arbitrage').blocking(),
                 ...(await svc.currentCampaignFlags()),
                 offline_form: await svc.offlineFormOn(),
                 ...(await svc.helpFlags()),
@@ -1311,7 +1345,10 @@ const entretiensController = {
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
             if (!access || !access.canHandleCrep) return fail(res, 403, 'Réservé à l’évaluateur.');
-            res.json({ job: await require('./crep-scan-jobs').latest(row.id) });
+            const job = await require('./crep-scan-jobs').latest(row.id);
+            const arb = require('./crep-arbitrage');
+            if (job && job.result) job.result.doubts = arb.doubts(job.result);
+            res.json({ job, arbitrage_bloquant: await arb.blocking() });
         } catch (err) { fail(res, 500, err.message); }
     },
 
@@ -1346,6 +1383,18 @@ const entretiensController = {
             const role = await svc.resolveRole(actor);
             const access = await svc.buildAccess(actor, row, role.isAdmin);
             if (!access || !access.canHandleCrep) return fail(res, 403, 'Réservé à l’évaluateur.');
+            // Application de la lecture : les arbitrages choisis sont enregistrés ; si le paramètre l'impose, aucune incertitude ne doit rester
+            if (req.body?.applied === true) {
+                const arb = require('./crep-arbitrage');
+                const j = await pgDb.get('SELECT id, result FROM hub_entretiens.crep_scan_jobs WHERE id = ? AND entretien_id = ?', [Number(req.params.jobId), row.id]);
+                if (j && j.result) {
+                    let result = j.result;
+                    const choix = req.body?.arbitrages && typeof req.body.arbitrages === 'object' ? req.body.arbitrages : null;
+                    if (choix && Object.keys(choix).length) result = await arb.record(j.id, choix, actor.username || actor.email || '');
+                    const reste = arb.pending(result);
+                    if (reste.length && await arb.blocking()) return fail(res, 409, `Lecture incertaine à trancher avant d’appliquer : ${reste.map(d => d.champ).join(' ; ')}.`);
+                }
+            }
             await require('./crep-scan-jobs').ack(row.id, Number(req.params.jobId), req.body?.applied === true, actor.username || actor.email || '', { signaturesOk: req.body?.signatures_ok === true });
             res.json({ ok: true });
         } catch (err) { fail(res, 500, err.message); }
@@ -2190,10 +2239,14 @@ const entretiensController = {
                     if (job) {
                         const result = typeof job.result === 'string' ? JSON.parse(job.result) : job.result;
                         const f = (result && result.fields) || {};
-                        if (f.obs_agent_conditions || f.obs_agent_entretien) {
+                        // Lecture incertaine non tranchée : si le paramètre l'impose, la valeur n'est pas reprise telle quelle (les deux lectures sont signalées)
+                        const arb = require('./crep-arbitrage');
+                        const pend = (await arb.blocking()) ? arb.pending(result) : [];
+                        const lu = (k) => { const d = pend.find(x => x.path === k); return d ? arb.pendingText(d) : (f[k] || ''); };
+                        if (f.obs_agent_conditions || f.obs_agent_entretien || pend.length) {
                             entretienPdf = { ...row, crep: { ...base,
-                                obs_agent_conditions: base.obs_agent_conditions || f.obs_agent_conditions || '',
-                                obs_agent_entretien: base.obs_agent_entretien || f.obs_agent_entretien || '' } };
+                                obs_agent_conditions: base.obs_agent_conditions || lu('obs_agent_conditions'),
+                                obs_agent_entretien: base.obs_agent_entretien || lu('obs_agent_entretien') } };
                         }
                     }
                 }

@@ -547,6 +547,7 @@ async function summary(campaignId) {
                 e.crep_signed_path, e.crep_signed_at, e.drh_received_at, e.simple_sent_at, e.simple_sent_by, e.crep_canal, e.crep_canal_detail,
                 (SELECT j.status FROM hub_entretiens.crep_scan_jobs j WHERE j.entretien_id = e.id AND j.silent ORDER BY j.id DESC LIMIT 1) AS lecture_statut,
                 (SELECT j.result->'signatures' FROM hub_entretiens.crep_scan_jobs j WHERE j.entretien_id = e.id AND j.silent AND j.status = 'termine' ORDER BY j.id DESC LIMIT 1) AS lecture_signatures,
+                (SELECT jsonb_build_object('incertains', j.result->'incertains', 'arbitrages', j.result->'arbitrages', 'mode', j.result->'mode') FROM hub_entretiens.crep_scan_jobs j WHERE j.entretien_id = e.id AND j.silent AND j.status = 'termine' ORDER BY j.id DESC LIMIT 1) AS lecture_doutes,
                 e.crep_statut, (SELECT p.status FROM hub_parapheur.parapheurs p WHERE p.id = e.crep_parapheur_id) AS parapheur_status
            FROM hub_entretiens.entretiens e
           WHERE e.campaign_id = ? AND e.deleted_at IS NULL
@@ -562,7 +563,10 @@ async function summary(campaignId) {
         const sg = r.parapheur_status === 'termine' ? { agent: true, evaluateur: true } : (r.lecture_signatures && typeof r.lecture_signatures === 'object' ? r.lecture_signatures : null);
         const signatures = sg ? (sg.agent && sg.evaluateur ? 'ok' : 'manque') : null;
         const en_retard = !realise && hasDate && d.getTime() < now;
-        return { ...r, programme, realise, retourne, en_retard, transmis_simple: !!r.simple_sent_at, signatures, signatures_detail: sg ? { agent: !!sg.agent, evaluateur: !!sg.evaluateur } : null, crep_signe_dispo: !!(r.crep_signed_path || r.parapheur_status === 'termine') };
+        // Lectures incertaines encore à trancher (lecture en arrière-plan du CREP signé)
+        const lecture_a_arbitrer = r.lecture_doutes ? require('./crep-arbitrage').pending(r.lecture_doutes).length : 0;
+        delete r.lecture_doutes;
+        return { ...r, lecture_a_arbitrer, programme, realise, retourne, en_retard, transmis_simple: !!r.simple_sent_at, signatures, signatures_detail: sg ? { agent: !!sg.agent, evaluateur: !!sg.evaluateur } : null, crep_signe_dispo: !!(r.crep_signed_path || r.parapheur_status === 'termine') };
     });
     const count = (f) => out.filter(f).length;
     // Tous les EP prévus au classeur : les agents à évaluer restés sans entretien (sans évaluateur) sont listés et comptés
@@ -621,4 +625,32 @@ async function reading(entretienId) {
     return job || null;
 }
 
-module.exports = { _internal: { batchSummary, openPdf, renderPage, findDashcode, findDashcodeRobust, rotated, detectSignatureOnPage }, EXPECTED_PAGES, ensureTable, createBatch, getBatch, describe, listBatches, assignPage, pageImage, confirmGroups, deleteBatch, deleteReturn, reanalyse, assignGroup, pendingCounts, summary, reading };
+/**
+ * Relance la lecture IA (en arrière-plan, réservée aux administrateurs) du CREP signé enregistré pour un entretien :
+ * utile après un remplacement du document, ou pour relire un CREP dont la lecture a échoué.
+ */
+async function relire(entretienId, actor) {
+    const svc = require('./entretiens.service');
+    const row = await svc.getEntretienById(entretienId);
+    if (!row) { const e = new Error('Entretien introuvable.'); e.status = 404; throw e; }
+    if (!row.crep_signed_path) { const e = new Error('Aucun CREP signé n’est enregistré pour cet entretien.'); e.status = 400; throw e; }
+    const running = await pgDb.get("SELECT id FROM hub_entretiens.crep_scan_jobs WHERE entretien_id = ? AND silent AND status IN ('en_attente', 'en_cours') LIMIT 1", [row.id]);
+    if (running) { const e = new Error('Une lecture est déjà en cours pour cet entretien.'); e.status = 409; throw e; }
+    const pdf = await readStored(row.crep_signed_path);
+    const camp = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
+    const cdef = require('./crep.definition').definitionFor(await require('../ep-base/ep-base.service').modeleOfEntretien(row));
+    const jobs = require('./crep-scan-jobs');
+    const job = await jobs.start({
+        row, actor, definition: cdef, annee: camp?.annee,
+        mode: row.evaluation_statut === 'soumis' ? 'agent' : 'complet',
+        silent: true,
+        files: [{ buffer: pdf, mimetype: 'application/pdf', name: 'CREP-signe.pdf' }],
+        contexte: { agent: svc.fullName(row.agent_prenom, row.agent_nom), poste: row.poste || '', service: row.service || '', direction: row.direction || '', grade: row.agent_grade || '' },
+    });
+    // Le document est déjà conservé sur l'entretien : la lecture est seulement classée (pas de nouvel exemplaire du scan)
+    await pgDb.run('UPDATE hub_entretiens.crep_scan_jobs SET applied_at = NOW() WHERE id = ?', [job.id]);
+    await svc.logAudit({ actor, action: 'crep_lecture_relancee', entretien: row, details: { job: job.id } });
+    return job.id;
+}
+
+module.exports = { _internal: { batchSummary, openPdf, renderPage, findDashcode, findDashcodeRobust, rotated, detectSignatureOnPage }, EXPECTED_PAGES, ensureTable, createBatch, getBatch, describe, listBatches, assignPage, pageImage, confirmGroups, deleteBatch, deleteReturn, reanalyse, assignGroup, pendingCounts, summary, reading, relire };

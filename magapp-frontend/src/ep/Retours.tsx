@@ -7,6 +7,7 @@ import { useAuth } from './useAuth';
 import type { Campaign, Entretien } from './types';
 import CrepForm from './CrepForm';
 import type { FieldOrigin } from './CrepForm';
+import ArbitrageLecture, { type Doubt } from './ArbitrageLecture';
 import { COLORS, EmptyState, KpiCard, Th, Td, btnGhost, btnPrimary, card, input, useConfirm } from './ui';
 
 interface Row {
@@ -16,6 +17,8 @@ interface Row {
   id: number; evaluation_statut?: string; crep_signed_path?: string | null; agent_nom: string; agent_prenom: string; direction: string; service: string; evaluator_nom: string;
   date_entretien: string | null; statut: string; programme: boolean; realise: boolean; retourne: boolean; en_retard: boolean;
   transmis_simple: boolean; simple_sent_at: string | null; crep_canal?: string | null; crep_canal_detail?: string | null; crep_signed_at: string | null; drh_received_at: string | null; lecture_statut: string | null;
+  /** Lectures incertaines du CREP signé encore à trancher. */
+  lecture_a_arbitrer?: number;
 }
 interface Summary { kpis: { total: number; programmes: number; realises: number; en_retard: number; retournes: number; en_attente_numerisation: number }; rows: Row[] }
 interface PageRef { idx: number; page: number; rot: number; manual: boolean }
@@ -71,9 +74,26 @@ function Thumb({ batchId, idx, rot, width = 180, headers }: { batchId: number; i
 }
 
 /** Fenêtre de lecture IA (réservée aux administrateurs). */
-function ReadingModal({ entretienId, label, headers, onClose }: { entretienId: number; label: string; headers: any; onClose: () => void }) {
+function ReadingModal({ entretienId, label, headers, onClose, onChanged }: { entretienId: number; label: string; headers: any; onClose: () => void; onChanged?: () => void }) {
   const [job, setJob] = useState<any | null | undefined>(undefined);
-  useEffect(() => { axios.get(`/api/entretiens/returns/reading/${entretienId}`, { headers }).then(r => setJob(r.data.job || null)).catch(() => setJob(null)); }, [entretienId, headers]);
+  const [doubts, setDoubts] = useState<Doubt[]>([]);
+  const [bloquant, setBloquant] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const load = useCallback(() => axios.get(`/api/entretiens/returns/reading/${entretienId}`, { headers })
+    .then(r => { setJob(r.data.job || null); setDoubts(r.data.doubts || []); setBloquant(r.data.arbitrage_bloquant !== false); })
+    .catch(() => setJob(null)), [entretienId, headers]);
+  useEffect(() => { load(); }, [load]);
+  // Un administrateur tranche une lecture incertaine : la valeur retenue remplace la lecture, l'arbitrage est tracé
+  const choose = async (key: string, valeur: string) => {
+    setBusy(true); setErr('');
+    try {
+      const r = await axios.post(`/api/entretiens/returns/reading/${entretienId}/arbitrage`, { choix: { [key]: valeur } }, { headers });
+      setDoubts(r.data.doubts || []);
+      await load();
+      onChanged?.();
+    } catch (e: any) { setErr(e?.response?.data?.message || 'Enregistrement impossible.'); } finally { setBusy(false); }
+  };
   const leaves = useMemo(() => {
     const out: [string, string][] = [];
     const walk = (v: any, p: string) => {
@@ -97,7 +117,9 @@ function ReadingModal({ entretienId, label, headers, onClose }: { entretienId: n
         {job && job.status !== 'termine' && <div style={{ color: job.status === 'echec' ? COLORS.danger : COLORS.muted }}>{job.status === 'echec' ? `Lecture en échec : ${job.error || ''}` : 'Lecture en cours ou en attente (quelques minutes par CREP)…'}</div>}
         {job && job.status === 'termine' && (
           <>
-            {(job.result?.warnings || []).length > 0 && <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 10px', fontSize: 12, marginBottom: 10 }}>{(job.result.warnings as string[]).map((w, i) => <div key={i}>• {w}</div>)}</div>}
+            {doubts.length > 0 && <div style={{ marginBottom: 10 }}><ArbitrageLecture doubts={doubts} onChoose={choose} busy={busy} bloquant={bloquant} /></div>}
+            {err && <div style={{ color: COLORS.danger, fontSize: 12.5, marginBottom: 8 }}>{err}</div>}
+            {(job.result?.warnings || []).filter((w: string) => !w.startsWith('Lecture incertaine')).length > 0 && <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 10px', fontSize: 12, marginBottom: 10 }}>{(job.result.warnings as string[]).filter(w => !w.startsWith('Lecture incertaine')).map((w, i) => <div key={i}>• {w}</div>)}</div>}
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
               <tbody>{leaves.map(([k, v], i) => <tr key={i} style={{ borderTop: `1px solid ${COLORS.border}` }}><td style={{ padding: '5px 8px', color: COLORS.muted, width: '38%', verticalAlign: 'top' }}>{k}</td><td style={{ padding: '5px 8px', whiteSpace: 'pre-wrap' }}>{v}</td></tr>)}</tbody>
             </table>
@@ -116,6 +138,7 @@ function ReadingModal({ entretienId, label, headers, onClose }: { entretienId: n
 function DigitalCrepModal({ entretienId, label, headers, onClose }: { entretienId: number; label: string; headers: any; onClose: () => void }) {
   const [ent, setEnt] = useState<Entretien | null>(null);
   const [origins, setOrigins] = useState<Record<string, FieldOrigin>>({});
+  const [pending, setPending] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
     (async () => {
@@ -140,17 +163,12 @@ function DigitalCrepModal({ entretienId, label, headers, onClose }: { entretienI
         const keys = ['missions', 'observations_complementaires', 'appreciation_generale', 'objectifs_service', 'evolution', 'mobilite', 'obs_agent_conditions', 'obs_agent_entretien', 'formations.obligatoires', 'formations.metiers', 'formations.parcours'];
         for (let i = 0; i < 10; i++) keys.push(`objectifs_ecoules.${i}.objectif`, `objectifs_ecoules.${i}.observations`, `objectifs_futurs.${i}.descriptif`, `objectifs_futurs.${i}.moyens`);
         for (const k of keys) org[k] = { kind: ia(k) ? 'ia' : 'saisi' };
-        // Lectures incertaines signalées par l'IA (deux lectures différentes d'une même page) : libellé du champ → chemin
-        const LABELS: Record<string, string> = { 'Missions': 'missions', 'Observations complémentaires': 'observations_complementaires', 'Appréciation générale': 'appreciation_generale', 'Évolution': 'evolution', 'Mobilité': 'mobilite',
-          'Observations de l’agent (conditions de travail)': 'obs_agent_conditions', 'Observations de l’agent (entretien)': 'obs_agent_entretien', 'Objectifs du service': 'objectifs_service',
-          'Formations (obligatoires)': 'formations.obligatoires', 'Formations (metiers)': 'formations.metiers', 'Formations (parcours)': 'formations.parcours' };
-        for (const d of (job.result.incertains || []) as Array<{ champ: string; valeurs: string[] }>) {
-          let path = LABELS[d.champ];
-          let m = /^Objectif (\d+) \(bilan\) – observations$/.exec(d.champ); if (m) path = `objectifs_ecoules.${Number(m[1]) - 1}.observations`;
-          m = /^Objectif (\d+) \(à venir\) – descriptif$/.exec(d.champ); if (m) path = `objectifs_futurs.${Number(m[1]) - 1}.descriptif`;
-          m = /^Objectif (\d+) \(à venir\) – moyens et échéances$/.exec(d.champ); if (m) path = `objectifs_futurs.${Number(m[1]) - 1}.moyens`;
-          if (path && org[path]) org[path].doubt = `Deux lectures différentes : « ${d.valeurs?.[0] || '—'} » ou « ${d.valeurs?.[1] || '—'} »`;
+        // Lectures incertaines encore à trancher (les arbitrages enregistrés sont déjà repris dans la lecture)
+        const pend = ((rd.data.doubts || []) as Doubt[]).filter(d => !d.arbitrage);
+        for (const d of pend) {
+          if (d.path && org[d.path]) org[d.path].doubt = `À trancher : « ${d.valeurs?.[0] || '—'} » ou « ${d.valeurs?.[1] || '—'} » (fenêtre « Lecture IA » du suivi)`;
         }
+        setPending(pend.length);
         setOrigins(org);
         // Copie d'affichage : aucune reprise de la préparation de l'agent·e (on veut voir exactement le contenu numérisé) et aucune action de parcours
         setEnt({
@@ -172,6 +190,9 @@ function DigitalCrepModal({ entretienId, label, headers, onClose }: { entretienI
         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 10px', fontSize: 12, color: '#78350f', marginBottom: 12 }}>
           Lecture seule. Contenu reconstitué par la lecture automatique du document signé : il peut comporter des erreurs de lecture ; <strong>l’original papier signé fait foi</strong>.
         </div>
+        {pending > 0 && <div style={{ background: '#fff7ed', border: '2px solid #f97316', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: '#9a3412', fontWeight: 700, marginBottom: 12 }}>
+          ⚖ {pending} lecture{pending > 1 ? 's' : ''} incertaine{pending > 1 ? 's' : ''} à trancher (rubriques marquées « Lecture incertaine ») : tranchez-les depuis le bouton « À arbitrer » de la colonne « Lecture IA ».
+        </div>}
         {error && <div style={{ color: COLORS.danger, fontSize: 13 }}>{error}</div>}
         {!error && !ent && <div style={{ textAlign: 'center', padding: 30, color: '#94a3b8' }}><Loader2 size={22} className="spin" /></div>}
         {ent && <CrepForm fieldOrigins={origins} entretien={ent} canEdit={false} onSaved={() => {}} isAdminUser aiEnabled={false} aiReviewEnabled={false} eSignEnabled={false} eSignGloballyEnabled={false} prepEnabled={false} />}
@@ -350,7 +371,7 @@ function BatchReview({ batchId, people, headers, onClose, onDone }: { batchId: n
                       if (sg.agent && sg.evaluateur) return <Chip text="✔ 2 signatures vues (agent·e et évaluateur)" color="#166534" bg="#dcfce7" />;
                       return <Chip text={`⚠ Signature manquante : ${[!sg.agent && 'agent·e', !sg.evaluateur && 'évaluateur'].filter(Boolean).join(' et ')}`} color="#9a3412" bg="#ffedd5" />;
                     })()}
-                    {g.already_received && !g.confirmed && <Chip text="CREP signé déjà reçu (sera remplacé)" color="#92400e" bg="#fef3c7" />}
+                    {g.already_received && !g.confirmed && <Chip text="CREP signé déjà reçu — cochez la case pour le remplacer (la lecture IA sera relancée)" color="#92400e" bg="#fef3c7" />}
                     {g.other_campaign && <Chip text="Autre campagne" color="#92400e" bg="#fef3c7" />}
                     {!g.known && <Chip text="Entretien introuvable" color="#991b1b" bg="#fee2e2" />}
                   </div>
@@ -411,6 +432,8 @@ function RetoursCrep({ onPending }: { onPending?: (n: number) => void }) {
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [fDir, setFDir] = useState(''); const [fSvc, setFSvc] = useState(''); const [fEval, setFEval] = useState('');
+  // Retour du CREP signé : retournés / non retournés / lecture IA à arbitrer (cumulable avec l'état de l'EP)
+  const [fRetour, setFRetour] = useState<'' | 'retourne' | 'non_retourne' | 'a_arbitrer'>('');
   const [fState, setFState] = useState<'' | 'programme' | 'realise' | 'en_retard' | 'retourne' | 'a_retourner' | 'attente_num'>('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
@@ -438,6 +461,17 @@ function RetoursCrep({ onPending }: { onPending?: (n: number) => void }) {
       try { onPending?.(((b.data || []) as BatchLine[]).reduce((n, x) => n + (x.a_examiner || 0), 0)); } catch { /* ignore */ }
     } catch (e: any) { setMsg({ ok: false, text: e?.response?.data?.message || 'Chargement impossible.' }); }
   }, [campaignId, headers]);
+
+  /** Relance la lecture IA du CREP signé enregistré pour un agent (ex. : document remplacé). */
+  const relire = async (r: Row) => {
+    if (!(await confirm(`Relancer la lecture IA du CREP signé de ${r.agent_nom} ${r.agent_prenom} ?\n\nLa nouvelle lecture remplacera la précédente (quelques minutes, en tâche de fond).`, { title: 'Relire le CREP', confirmLabel: 'Relire' }))) return;
+    setMsg(null);
+    try {
+      await axios.post(`/api/entretiens/returns/reading/${r.id}/relire`, {}, { headers });
+      setMsg({ ok: true, text: `Lecture relancée pour ${r.agent_nom} ${r.agent_prenom}.` });
+      load();
+    } catch (e: any) { setMsg({ ok: false, text: e?.response?.data?.message || 'Relance impossible.' }); }
+  };
   useEffect(() => { setData(null); load(); }, [load]);
 
   const campaign = campaigns.find(c => c.id === campaignId);
@@ -488,7 +522,7 @@ Le CREP signé numérisé est effacé, la réception par la DRH est retirée${r.
     catch (e: any) { setMsg({ ok: false, text: e?.response?.data?.message || 'Suppression impossible.' }); }
   };
 
-  useEffect(() => { setPage(0); }, [q, fPop, fDir, fSvc, fEval, fState, campaignId]);
+  useEffect(() => { setPage(0); }, [q, fPop, fDir, fSvc, fEval, fState, fRetour, campaignId]);
   const rows = data?.rows || [];
   const uniq = (k: keyof Row) => [...new Set(rows.map(r => String(r[k] || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
   const shown = rows.filter(r => {
@@ -502,6 +536,9 @@ Le CREP signé numérisé est effacé, la réception par la DRH est retirée${r.
     if (fState === 'retourne' && !r.retourne) return false;
     if (fState === 'a_retourner' && (!r.realise || r.retourne)) return false;
     if (fState === 'attente_num' && !(r.transmis_simple && !r.retourne)) return false;
+    if (fRetour === 'retourne' && !r.retourne) return false;
+    if (fRetour === 'non_retourne' && r.retourne) return false;
+    if (fRetour === 'a_arbitrer' && !((r.lecture_a_arbitrer || 0) > 0)) return false;
     if (q && !`${r.agent_nom} ${r.agent_prenom} ${r.fiche?.matricule || ''} ${r.fiche?.email || ''}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   });
@@ -597,6 +634,12 @@ Le CREP signé numérisé est effacé, la réception par la DRH est retirée${r.
               <option value="">Tous les états</option><option value="programme">Programmés</option><option value="realise">Réalisés</option><option value="en_retard">En retard</option>
               <option value="retourne">CREP retournés</option><option value="a_retourner">Réalisés, CREP non retourné</option>{campaign?.mode_simple && <option value="attente_num">Transmis, à numériser</option>}
             </select>
+            <select style={{ ...input, width: 'auto', ...(fRetour ? { borderColor: '#7c3aed', fontWeight: 700 } : {}), ...(fRetour === 'a_arbitrer' ? { borderColor: '#f97316', color: '#9a3412' } : {}) }} aria-label="Retour du CREP" value={fRetour} onChange={e => setFRetour(e.target.value as typeof fRetour)}>
+              <option value="">Retour CREP : tous</option>
+              <option value="retourne">CREP retournés ({rows.filter(r => r.retourne).length})</option>
+              <option value="non_retourne">CREP non retournés ({rows.filter(r => !r.retourne).length})</option>
+              <option value="a_arbitrer">Lecture IA à arbitrer ({rows.filter(r => (r.lecture_a_arbitrer || 0) > 0).length})</option>
+            </select>
           </div>
 
           {shown.length === 0 ? <EmptyState icon={<ClipboardCheck size={40} />} title="Aucun entretien" text="Aucun entretien ne correspond aux filtres." /> : (
@@ -635,7 +678,16 @@ Le CREP signé numérisé est effacé, la réception par la DRH est retirée${r.
                         : r.evaluation_statut === 'soumis'
                           ? <button style={{ ...btnGhost, padding: '2px 8px', fontSize: 11.5 }} onClick={() => openCrep(r)} title="CREP saisi dans l’outil (PDF des 4 pages)"><FileText size={12} /> Saisi</button>
                           : <span style={{ color: '#94a3b8' }}>—</span>}</Td>
-                      <Td>{r.lecture_statut ? <button style={{ ...btnGhost, padding: '2px 8px', fontSize: 11.5 }} onClick={() => setReading(r)}><FileSearch size={12} /> {r.lecture_statut === 'termine' ? 'Voir' : r.lecture_statut === 'echec' ? 'Échec' : 'En cours'}</button> : <span style={{ color: '#94a3b8' }}>—</span>}</Td>
+                      <Td><span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                        {r.lecture_statut
+                          ? (r.lecture_statut === 'termine' && (r.lecture_a_arbitrer || 0) > 0
+                            ? <button style={{ ...btnGhost, padding: '2px 8px', fontSize: 11.5, background: '#fff7ed', color: '#9a3412', borderColor: '#fdba74', fontWeight: 800 }} onClick={() => setReading(r)} title="Deux lectures du document divergent : regardez le papier et choisissez la bonne valeur"><FileSearch size={12} /> À arbitrer ({r.lecture_a_arbitrer})</button>
+                            : <button style={{ ...btnGhost, padding: '2px 8px', fontSize: 11.5 }} onClick={() => setReading(r)}><FileSearch size={12} /> {r.lecture_statut === 'termine' ? 'Voir' : r.lecture_statut === 'echec' ? 'Échec' : 'En cours'}</button>)
+                          : <span style={{ color: '#94a3b8' }}>—</span>}
+                        {r.crep_signed_path && r.lecture_statut !== 'en_cours' && r.lecture_statut !== 'en_attente' && (
+                          <button style={{ ...btnGhost, padding: '2px 6px' }} title="Relancer la lecture IA du CREP signé enregistré (après un remplacement du document, ou une lecture en échec)" onClick={() => relire(r)}><RotateCw size={12} /></button>
+                        )}
+                      </span></Td>
                     </tr>
                   ))}
                 </tbody>
@@ -659,7 +711,7 @@ Le CREP signé numérisé est effacé, la réception par la DRH est retirée${r.
       )}
       {review !== null && <BatchReview batchId={review} people={rows.filter(r => !r.hors_ep)} headers={headers} onClose={() => { setReview(null); load(); }} onDone={(m) => { load(); if (m) { setReview(null); setMsg({ ok: true, text: m }); } }} />}
       {digital && <DigitalCrepModal entretienId={digital.id} label={`${digital.agent_nom} ${digital.agent_prenom}`} headers={headers} onClose={() => setDigital(null)} />}
-      {reading && <ReadingModal entretienId={reading.id} label={`${reading.agent_nom} ${reading.agent_prenom}`} headers={headers} onClose={() => setReading(null)} />}
+      {reading && <ReadingModal entretienId={reading.id} label={`${reading.agent_nom} ${reading.agent_prenom}`} headers={headers} onClose={() => setReading(null)} onChanged={load} />}
     </div>
   );
 }

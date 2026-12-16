@@ -71,6 +71,8 @@ router.post('/returns/batches/:id/reanalyse', authenticateJWT, ctrl.returnsReana
 router.put('/returns/batches/:id/group', authenticateJWT, ctrl.returnsAssignGroup);
 router.delete('/returns/entretien/:id', authenticateJWT, ctrl.returnsDeleteReturn);
 router.get('/returns/reading/:entretienId', authenticateJWT, ctrl.returnsReading);
+router.post('/returns/reading/:entretienId/arbitrage', authenticateJWT, ctrl.returnsArbitrage);
+router.post('/returns/reading/:entretienId/relire', authenticateJWT, ctrl.returnsRelire);
 
 // Administrateurs délégués & paramètres
 router.get('/admins', authenticateJWT, ctrl.listAdmins);

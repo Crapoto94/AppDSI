@@ -4,6 +4,7 @@ import axios from 'axios';
 import { CheckCircle2, Clock, Eye, Loader2, ScanLine, X, AlertTriangle } from 'lucide-react';
 import { COLORS, btnGhost, btnPrimary, input, textarea } from './ui';
 import type { Crep } from './crep';
+import ArbitrageLecture, { type Doubt } from './ArbitrageLecture';
 
 interface Proposal {
   raw: string;
@@ -15,6 +16,8 @@ interface Proposal {
   mode?: 'complet' | 'agent';
   /** Signatures manuscrites détectées sur la dernière page. */
   signatures?: { agent: boolean; evaluateur: boolean } | null;
+  /** Lectures incertaines (deux lectures divergentes d'une même page), avec leur arbitrage éventuel. */
+  doubts?: Doubt[];
 }
 
 interface ScanJob {
@@ -40,6 +43,22 @@ const fmtDuree = (ms?: number | null) => {
   if (s < 90) return `${s} s`;
   const m = Math.floor(s / 60);
   return `${m} min${s % 60 >= 10 ? ` ${s % 60} s` : ''}`;
+};
+
+/** Chemin « a.0.b » dans la proposition (objectifs, formations…). */
+const getPath = (o: any, path: string) => path.split('.').reduce((x, k) => (x == null ? undefined : x[/^\d+$/.test(k) ? Number(k) : k]), o);
+const setPath = (o: any, path: string, v: any) => {
+  const parts = path.split('.');
+  const root = Array.isArray(o) ? [...o] : { ...o };
+  let cur: any = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const k: any = /^\d+$/.test(parts[i]) ? Number(parts[i]) : parts[i];
+    const next = cur[k];
+    cur[k] = Array.isArray(next) ? [...next] : (next && typeof next === 'object' ? { ...next } : (/^\d+$/.test(parts[i + 1]) ? [] : {}));
+    cur = cur[k];
+  }
+  cur[parts[parts.length - 1]] = v;
+  return root;
 };
 
 const TEXT_FIELDS: Array<[string, string]> = [
@@ -81,12 +100,17 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
   // Le valideur confirme avoir VU les 2 signatures (agent et évaluateur) sur le document signé
   const [sigAgent, setSigAgent] = useState(false);
   const [sigEval, setSigEval] = useState(false);
+  // Lectures incertaines tranchées par l'évaluateur dans cette proposition (clé → valeur retenue)
+  const [arbChoix, setArbChoix] = useState<Record<string, string>>({});
+  const [bloquant, setBloquant] = useState(true);
+  const [applyErr, setApplyErr] = useState('');
 
   // Analyse en tâche de fond : on retrouve l'état à l'ouverture (même après avoir fermé la page) et on suit l'avancement tant qu'elle tourne.
   const refresh = useCallback(async () => {
     try {
       const r = await axios.get(`/api/entretiens/${entretienId}/crep/scan/latest`, { headers });
       setJob(r.data?.job || null);
+      setBloquant(r.data?.arbitrage_bloquant !== false);
     } catch { /* sans analyse */ }
   }, [entretienId]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -100,7 +124,7 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
     if (!job?.result) return;
     setProp(job.result);
     setEdit({ ...(job.result.fields || {}) });
-    setVerified(false); setSigAgent(false); setSigEval(false);
+    setVerified(false); setSigAgent(false); setSigEval(false); setArbChoix({}); setApplyErr('');
     // Document d'un autre agent, ou formulaire d'une autre catégorie : confirmation explicite avant de relire
     const r: any = job.result;
     setIdentConfirmed(!(r?.identity?.concordance === 'different' || r?.formMismatch));
@@ -160,8 +184,16 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
   };
 
   // Mode « commentaires de l'agent » : les 2 cadres de l'agent doivent être renseignés (« Néant » si rien) pour pouvoir appliquer
+  const doubts: Doubt[] = prop?.doubts || [];
+  const choisir = (key: string, valeur: string) => {
+    setArbChoix(c => ({ ...c, [key]: valeur }));
+    const d = doubts.find(x => x.key === key);
+    if (d?.path) setEdit(v => setPath(v, d.path as string, valeur));
+  };
+  const resteArb = doubts.filter(d => !d.arbitrage && arbChoix[d.key] === undefined).length;
+  const arbOk = !bloquant || resteArb === 0;
   const agentOk = !agentOnly || (String(edit.obs_agent_conditions || '').trim() !== '' && String(edit.obs_agent_entretien || '').trim() !== '');
-  const apply = () => {
+  const apply = async () => {
     // Seules les rubriques non vides sont reprises : le contenu déjà saisi n'est pas effacé par une rubrique que la lecture n'a pas trouvée.
     const out: Record<string, any> = {};
     for (const [k] of TEXT_FIELDS) if (String(edit[k] || '').trim()) out[k] = edit[k];
@@ -175,9 +207,21 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
     const f = edit.formations || {};
     if (['obligatoires', 'metiers', 'parcours'].some(k => String(f[k] || '').trim())) out.formations = f;
     if (!agentOnly && edit.origine === 'manuscrit') out.origine = 'manuscrit';
+    // Arbitrages : la valeur retenue est celle de la rubrique au moment d'appliquer (elle a pu être retouchée après le choix)
+    const arbitrages: Record<string, string> = {};
+    for (const [key, v] of Object.entries(arbChoix)) {
+      const d = doubts.find(x => x.key === key);
+      const cur = d?.path ? getPath(edit, d.path) : undefined;
+      arbitrages[key] = typeof cur === 'string' ? cur : v;
+    }
+    // Le serveur enregistre la lecture appliquée (et refuse si une lecture incertaine n'est pas tranchée) AVANT la reprise dans le formulaire
+    if (job) {
+      try { await axios.post(`/api/entretiens/${entretienId}/crep/scan/${job.id}/ack`, { applied: true, signatures_ok: sigAgent && sigEval, arbitrages }, { headers }); }
+      catch (e: any) { setApplyErr(e?.response?.data?.message || 'Application impossible.'); return; }
+    }
     onApply(out);
-    setProp(null);
-    dismiss(true, sigAgent && sigEval);
+    setJob(null); setProp(null);
+    if (onApplied) onApplied();
   };
 
   return (
@@ -266,7 +310,8 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
                   ⛔ ATTENTION — le papier n’est pas le formulaire de cet·te agent·e (autre catégorie de CREP) : vérifiez que vous importez le bon document.
                 </div>
               )}
-              {prop.warnings.map((w, i) => <div key={i} style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '8px 11px', fontSize: 12.5 }}>⚠ {w}</div>)}
+              {doubts.length > 0 && <ArbitrageLecture doubts={doubts} choix={arbChoix} onChoose={choisir} bloquant={bloquant} />}
+              {prop.warnings.filter(w => !(doubts.length > 0 && w.startsWith('Lecture incertaine'))).map((w, i) => <div key={i} style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '8px 11px', fontSize: 12.5 }}>⚠ {w}</div>)}
               <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', borderRadius: 9, padding: '9px 12px', fontSize: 12.5, fontWeight: 600 }}>
                 ⚠ Cette lecture est une PROPOSITION : <b>vérifiez chaque ligne</b> en la comparant au document papier avant de l’appliquer, puis avant de valider le compte rendu.
                 {agentOnly ? ' Seuls les 2 commentaires de l’agent·e sont repris.' : ' Le document produit sera marqué « non contractuel » : l’original papier signé fait foi.'}
@@ -413,10 +458,12 @@ export default function CrepScanImport({ entretienId, headers, disabled, onApply
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '12px 18px', borderTop: `1px solid ${COLORS.border}` }}>
               <button style={btnGhost} onClick={() => setProp(null)}>Annuler</button>
               {!agentOk && <span style={{ fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>Renseignez les 2 cadres de l’agent·e (« Néant » si rien) pour continuer.</span>}
+              {!arbOk && <span style={{ fontSize: 12, color: '#9a3412', fontWeight: 700 }}>Tranchez {resteArb > 1 ? `les ${resteArb} lectures incertaines` : 'la lecture incertaine'} (en haut) pour continuer.</span>}
+              {applyErr && <span style={{ fontSize: 12, color: '#b91c1c', fontWeight: 700 }}>{applyErr}</span>}
               <label style={{ display: 'flex', gap: 7, alignItems: 'center', fontSize: 12.5, fontWeight: 700, color: '#334155', marginRight: 'auto' }}>
                 <input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} /> J’ai vérifié chaque ligne par rapport au document papier
               </label>
-              <button style={{ ...btnPrimary, opacity: verified && sigAgent && sigEval && agentOk ? 1 : .5 }} disabled={!(verified && sigAgent && sigEval && agentOk)} onClick={apply}>Appliquer au formulaire</button>
+              <button style={{ ...btnPrimary, opacity: verified && sigAgent && sigEval && agentOk && arbOk ? 1 : .5 }} disabled={!(verified && sigAgent && sigEval && agentOk && arbOk)} onClick={apply}>Appliquer au formulaire</button>
             </div>
           </div>
         </div>
