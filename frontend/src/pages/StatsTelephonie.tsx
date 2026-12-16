@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import Header from '../components/Header';
 
 // ---- Statistiques téléphonie (taxation OmniVista 8770 / nmc5) -------------------------------------
 // Plage de dates libre, répartition entrant/sortant/interne/CCD, détail par centre de contact,
@@ -87,7 +88,9 @@ export default function StatsTelephonie() {
   const it = stats?.interne || {};
 
   return (
-    <div style={S.page}>
+    <div>
+      <Header />
+      <div style={S.page}>
       <div style={S.header}>
         <div>
           <h1 style={S.h1}>📞 Statistiques téléphonie</h1>
@@ -237,6 +240,7 @@ export default function StatsTelephonie() {
           <div style={S.note}>⚠️ {stats.note}</div>
         </>
       )}
+      </div>
     </div>
   );
 }

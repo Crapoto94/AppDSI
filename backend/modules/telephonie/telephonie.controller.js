@@ -61,13 +61,21 @@ async function getStats(req, res) {
     const interne = await one(
       `SELECT COUNT(*) total, SUM(Duration>0) repondus, SUM(Duration=0) sansReponse FROM ticket WHERE CallType=14 AND ${W}`);
 
-    const parCCD = await repo.query(
-      `SELECT InitialDialledNumber pilote, COUNT(*) recus, SUM(Duration>0) pris, SUM(Duration=0) nonPris,
-         COALESCE(ROUND(AVG(NULLIF(Duration,0))),0) dureeMoy FROM ticket WHERE CallType=3 AND ${W} GROUP BY InitialDialledNumber ORDER BY recus DESC`, params);
-    for (const r of parCCD) {
-      r.nom = CCD[r.pilote] || (r.pilote ? `Agent ${r.pilote}` : 'Inconnu');
-      r.estCCD = Object.prototype.hasOwnProperty.call(CCD, Number(r.pilote));
-    }
+    // Regroupe les entrants sur les 3 centres de contact ; tout le reste (appels
+    // composés directement vers un poste d'agent, ou pilote inconnu) va dans « Autres ».
+    const parCCDraw = await repo.query(
+      `SELECT CASE WHEN InitialDialledNumber IN ('2988','2403','2780') THEN InitialDialledNumber ELSE '__autres__' END pilote,
+         COUNT(*) recus, SUM(Duration>0) pris, SUM(Duration=0) nonPris, COALESCE(ROUND(AVG(NULLIF(Duration,0))),0) dureeMoy
+       FROM ticket WHERE CallType=3 AND ${W} GROUP BY pilote`, params);
+    const ordreCCD = ['2988', '2403', '2780', '__autres__'];
+    const parCCD = parCCDraw.map((r) => {
+      const estCCD = r.pilote !== '__autres__';
+      return {
+        pilote: estCCD ? r.pilote : null,
+        nom: estCCD ? CCD[r.pilote] : 'Autres (appels directs)',
+        estCCD, recus: r.recus, pris: r.pris, nonPris: r.nonPris, dureeMoy: r.dureeMoy,
+      };
+    }).sort((a, b) => ordreCCD.indexOf(a.pilote || '__autres__') - ordreCCD.indexOf(b.pilote || '__autres__'));
 
     const topPostes = await repo.query(
       `SELECT ActingExtensionNumber poste, COUNT(*) n, COALESCE(SUM(Duration),0) dureeTot, COALESCE(ROUND(SUM(FacturedCostT),2),0) coutTTC
