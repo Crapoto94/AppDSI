@@ -118,6 +118,7 @@ async function loadTodayCalls(c) {
 }
 
 // ---------------------------------------------------------------- cycle de vie
+let heartbeat = null;
 async function start() {
     if (!enabledByEnv()) { log(`collecte inactive sur cette instance (${INSTANCE}) : CCD_COLLECTEUR n'est pas à 1`); return; }
     if (client) return;
@@ -129,9 +130,13 @@ async function start() {
     const n = await loadTodayCalls(client).catch(e => { console.error('[CCD] appels du jour non rechargés :', e.message); return 0; });
     log(`collecte démarrée sur ${INSTANCE} (poste ${client.station}, ${n} appel(s) du jour déjà enregistré(s))`);
     client.start();
+    // Battement : l'état est réécrit toutes les 10 s même quand rien ne bouge au standard,
+    // sinon l'affichage croirait la collecte arrêtée (données figées au-delà de 30 s)
+    heartbeat = setInterval(() => { if (client) client.emit('changed'); }, 10000);
 }
 
 function stop() {
+    if (heartbeat) { clearInterval(heartbeat); heartbeat = null; }
     if (!client) return;
     client.stop();
     client.removeAllListeners();
