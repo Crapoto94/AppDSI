@@ -1,8 +1,32 @@
 {
   "module": "ccd",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.7.0",
+      "date": "2026-12-16",
+      "commit": "88dd91c1",
+      "groups": {
+        "nouveautes": [
+          "Refonte de l'écran Supervision CCD"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-16",
+      "commit": "ad19eeec",
+      "groups": {
+        "nouveautes": [
+          "KPI tickets « manqués » = appels non répondus (non distribués à un agent)"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
     {
       "version": "0.5.1",
       "date": "2026-12-16",
