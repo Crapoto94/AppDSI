@@ -1004,12 +1004,16 @@ const controller = {
 
             const filterSql = filters.length ? ' AND ' + filters.join(' AND ') : '';
 
-            // 1) Items (titre + contenu HTML)
-            const itemTermSql = terms.map(() => '(i.title ILIKE ? OR i.content_html ILIKE ?)').join(joinWord);
+            // 1) Items (titre + contenu HTML). Les images collées sont stockées en base64 dans le
+            // contenu (jusqu'à plusieurs Mo) : on retire les URI data: côté PostgreSQL, sinon un
+            // mot comme « adfs » matche au hasard dans le base64 et les regex de nettoyage en
+            // Node saturent la pile (« Maximum call stack size exceeded »).
+            const itemTermSql = terms.map(() => '(i.title ILIKE ? OR i.content_text ILIKE ?)').join(joinWord);
             const itemRows = await pgDb.all(
-                `SELECT i.id, i.meeting_id, i.title, i.content_html, s.title AS section_title, s.position AS section_position,
+                `SELECT i.id, i.meeting_id, i.title, i.content_text AS content_html, s.title AS section_title, s.position AS section_position,
                         m.title AS meeting_title, m.meeting_date, m.template_name, m.template_id, m.meeting_mode, m.status
-                 FROM reunions_service.items i
+                 FROM (SELECT it.*, regexp_replace(COALESCE(it.content_html, ''), 'data:[^"''>)]*', '', 'g') AS content_text
+                       FROM reunions_service.items it) i
                  JOIN reunions_service.meeting_sections s ON s.id = i.section_id
                  JOIN reunions_service.meetings m ON m.id = i.meeting_id
                  WHERE (${itemTermSql})${filterSql}
@@ -1046,7 +1050,7 @@ const controller = {
             );
 
             const htmlToPlain = (html) => String(html || '')
-                .replace(/<[^>]+>/g, ' ')
+                .replace(/<[^>]{0,2000}>/g, ' ')
                 .replace(/&nbsp;/g, ' ')
                 .replace(/&amp;/g, '&')
                 .replace(/&lt;/g, '<')
