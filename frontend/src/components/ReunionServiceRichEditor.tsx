@@ -24,18 +24,24 @@ const SIZE_PRESETS: { label: string; pct: number | null; title: string }[] = [
  * `width` de l'image. Bouton plein écran pour rédiger plus confortablement.
  */
 export function ReunionServiceRichEditor({
-    value, onChange, placeholder, minHeight = 220,
+    value, onChange, placeholder, minHeight = 220, expanded, onToggleExpanded,
 }: {
     value: string;
     onChange: (html: string) => void;
     placeholder?: string;
     minHeight?: number;
+    /** Plein écran piloté par le parent (ex. toute la modale) : l'éditeur remplit alors la hauteur disponible. */
+    expanded?: boolean;
+    onToggleExpanded?: () => void;
 }) {
     const quillRef = useRef<ReactQuill>(null);
     const wrapRef = useRef<HTMLDivElement>(null);
     const [selImg, setSelImg] = useState<HTMLImageElement | null>(null);
     const [box, setBox] = useState<Box | null>(null);
-    const [fullscreen, setFullscreen] = useState(false);
+    const [ownFullscreen, setOwnFullscreen] = useState(false);
+    const controlled = !!onToggleExpanded;
+    const fullscreen = controlled ? !!expanded : ownFullscreen;
+    const toggleFullscreen = () => (controlled ? onToggleExpanded!() : setOwnFullscreen((f) => !f));
     const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
     const editor = () => quillRef.current?.getEditor();
@@ -220,13 +226,13 @@ export function ReunionServiceRichEditor({
         setSelImg(null);
     };
 
-    // Plein écran : Échap pour sortir.
+    // Plein écran autonome : Échap pour sortir (en mode piloté, c'est le parent qui gère).
     useEffect(() => {
-        if (!fullscreen) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setFullscreen(false); } };
+        if (!ownFullscreen) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOwnFullscreen(false); } };
         window.addEventListener('keydown', onKey, true);
         return () => window.removeEventListener('keydown', onKey, true);
-    }, [fullscreen]);
+    }, [ownFullscreen]);
     useEffect(() => { requestAnimationFrame(measure); }, [fullscreen, measure]);
 
     const currentPct = selImg && box ? Math.round((box.width / contentWidth()) * 100) : null;
@@ -234,8 +240,8 @@ export function ReunionServiceRichEditor({
 
     return (
         <>
-            {fullscreen && <div className="rs-rich-backdrop" onClick={() => setFullscreen(false)} />}
-            <div ref={wrapRef} className={`rs-rich-editor${fullscreen ? ' rs-fs' : ''}`}>
+            {ownFullscreen && <div className="rs-rich-backdrop" onClick={() => setOwnFullscreen(false)} />}
+            <div ref={wrapRef} className={`rs-rich-editor${ownFullscreen ? ' rs-fs' : ''}${controlled && expanded ? ' rs-fill' : ''}`}>
                 <style>{`
                     .rs-rich-editor { position: relative; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; overflow: hidden; }
                     .rs-rich-editor .ql-toolbar.ql-snow { border: none; border-bottom: 1px solid #e2e8f0; background: #f8fafc; padding: 4px 44px 4px 8px; }
@@ -247,6 +253,9 @@ export function ReunionServiceRichEditor({
                     .rs-rich-editor.rs-fs { position: fixed; inset: 3vh 3vw; z-index: 2001; display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,.35); }
                     .rs-rich-editor.rs-fs .ql-container.ql-snow { flex: 1; overflow-y: auto; font-size: 15px; }
                     .rs-rich-editor.rs-fs .ql-editor { min-height: 100%; max-width: 1000px; margin: 0 auto; padding: 24px 32px; }
+                    .rs-rich-editor.rs-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+                    .rs-rich-editor.rs-fill .ql-container.ql-snow { flex: 1; min-height: 0; overflow-y: auto; font-size: 15px; }
+                    .rs-rich-editor.rs-fill .ql-editor { min-height: 100%; max-width: 1000px; margin: 0 auto; padding: 20px 28px; }
                     .rs-rich-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 2000; }
                     .rs-img-frame { position: absolute; border: 2px solid #0078a4; border-radius: 2px; pointer-events: none; z-index: 2; box-sizing: border-box; }
                     .rs-img-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #0078a4; border-radius: 3px; cursor: nwse-resize; pointer-events: auto; }
@@ -258,7 +267,7 @@ export function ReunionServiceRichEditor({
                     .rs-img-bar button.danger { color: #b91c1c; }
                     .rs-img-bar button.danger:hover { background: #fef2f2; }
                 `}</style>
-                <button type="button" className="rs-fs-btn" onClick={() => setFullscreen((f) => !f)}
+                <button type="button" className="rs-fs-btn" onClick={toggleFullscreen}
                     title={fullscreen ? 'Quitter le plein écran (Échap)' : 'Plein écran'} aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}>
                     {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                 </button>
