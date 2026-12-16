@@ -72,9 +72,8 @@ ${candidates.map(brief).join('\n')}
 Choisis le jeu le plus adapté pour répondre avec des données chiffrées ou une liste. Si la question prolonge la précédente, garde le même jeu.
 Si aucun candidat ne convient, mets dataset_id à null et propose dans "clarification" une reformulation (mots-clés plus précis).
 Réponds UNIQUEMENT en JSON : {"dataset_id": "...", "reason": "une phrase", "clarification": null}`;
-    const r = await ai.complete(prompt, { profile: 'fast', maxTokens: 400 });
-    const j = ai.parseJson(r.text);
-    return { ...j, model: r.model };
+    const r = await ai.completeJson(prompt, { profile: 'fast', maxTokens: 400 });
+    return { ...r.json, model: r.model };
 }
 
 /** Ressources tabulaires du jeu, avec profil des colonnes (la plus récente d'abord). */
@@ -115,8 +114,8 @@ Règles :
 - si le fichier ne permet pas de répondre, "answerable": false et explique dans "message".
 Réponds UNIQUEMENT en JSON :
 {"answerable": true, "message": null, "title": "...", "filters": [], "groupby": [], "aggregates": [], "columns": [], "sort": null, "limit": 50, "x": null, "y": []}`;
-    const r = await ai.complete(prompt, { profile: 'best', maxTokens: 900 });
-    return { ...ai.parseJson(r.text), model: r.model };
+    const r = await ai.completeJson(prompt, { profile: 'best', maxTokens: 1500 });
+    return { ...r.json, model: r.model };
 }
 
 const toNumber = (v) => {

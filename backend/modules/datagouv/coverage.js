@@ -87,8 +87,8 @@ async function analyze({ until, max = Infinity } = {}) {
             await poolMap(todo, PROFILE_CONCURRENCY, async (d) => { d.cols = await mainColumns(d.id); });
             let parsed = null, model = null;
             try {
-                const r = await ai.complete(prompt(todo), { profile: 'fast', maxTokens: 120 + todo.length * 60 });
-                parsed = ai.parseJson(r.text);
+                const r = await ai.completeJson(prompt(todo), { profile: 'fast', maxTokens: 120 + todo.length * 60 });
+                parsed = r.json;
                 model = r.model;
             } catch (e) {
                 errors++;
