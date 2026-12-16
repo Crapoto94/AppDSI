@@ -11,6 +11,8 @@ const TicketsSlaWidget      = lazy(() => import('./TicketsSlaWidget'));
 const TicketsBacklogWidget  = lazy(() => import('./TicketsBacklogWidget'));
 const TicketsWeeklyWidget   = lazy(() => import('./TicketsWeeklyWidget'));
 const TicketsClosuresPerAgentWidget = lazy(() => import('./TicketsClosuresPerAgentWidget'));
+const TicketsHotlinePerAgentWidget = lazy(() => import('./TicketsHotlinePerAgentWidget'));
+const TicketsHotlineTicketRateWidget = lazy(() => import('./TicketsHotlineTicketRateWidget'));
 const TicketsEscaladesNonQualifieesWidget = lazy(() => import('./TicketsEscaladesNonQualifieesWidget'));
 const TicketsPerfWidget     = lazy(() => import('./TicketsPerfWidget'));
 const TicketsMonthlyWidget  = lazy(() => import('./TicketsMonthlyWidget'));
@@ -77,6 +79,8 @@ const WIDGET_MAP: Record<string, React.ComponentType> = {
   tickets_backlog:    TicketsBacklogWidget,
   tickets_weekly:     TicketsWeeklyWidget,
   tickets_closures_per_agent: TicketsClosuresPerAgentWidget,
+  tickets_hotline_per_agent: TicketsHotlinePerAgentWidget,
+  tickets_hotline_ticket_rate: TicketsHotlineTicketRateWidget,
   tickets_escalades_non_qualifiees: TicketsEscaladesNonQualifieesWidget,
   tickets_perf:       TicketsPerfWidget,
   tickets_monthly:    TicketsMonthlyWidget,

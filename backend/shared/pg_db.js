@@ -1989,6 +1989,7 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_entretiens_pro BOOLEAN DEFAULT false`);
       // SDSI (ateliers du Schéma Directeur des SI) : application externe, BETA tant que décoché
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_sdsi BOOLEAN DEFAULT false`);
+      await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_datagouv BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_assistant_finances BOOLEAN DEFAULT false`);
       // Del-Ivry : ménage et RGPD de la boîte mail, du poste et du lecteur I: (BETA tant que décoché)
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_del_ivry BOOLEAN DEFAULT false`);
@@ -6090,6 +6091,8 @@ async function setupPgDbFull() {
 
     // ─── Téléphonie hotline (import CCSupervisor) ──────────────────────
     try { await require('../modules/tickets/services/hotline-stats.service').ensureTables(); } catch (e) { console.error('[Hotline] tables:', e.message); }
+    // ─── Chatbot data.gouv (cache du catalogue) ────────────────────────
+    try { await require('../modules/datagouv/catalog').ensureTables(); } catch (e) { console.error('[DataGouv] tables:', e.message); }
 
     // Live chat destinations
     try { await client.query("ALTER TABLE hub_tickets.live_sessions ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) DEFAULT 'ville'"); } catch (e) {}
