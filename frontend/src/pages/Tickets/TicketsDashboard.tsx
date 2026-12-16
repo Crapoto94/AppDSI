@@ -605,16 +605,18 @@ export default function TicketsDashboard() {
     loadSavedFilters();
   }, []);
 
+  // Dans /tickets, seule la Hot-line (support DSI) compte : les autres centres de contact restent dans la tuile Supervision CCD
+  const estHotline = (nom: string) => /hot.?line/i.test(nom || '');
   // Supervision CCD : interroge toutes les 3 s les centres de contact où un appel attend sans poste libre
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) return;
     let stop = false;
     const tick = () => axios.get('/api/ccd/alertes', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => { if (!stop) setCcdAlertes(Array.isArray(r.data) ? r.data : []); })
+      .then(r => { if (!stop) setCcdAlertes(Array.isArray(r.data) ? r.data.filter((a: { groupe: string }) => estHotline(a.groupe)) : []); })
       .catch(() => { if (!stop) setCcdAlertes([]); });
     const tickKpi = () => axios.get('/api/ccd/kpi', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => { if (!stop) setCcdKpi(r.data); })
+      .then(r => { if (!stop) setCcdKpi(r.data ? { ...r.data, centres: (r.data.centres || []).filter((c: { groupe: string }) => estHotline(c.groupe)) } : null); })
       .catch(() => { if (!stop) setCcdKpi(null); });
     tick(); tickKpi();
     const t = setInterval(() => { tick(); tickKpi(); }, 3000);
@@ -1664,7 +1666,7 @@ export default function TicketsDashboard() {
                 ))}
               </div>
             ) : '-',
-            sub: !ccdKpi ? 'supervision indisponible' : ccdKpi.actif ? 'en temps réel' : 'collecte arrêtée', goodDown: true },
+            sub: !ccdKpi ? 'supervision indisponible' : `${ccdKpi.centres.length === 1 ? ccdKpi.centres[0].groupe + ' · ' : ''}${ccdKpi.actif ? 'en temps réel' : 'collecte arrêtée'}`, goodDown: true },
           { key: 'ccd_manques',  label: 'Appels manqués auj.', color: '#b91c1c', filterKey: null, histKey: null,
             value: ccdKpi?.centres?.length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1676,7 +1678,7 @@ export default function TicketsDashboard() {
                 ))}
               </div>
             ) : '-',
-            sub: 'perdus en file + débordement', goodDown: true },
+            sub: `${ccdKpi?.centres?.length === 1 ? ccdKpi.centres[0].groupe + ' · ' : ''}perdus en file + débordement`, goodDown: true },
         ];
 
         const visibleCards = allCards.filter(c => selectedKpis.includes(c.key));
