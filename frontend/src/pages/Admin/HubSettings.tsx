@@ -61,12 +61,12 @@ const HubSettings: React.FC = () => {
 
   return (
     <div className="hub-settings">
-      <div className="hub-settings-head">
+      <header className="hub-settings-head">
         <h1 className="hub-settings-title">Paramétrage Hub</h1>
-        <p className="hub-settings-subtitle">Utilisateurs, configuration des tuiles, paramètres généraux et demandes d'accès</p>
-      </div>
+        <p className="hub-settings-subtitle">Comptes, tuiles de la page d'accueil et réglages généraux du DSI Hub</p>
+      </header>
 
-      <div className="hub-tabs" role="tablist">
+      <div className="hub-tabs" role="tablist" aria-label="Rubriques du paramétrage">
         {visibleTabs.map(tab => {
           const Icon = tab.icon;
           const active = tab.key === activeTab;
@@ -78,17 +78,17 @@ const HubSettings: React.FC = () => {
               className={`hub-tab ${active ? 'active' : ''}`}
               onClick={() => setActiveTab(tab.key)}
             >
-              <Icon size={17} />
+              <Icon size={16} />
               <span>{tab.label}</span>
               {tab.key === 'access-requests' && pendingCount > 0 && (
-                <span className="hub-tab-badge">{pendingCount}</span>
+                <span className="hub-tab-badge" title={`${pendingCount} demande${pendingCount > 1 ? 's' : ''} en attente`}>{pendingCount}</span>
               )}
             </button>
           );
         })}
       </div>
 
-      <div className="hub-tab-panel">
+      <div className="hub-tab-panel" role="tabpanel">
         {activeTab === 'users' && <Admin section="users" />}
         {activeTab === 'tiles' && <Admin section="tiles" />}
         {activeTab === 'settings' && <AdminSettings />}
@@ -97,37 +97,33 @@ const HubSettings: React.FC = () => {
       </div>
 
       <style>{`
-        .hub-settings { display: flex; flex-direction: column; }
-        .hub-settings-head { margin-bottom: 20px; }
-        .hub-settings-title { font-size: 1.6rem; font-weight: 800; color: #0f172a; margin: 0 0 4px 0; }
-        .hub-settings-subtitle { font-size: 0.9rem; color: #94a3b8; margin: 0; font-weight: 500; }
+        .hub-settings { display: flex; flex-direction: column; max-width: 1500px; margin: 0 auto; }
+        .hub-settings-head { margin-bottom: 14px; }
+        .hub-settings-title { font-size: 1.35rem; font-weight: 800; color: #0f172a; margin: 0 0 2px 0; line-height: 1.25; }
+        .hub-settings-subtitle { font-size: 0.85rem; color: #64748b; margin: 0; font-weight: 400; }
 
+        /* Onglets soulignés : la barre reste visible quand le contenu défile */
         .hub-tabs {
-          display: flex; gap: 6px; flex-wrap: wrap;
-          background: #fff; padding: 8px; border-radius: 16px;
-          border: 1px solid #e9eef5; box-shadow: 0 1px 3px rgba(15,23,42,0.04);
-          margin-bottom: 24px;
+          display: flex; gap: 4px; overflow-x: auto;
+          border-bottom: 1px solid #e2e8f0; margin-bottom: 18px;
+          position: sticky; top: 0; z-index: 20; background: #f8fafc;
+          padding-top: 6px;
         }
         .hub-tab {
           display: inline-flex; align-items: center; gap: 8px;
-          padding: 11px 18px; border: none; border-radius: 11px;
-          background: transparent; color: #64748b; font-weight: 700; font-size: 0.9rem;
-          cursor: pointer; transition: all .18s ease; white-space: nowrap;
+          padding: 10px 14px; border: none; background: transparent;
+          border-bottom: 2px solid transparent; margin-bottom: -1px;
+          color: #64748b; font-family: inherit; font-weight: 600; font-size: 0.875rem;
+          cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s;
         }
-        .hub-tab:hover { background: #f1f5f9; color: #334155; }
-        .hub-tab.active {
-          background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff;
-          box-shadow: 0 8px 18px -8px rgba(37,99,235,0.55);
-        }
+        .hub-tab:hover { color: #0f172a; border-bottom-color: #cbd5e1; }
+        .hub-tab.active { color: #2563eb; border-bottom-color: #2563eb; }
+        .hub-tab:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; border-radius: 6px; }
         .hub-tab-badge {
-          background: #ef4444; color: #fff; font-size: 11px; font-weight: 800;
-          min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+          background: #dc2626; color: #fff; font-size: 11px; font-weight: 700;
+          min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
           display: inline-flex; align-items: center; justify-content: center;
         }
-        .hub-tab.active .hub-tab-badge { background: rgba(255,255,255,0.25); }
-
-        .hub-tab-panel { animation: hubFade .25s ease; }
-        @keyframes hubFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
       `}</style>
     </div>
   );

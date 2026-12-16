@@ -1,19 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Plus, Trash2, X, UserPlus, Users, Edit2, Edit3, 
-  ChevronUp, ChevronDown, 
+  Plus, Trash2, X, UserPlus, Users, Edit3, 
   Loader2, Search, ShieldCheck, Radio, Save,
   CheckCircle2, Activity, Database, Euro,
-  ShieldAlert, Box, LayoutGrid, Brain, Sparkles,
+  Box, LayoutGrid, Brain, Sparkles,
   Globe, Key, Fingerprint, Check, AlertTriangle, BarChart3,
   Zap, History as HistoryIcon, Hash, Lock, Download, MessageSquare,
   Clock, Play, Mail, Landmark, Folder, FileText, Eye
 } from 'lucide-react';
-import * as LucideIcons from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
-import TilesAuthorizationPanel from '../components/TilesAuthorizationPanel';
-import AgentSearch from '../components/AgentSearch';
+import { HubAdminStyles } from './Admin/hubAdminUi';
+import HubUsersPanel from './Admin/HubUsersPanel';
+import HubUserModal from './Admin/HubUserModal';
+import HubTilesPanel from './Admin/HubTilesPanel';
+import HubTileModal from './Admin/HubTileModal';
 
 interface TileLink {
   id: number;
@@ -2344,273 +2345,33 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
         )}
 
         {section === 'users' && (
-          <div className="users-section">
-            {/* ── Rangée de statistiques ── */}
-            <div className="users-stats">
-              <div className="ustat">
-                <div className="ustat-icon total"><Users size={20} /></div>
-                <div className="ustat-body">
-                  <span className="ustat-value">{users.length}</span>
-                  <span className="ustat-label">Utilisateurs</span>
-                </div>
-              </div>
-              <div className="ustat">
-                <div className="ustat-icon ok"><ShieldCheck size={20} /></div>
-                <div className="ustat-body">
-                  <span className="ustat-value">{users.filter(u => u.is_approved === 1).length}</span>
-                  <span className="ustat-label">Approuvés</span>
-                </div>
-              </div>
-              <div className="ustat">
-                <div className="ustat-icon pending"><ShieldAlert size={20} /></div>
-                <div className="ustat-body">
-                  <span className="ustat-value">{users.filter(u => u.is_approved !== 1).length}</span>
-                  <span className="ustat-label">En attente</span>
-                </div>
-              </div>
-              <div className="ustat">
-                <div className="ustat-icon admin"><ShieldCheck size={20} /></div>
-                <div className="ustat-body">
-                  <span className="ustat-value">{users.filter(u => u.role === 'admin' || u.role === 'superadmin').length}</span>
-                  <span className="ustat-label">Administrateurs</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="section-container">
-              <div className="users-toolbar">
-                <div className="users-title-block">
-                  <h2 className="users-title">Gestion des utilisateurs</h2>
-                  <p className="users-subtitle">Comptes, rôles et accès aux tuiles applicatives</p>
-                </div>
-                <div className="users-toolbar-actions">
-                  <div className="search-bar">
-                    <Search size={18} className="search-icon" />
-                    <input
-                      type="text"
-                      placeholder="Rechercher un utilisateur, un service..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                  </div>
-                  <button
-                    className="btn-new-user"
-                    onClick={() => { setIsAddingUser(!isAddingUser); setEditingUser(null); }}
-                  >
-                    <UserPlus size={18} /> Nouvel utilisateur
-                  </button>
-                </div>
-              </div>
-
-             {(isAddingUser || editingUser) && (
-               <div className="modal-overlay">
-                 <div className="modal-container" style={{ maxWidth: '680px', maxHeight: '85vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
-                  <div className="form-header flex justify-between items-center">
-                    <h3 className="flex items-center gap-3">
-                      <span className="p-2 bg-blue-50 text-blue-600 rounded-xl"><Edit2 size={20} /></span>
-                      {editingUser ? `Modifier le profil de ${editingUser.username}` : 'Nouvel utilisateur'}
-                    </h3>
-                    <button onClick={() => { setIsAddingUser(false); setEditingUser(null); setEditingUserPassword(''); }} className="icon-btn"><X size={20} /></button>
-                  </div>
-                  <form onSubmit={editingUser ? handleUpdateUser : handleAddUser} className="admin-form">
-                    <div className="form-grid">
-                      {!editingUser && (
-                        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                          <label>Ajouter un agent depuis l'Active Directory</label>
-                          <AgentSearch
-                            placeholder="Rechercher un agent par nom, email ou identifiant…"
-                            onSelect={(a) => setNewUser(prev => ({
-                              ...prev,
-                              username: a.username || prev.username,
-                              email: a.email || prev.email,
-                              displayName: a.displayName || prev.displayName,
-                              service_code: a.direction || prev.service_code,
-                              service_complement: a.service || prev.service_complement,
-                              ad_account: true,
-                              password: '',
-                            }))}
-                            onClear={() => setNewUser(prev => ({ ...prev, ad_account: false }))}
-                          />
-                          <p style={{ margin: '8px 0 0 0', fontSize: 12, color: newUser.ad_account ? '#0f766e' : '#94a3b8', fontWeight: 500 }}>
-                            {newUser.ad_account
-                              ? `Compte AD sélectionné${newUser.displayName ? ` : ${newUser.displayName}` : ''}${newUser.email ? ` (${newUser.email})` : ''} — nom, email et service pré-remplis.`
-                              : "Optionnel : sélectionnez un agent de l'annuaire pour remplir automatiquement son identifiant, son nom, son email et son service."}
-                          </p>
-                        </div>
-                      )}
-                      <div className="form-group">
-                        <label>Identifiant</label>
-                        <input disabled={!!editingUser} value={editingUser ? editingUser.username : newUser.username} onChange={e => editingUser ? setEditingUser({...editingUser, username: e.target.value}) : setNewUser({ ...newUser, username: e.target.value, ...(newUser.ad_account ? { ad_account: false } : {}) })} required />
-                      </div>
-                      <div className="form-group">
-                        <label>Rôle</label>
-                        <select value={editingUser ? editingUser.role : newUser.role} onChange={e => editingUser ? setEditingUser({...editingUser, role: e.target.value}) : setNewUser({...newUser, role: e.target.value})}>
-                          <option value="user">Utilisateur standard</option>
-                          <option value="finances">Direction Finances</option>
-                          <option value="compta">Comptabilité</option>
-                          <option value="magapp">Magasin d'Apps</option>
-                          <option value="admin">Administrateur</option>
-                          {currentUser?.role === 'superadmin' && <option value="superadmin">Super Administrateur</option>}
-                        </select>
-                      </div>
-                      {!editingUser ? (
-                        newUser.ad_account ? (
-                          <div className="form-group">
-                            <label>Mot de passe</label>
-                            <div style={{ padding: '14px 18px', borderRadius: 16, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: '0.85rem', fontWeight: 600 }}>
-                              Compte Active Directory — l'agent se connecte avec son mot de passe AD, aucun mot de passe local n'est requis.
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="form-group">
-                            <label>Mot de passe</label>
-                            <input type="password" value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} required />
-                          </div>
-                        )
-                      ) : (
-                        <div className="form-group">
-                          <label>Nouveau mot de passe <span style={{fontSize:11,color:'#94a3b8',fontWeight:400}}>(laisser vide pour ne pas changer)</span></label>
-                          <input type="password" value={editingUserPassword} onChange={e => setEditingUserPassword(e.target.value)} placeholder="••••••••" autoComplete="new-password" />
-                        </div>
-                      )}
-                      <div className="form-group">
-                        <label>Statut Approbation</label>
-                        <div className="approval-toggle flex gap-3">
-                          <button type="button" onClick={() => editingUser && setEditingUser({...editingUser, is_approved: 1})} className={`toggle-btn approved ${editingUser?.is_approved === 1 ? 'active' : ''}`}>
-                            <CheckCircle2 size={16} /> Approuvé
-                          </button>
-                          <button type="button" onClick={() => editingUser && setEditingUser({...editingUser, is_approved: 0})} className={`toggle-btn pending ${editingUser?.is_approved === 0 ? 'active' : ''}`}>
-                            <ShieldAlert size={16} /> En attente
-                          </button>
-                        </div>
-                      </div>
-                      <div className="form-group">
-                        <label>Code Service</label>
-                        <input placeholder="ex: DSI" value={editingUser ? editingUser.service_code || '' : newUser.service_code} onChange={e => editingUser ? setEditingUser({...editingUser, service_code: e.target.value}) : setNewUser({...newUser, service_code: e.target.value})} />
-                      </div>
-                      <div className="form-group">
-                        <label>Complément Service</label>
-                        <input placeholder="Description longue..." value={editingUser ? editingUser.service_complement || '' : newUser.service_complement} onChange={e => editingUser ? setEditingUser({...editingUser, service_complement: e.target.value}) : setNewUser({...newUser, service_complement: e.target.value})} />
-                      </div>
-                      {(editingUser || isAddingUser) && (
-                        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                          <label>Tuiles Autorisées & Permissions</label>
-                          <div className="tiles-grid-compact grid grid-cols-2 lg:grid-cols-3 gap-3 mt-2">
-                            {tiles.filter(t => t.is_public !== 1).map(tile => {
-                              const currentTiles = editingUser ? (editingUser.authorized_tiles || []) : (newUser.authorized_tiles || []);
-                              const isAuth = currentTiles.includes(tile.id);
-                              return (
-                                <label key={tile.id} className={`tile-checkbox-card ${isAuth ? 'selected' : ''}`}>
-                                  <input 
-                                    type="checkbox" 
-                                    checked={!!isAuth}
-                                    onChange={(e) => {
-                                      const nextTiles = e.target.checked
-                                        ? [...currentTiles, tile.id]
-                                        : currentTiles.filter(id => id !== tile.id);
-                                      if (editingUser) {
-                                        setEditingUser({ ...editingUser, authorized_tiles: nextTiles });
-                                      } else {
-                                        setNewUser({ ...newUser, authorized_tiles: nextTiles });
-                                      }
-                                    }}
-                                  />
-                                  <span className="tile-checkbox-title">{tile.title}{tile.is_module ? <span style={{marginLeft:4,fontSize:9,fontWeight:600,padding:'1px 4px',borderRadius:3,background:'#f0f0ff',color:'#6366f1',border:'1px solid #c7d2fe'}}>module</span> : ''}</span>
-                                  <span className="tile-checkbox-icon">{isAuth ? '✓' : ''}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="form-footer mt-8 pt-6 border-t border-gray-100 flex justify-end">
-                      <button type="submit" className="btn btn-primary" style={{ borderRadius: '14px', padding: '12px 30px', fontWeight: '800',  boxShadow: '0 4px 12px rgba(227, 6, 19, 0.2)' }}>
-                        <Save size={18} className="mr-2 inline-block" /> {editingUser ? 'Sauvegarder le profil' : 'Créer le compte'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
+          <div className="hub-ui">
+            <HubAdminStyles />
+            <HubUsersPanel
+              users={users}
+              filteredUsers={filteredUsers}
+              tiles={tiles}
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              onAdd={() => { setIsAddingUser(!isAddingUser); setEditingUser(null); }}
+              onEdit={setEditingUser}
+              onDelete={handleDeleteUser}
+              formatActivityDate={formatActivityDate}
+            />
+            {(isAddingUser || editingUser) && (
+              <HubUserModal
+                editingUser={editingUser}
+                setEditingUser={setEditingUser}
+                newUser={newUser}
+                setNewUser={setNewUser}
+                editingUserPassword={editingUserPassword}
+                setEditingUserPassword={setEditingUserPassword}
+                tiles={tiles}
+                canGrantSuperadmin={currentUser?.role === 'superadmin'}
+                onSubmit={editingUser ? handleUpdateUser : handleAddUser}
+                onClose={() => { setIsAddingUser(false); setEditingUser(null); setEditingUserPassword(''); }}
+              />
             )}
-
-              <div className="data-table-container">
-                <table className="admin-table users-table">
-                  <thead>
-                    <tr>
-                      <th>Utilisateur</th>
-                      <th>Rôle</th>
-                      <th>Statut</th>
-                      <th>Accès aux tuiles</th>
-                      <th>Dernière activité</th>
-                      <th className="actions">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="users-empty">
-                          <Users size={32} />
-                          <span>Aucun utilisateur ne correspond à la recherche.</span>
-                        </td>
-                      </tr>
-                    )}
-                    {filteredUsers.map(user => {
-                      const isAdminRole = user.role === 'superadmin' || user.role === 'admin';
-                      const userTiles = tiles.filter(t => user.authorized_tiles?.includes(t.id));
-                      const MAX_CHIPS = 4;
-                      return (
-                        <tr key={user.id}>
-                          <td className="user-cell">
-                            <div className={`avatar role-${user.role}`}>{user.username?.substring(0, 2).toUpperCase() || '??'}</div>
-                            <div className="user-ident">
-                              <span className="username" title={user.username}>{user.displayName || user.username}</span>
-                              <span className="user-service-sub">
-                                {user.service_code || 'Aucun service'}
-                                {user.service_complement ? ` · ${user.service_complement}` : ''}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <span className={`role-badge ${user.role}`}>{user.role}</span>
-                          </td>
-                          <td>
-                            {user.is_approved === 1 ? (
-                              <span className="status-pill approved"><ShieldCheck size={13} /> Approuvé</span>
-                            ) : (
-                              <span className="status-pill pending"><ShieldAlert size={13} /> En attente</span>
-                            )}
-                          </td>
-                          <td>
-                            {isAdminRole ? (
-                              <span className="access-full"><ShieldCheck size={13} /> Accès complet</span>
-                            ) : userTiles.length === 0 ? (
-                              <span className="access-none">Aucun accès</span>
-                            ) : (
-                              <div className="access-chips">
-                                {userTiles.slice(0, MAX_CHIPS).map(t => (
-                                  <span key={t.id} className="access-chip">{t.title}</span>
-                                ))}
-                                {userTiles.length > MAX_CHIPS && (
-                                  <span className="access-chip more" title={userTiles.slice(MAX_CHIPS).map(t => t.title).join(', ')}>
-                                    +{userTiles.length - MAX_CHIPS}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="activity-cell">{formatActivityDate(user.last_activity)}</td>
-                          <td className="actions">
-                            <button className="icon-btn edit" title="Modifier" onClick={() => setEditingUser(user)}><Edit2 size={16} /></button>
-                            <button className="icon-btn delete" title="Supprimer" onClick={() => handleDeleteUser(user.id)} disabled={user.username === 'admin' || user.username === 'adminhub'}><Trash2 size={16} /></button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </div>
         )}
 
@@ -4823,547 +4584,33 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
         )}
 
         {section === 'tiles' && (
-          <div className="section-container">
-            <div className="section-header">
-              <div className="flex flex-col">
-                <h3 className="text-xl font-black">Configuration du Hub</h3>
-                <p className="text-sm text-gray-500">Gérez les tuiles de services et leur ordre d'affichage.</p>
-              </div>
-              <button className="btn btn-primary" onClick={() => { setEditingTile(null); setNewTile({ title: '', icon: 'Box', description: '', status: 'active', is_public: false }); setShowTileModal(true); }}>
-                <Plus size={18} /> Ajouter une tuile
-              </button>
-            </div>
-
-            {/* ── Modules de l'application ── */}
-            <div style={{ padding: '24px', borderBottom: '1px solid #f1f5f9' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-                <div>
-                  <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>Modules de l'application</h3>
-                  <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: '4px 0 0' }}>
-                    Cochez les modules à afficher sous forme de tuile sur la page d'accueil.
-                  </p>
-                </div>
-                <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#7c3aed', background: '#f5f3ff', border: '1px solid #ede9fe', borderRadius: 999, padding: '6px 12px' }}>
-                  Un module décoché est masqué pour tout le monde
-                </span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-                {appModules.map(m => (
-                  <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: `2px solid ${m.is_visible ? '#bfdbfe' : '#e2e8f0'}`, background: m.is_visible ? '#eff6ff' : '#f8fafc', borderRadius: 14, cursor: 'pointer', transition: 'all .15s ease' }}>
-                    <input
-                      type="checkbox"
-                      checked={m.is_visible}
-                      onChange={e => toggleModuleVisibility(m.key, e.target.checked)}
-                      style={{ width: 18, height: 18, cursor: 'pointer', accentColor: '#2563eb', flexShrink: 0 }}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.9rem' }}>{m.title}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.url}</div>
-                    </div>
-                  </label>
-                ))}
-                {appModules.length === 0 && (
-                  <p style={{ fontSize: '0.85rem', color: '#cbd5e1', fontStyle: 'italic' }}>Aucun module détecté.</p>
-                )}
-              </div>
-            </div>
-
-            {/* ── Autorisations par tuile ── */}
-            <TilesAuthorizationPanel />
-
+          <div className="hub-ui">
+            <HubAdminStyles />
+            <HubTilesPanel
+              tiles={tiles}
+              appModules={appModules}
+              onToggleModule={toggleModuleVisibility}
+              onAddTile={() => { setEditingTile(null); setNewTile({ title: '', icon: 'Box', description: '', status: 'active', is_public: false }); setEditingLinks([]); setOriginalLinks([]); setNewLink({ label: '', url: '', is_internal: 0 }); setShowTileModal(true); }}
+              onEditTile={(tile) => { setEditingTile(tile); setEditingLinks(tile.links || []); setOriginalLinks(tile.links || []); setNewLink({ label: '', url: '', is_internal: 0 }); setShowTileModal(true); }}
+              onDeleteTile={handleDeleteTile}
+              onMoveTile={handleMoveTile}
+            />
             {showTileModal && (
-              <div className="modal-overlay">
-                <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-                  <div className="modal-header">
-                    <div className="modal-header-info">
-                      <div className="modal-icon-box blue"><Box size={24} /></div>
-                      <div>
-                        <h3 className="modal-title">{editingTile ? 'Éditer la tuile' : 'Créer une tuile'}</h3>
-                        <p className="modal-subtitle">{editingTile?.title || 'Nouvelle tuile'}</p>
-                      </div>
-                    </div>
-                    <button onClick={() => { setEditingTile(null); setNewTile({ title: '', icon: 'Box', description: '', status: 'active', is_public: false }); setShowTileModal(false); }} className="icon-btn" style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer' }}>
-                      <X size={20} />
-                    </button>
-                  </div>
-
-                  <div className="modal-body padding">
-                    {/* Section principale de la tuile */}
-                    <div style={{ background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)', borderRadius: '16px', padding: '24px', marginBottom: '24px', border: '2px solid #bfdbfe' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
-                        {/* Colonne 1: Titre */}
-                        <div>
-                          <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0c4a6e', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>Titre de la tuile</label>
-                          <input
-                            type="text"
-                            value={editingTile?.title || newTile.title}
-                            onChange={(e) => {
-                              if (editingTile) {
-                                setEditingTile({ ...editingTile, title: e.target.value });
-                              } else {
-                                setNewTile({ ...newTile, title: e.target.value });
-                              }
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '12px 14px',
-                              border: '2px solid #7dd3fc',
-                              borderRadius: '10px',
-                              fontSize: '1rem',
-                              fontWeight: '600',
-                              color: '#0c4a6e',
-                              boxSizing: 'border-box',
-                              transition: 'all 0.2s',
-                              background: 'white'
-                            }}
-                            onFocus={(e) => {
-                              e.target.style.borderColor = '#0284c7';
-                              e.target.style.boxShadow = '0 0 0 3px rgba(2, 132, 199, 0.1)';
-                            }}
-                            onBlur={(e) => {
-                              e.target.style.borderColor = '#7dd3fc';
-                              e.target.style.boxShadow = 'none';
-                            }}
-                            placeholder="ex: Gestion Budgétaire"
-                          />
-                        </div>
-
-                        {/* Colonne 2: Statut */}
-                        <div>
-                          <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0c4a6e', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>Statut</label>
-                          <select
-                            value={editingTile?.status || newTile.status}
-                            onChange={(e) => {
-                              if (editingTile) {
-                                setEditingTile({ ...editingTile, status: e.target.value as any });
-                              } else {
-                                setNewTile({ ...newTile, status: e.target.value as any });
-                              }
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '12px 14px',
-                              border: '2px solid #7dd3fc',
-                              borderRadius: '10px',
-                              fontSize: '0.95rem',
-                              fontWeight: '600',
-                              color: editingTile?.status === 'active' || newTile.status === 'active' ? '#059669' : '#dc2626',
-                              boxSizing: 'border-box',
-                              background: 'white',
-                              cursor: 'pointer',
-                              transition: 'all 0.2s'
-                            }}
-                            onFocus={(e) => {
-                              e.target.style.borderColor = '#0284c7';
-                              e.target.style.boxShadow = '0 0 0 3px rgba(2, 132, 199, 0.1)';
-                            }}
-                            onBlur={(e) => {
-                              e.target.style.borderColor = '#7dd3fc';
-                              e.target.style.boxShadow = 'none';
-                            }}
-                          >
-                            <option value="active">✓ Actif</option>
-                            <option value="inactive">Inactif</option>
-                            <option value="soon">Bientôt</option>
-                            <option value="maintenance">Maintenance</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Icône */}
-                      <div style={{ marginBottom: '20px' }}>
-                        <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0c4a6e', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>Icône (lucide-react)</label>
-                        {(() => {
-                          const ICON_LIST = ['Activity','AlertCircle','AlertTriangle','Archive','Award','BarChart','BarChart2','BarChart3','Bell','Book','Bookmark','Box','Brain','Briefcase','Building','Bulb','Bug','Calendar','Camera','Check','CheckCircle','Clock','Code','Command','Copy','Database','Delete','Download','Edit','Edit2','Eye','File','Filter','Folder','FormInput','GitBranch','GitCommit','Globe','Grid','Hash','Heart','Home','Image','Info','Key','Layers','Layout','Link','List','Lock','LogOut','Mail','Menu','MessageSquare','Minus','Monitor','Moon','MoreHorizontal','MoreVertical','Music','Package','PauseCircle','Pencil','Phone','PlayCircle','Plus','PlusCircle','Power','Printer','Protect','Radio','RefreshCw','Repeat','Settings','Share2','Shield','ShieldAlert','ShoppingCart','Smartphone','Star','Sun','Tag','Target','Trash','Trash2','TrendingDown','TrendingUp','Upload','User','Users','Video','Volume2','Wifi','X','Zap'];
-                          const currentIcon = editingTile ? editingTile.icon || 'Box' : newTile.icon || 'Box';
-                          const filtered = ICON_LIST.filter(n => n.toLowerCase().includes(iconSearch.toLowerCase()));
-                          const setIcon = (name: string) => {
-                            if (editingTile) {
-                              setEditingTile({ ...editingTile, icon: name });
-                            } else {
-                              setNewTile({ ...newTile, icon: name });
-                            }
-                          };
-                          return (
-                            <div>
-                              <input
-                                type="text"
-                                  value={iconSearch}
-                                  onChange={e => setIconSearch(e.target.value)}
-                                style={{
-                                  width: '100%', padding: '10px 14px', marginBottom: '12px',
-                                  border: '2px solid #7dd3fc', borderRadius: '10px',
-                                  fontSize: '0.9rem', color: '#0c4a6e',
-                                  boxSizing: 'border-box', background: 'white',
-                                  outline: 'none'
-                                }}
-                                placeholder="Rechercher une icône..."
-                              />
-                              <div style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(10, 1fr)',
-                                gap: '6px',
-                                maxHeight: '320px',
-                                overflowY: 'auto',
-                                padding: '4px',
-                                border: '2px solid #e2e8f0',
-                                borderRadius: '10px',
-                                background: 'white'
-                              }}>
-                                {filtered.map(name => {
-                                  const isSelected = currentIcon === name;
-                                  return (
-                                    <div
-                                      key={name}
-                                      onClick={() => setIcon(name)}
-                                      title={name}
-                                      style={{
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        width: '100%', aspectRatio: '1', minHeight: '44px',
-                                        background: isSelected ? '#e0f2fe' : '#f8fafc',
-                                        border: isSelected ? '2px solid #0284c7' : '2px solid transparent',
-                                        borderRadius: '8px', cursor: 'pointer',
-                                        transition: 'all 0.15s',
-                                        boxSizing: 'border-box'
-                                      }}
-                                      onMouseEnter={e => { if (!isSelected) { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.borderColor = '#bae6fd'; } }}
-                                      onMouseLeave={e => { if (!isSelected) { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.borderColor = 'transparent'; } }}
-                                    >
-                                      {(() => { const Ic = LucideIcons[name as keyof typeof LucideIcons]; // @ts-expect-error Lucide icons dynamically loaded
-                                        return React.createElement(Ic || LucideIcons.Box, { size: 20, color: isSelected ? '#0284c7' : '#475569' }); })()}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-
-                      <div style={{ marginBottom: '20px' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', background: 'white', padding: '12px', borderRadius: '10px', border: '2px solid #7dd3fc' }}>
-                          <input 
-                            type="checkbox"
-                            checked={editingTile ? !!editingTile.is_public : !!newTile.is_public}
-                            onChange={(e) => {
-                              if (editingTile) {
-                                setEditingTile({ ...editingTile, is_public: e.target.checked ? 1 : 0 });
-                              } else {
-                                setNewTile({ ...newTile, is_public: e.target.checked });
-                              }
-                            }}
-                            style={{ width: '20px', height: '20px' }}
-                          />
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0c4a6e' }}>Tuile publique</span>
-                            <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Accessible à tous les utilisateurs identifiés (pas besoin d'autorisation individuelle)</span>
-                          </div>
-                        </label>
-                      </div>
-
-                      {/* Description */}
-                      <div>
-                        <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#0c4a6e', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>Description</label>
-                        <textarea
-                          value={editingTile?.description || newTile.description}
-                          onChange={(e) => {
-                            if (editingTile) {
-                              setEditingTile({ ...editingTile, description: e.target.value });
-                            } else {
-                              setNewTile({ ...newTile, description: e.target.value });
-                            }
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '12px 14px',
-                            border: '2px solid #7dd3fc',
-                            borderRadius: '10px',
-                            fontSize: '0.95rem',
-                            color: '#0c4a6e',
-                            boxSizing: 'border-box',
-                            resize: 'vertical',
-                            minHeight: '80px',
-                            fontFamily: 'inherit',
-                            transition: 'all 0.2s',
-                            background: 'white'
-                          }}
-                          onFocus={(e) => {
-                            e.target.style.borderColor = '#0284c7';
-                            e.target.style.boxShadow = '0 0 0 3px rgba(2, 132, 199, 0.1)';
-                          }}
-                          onBlur={(e) => {
-                            e.target.style.borderColor = '#7dd3fc';
-                            e.target.style.boxShadow = 'none';
-                          }}
-                          placeholder="Description courte de la tuile (ex: Suivi des budgets et engagements)"
-                          rows={3}
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px', marginTop: '20px' }}>
-                      <h3 style={{ fontSize: '1rem', fontWeight: 'bold', color: '#1e293b', marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Liens associés à  cette tuile</span>
-                        <span style={{ fontSize: '0.85rem', background: '#dbeafe', color: '#1e40af', padding: '4px 8px', borderRadius: '4px', fontWeight: '600' }}>{editingLinks.length} lien{editingLinks.length !== 1 ? 's' : ''}</span>
-                      </h3>
-
-                      {/* Liste des liens existants */}
-                      {editingLinks.length > 0 && (
-                        <div style={{ marginBottom: '20px', background: '#f0f9ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '0', overflow: 'hidden' }}>
-                          <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
-                            {editingLinks.map((link, idx) => (
-                              <div key={idx} style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                padding: '12px 16px',
-                                borderBottom: idx < editingLinks.length - 1 ? '1px solid #bfdbfe' : 'none',
-                                backgroundColor: link.isNew ? '#fef3c7' : 'transparent',
-                                transition: 'background-color 0.2s'
-                              }}>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '0.95rem', fontWeight: '600', color: '#1e293b', marginBottom: '4px', wordBreak: 'break-word' }}>
-                                    {link.label}
-                                    {link.isNew && <span style={{ marginLeft: '8px', fontSize: '0.7rem', background: '#fbbf24', color: '#78350f', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold' }}>NOUVEAU</span>}
-                                  </div>
-                                  <div style={{ fontSize: '0.8rem', color: '#64748b', wordBreak: 'break-all', marginBottom: '4px' }}>{link.url}</div>
-                                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'flex', gap: '12px' }}>
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: link.is_internal ? '#10b981' : '#f97316' }}></span>
-                                      {link.is_internal ? 'Interne' : 'Externe'}
-                                    </span>
-                                  </div>
-                                </div>
-                                <button
-                                  onClick={() => setEditingLinks(editingLinks.filter((_, i) => i !== idx))}
-                                  style={{
-                                    marginLeft: '12px',
-                                    padding: '8px 10px',
-                                    background: '#fee2e2',
-                                    color: '#dc2626',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    fontSize: '0.85rem',
-                                    fontWeight: '600',
-                                    transition: 'all 0.2s',
-                                    flexShrink: 0
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.background = '#fca5a5';
-                                    e.currentTarget.style.color = '#991b1b';
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.background = '#fee2e2';
-                                    e.currentTarget.style.color = '#dc2626';
-                                  }}
-                                  title="Supprimer ce lien"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Formulaire pour ajouter un lien */}
-                      <div style={{ background: 'white', border: '2px dashed #3b82f6', borderRadius: '12px', padding: '20px' }}>
-                        <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#1e293b', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <Plus size={18} color="#3b82f6" />
-                          Ajouter un nouveau lien
-                        </h4>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                          <div>
-                            <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '6px' }}>Libellé du lien *</label>
-                            <input
-                              type="text"
-                              placeholder="ex: Gérer le parc"
-                              value={newLink.label || ''}
-                              onChange={(e) => setNewLink({ ...newLink, label: e.target.value })}
-                              style={{
-                                width: '100%',
-                                padding: '10px 12px',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '8px',
-                                fontSize: '0.9rem',
-                                fontFamily: 'inherit',
-                                boxSizing: 'border-box',
-                                transition: 'border-color 0.2s',
-                              }}
-                              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                              onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-                            />
-                          </div>
-                          <div>
-                            <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '6px' }}>URL du lien *</label>
-                            <input
-                              type="text"
-                              placeholder="ex: /telecom ou https://..."
-                              value={newLink.url || ''}
-                              onChange={(e) => setNewLink({ ...newLink, url: e.target.value })}
-                              style={{
-                                width: '100%',
-                                padding: '10px 12px',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '8px',
-                                fontSize: '0.9rem',
-                                fontFamily: 'inherit',
-                                boxSizing: 'border-box',
-                                transition: 'border-color 0.2s',
-                              }}
-                              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                              onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-                            />
-                          </div>
-                        </div>
-
-                        <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: '#f3f4f6', borderRadius: '8px' }}>
-                          <input
-                            type="checkbox"
-                            checked={newLink.is_internal === 1}
-                            onChange={(e) => setNewLink({ ...newLink, is_internal: e.target.checked ? 1 : 0 })}
-                            id="is-internal-checkbox"
-                            style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#3b82f6' }}
-                          />
-                          <label htmlFor="is-internal-checkbox" style={{ fontSize: '0.9rem', color: '#1e293b', cursor: 'pointer', margin: 0, fontWeight: '500' }}>
-                            ✓ Lien interne (application interne)
-                          </label>
-                          <span style={{ fontSize: '0.75rem', color: '#6b7280', marginLeft: 'auto' }}>
-                            {newLink.is_internal ? 'Ouverture interne' : 'Ouverture dans un nouvel onglet'}
-                          </span>
-                        </div>
-
-                        <button
-                          onClick={() => {
-                            if (newLink.label && newLink.url) {
-                              setEditingLinks([...editingLinks, { id: Math.random(), tile_id: editingTile?.id || 0, label: newLink.label, url: newLink.url, is_internal: newLink.is_internal || 0, isNew: true }]);
-                              setNewLink({ label: '', url: '', is_internal: 0 });
-                            }
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '12px 16px',
-                            background: newLink.label && newLink.url ? '#3b82f6' : '#cbd5e1',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '8px',
-                            cursor: newLink.label && newLink.url ? 'pointer' : 'not-allowed',
-                            fontWeight: '600',
-                            fontSize: '0.95rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '8px',
-                            transition: 'all 0.2s',
-                          }}
-                          onMouseEnter={(e) => {
-                            if (newLink.label && newLink.url) {
-                              e.currentTarget.style.background = '#2563eb';
-                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(59, 130, 246, 0.3)';
-                            }
-                          }}
-                          onMouseLeave={(e) => {
-                            if (newLink.label && newLink.url) {
-                              e.currentTarget.style.background = '#3b82f6';
-                              e.currentTarget.style.boxShadow = 'none';
-                            }
-                          }}
-                          disabled={!newLink.label || !newLink.url}
-                        >
-                          <Plus size={18} />
-                          Ajouter ce lien à la tuile
-                        </button>
-
-                        {(!newLink.label || !newLink.url) && (
-                          <div style={{ marginTop: '8px', fontSize: '0.85rem', color: '#ea580c', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <AlertTriangle size={14} />
-                            Remplissez le libellé et l'URL pour ajouter un lien
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="modal-footer">
-                    <button
-                      onClick={() => { setEditingTile(null); setNewTile({ title: '', icon: 'Box', description: '', status: 'active', is_public: false }); setShowTileModal(false); }}
-                      className="btn btn-secondary"
-                      style={{ background: '#e2e8f0', color: '#1e293b', border: 'none', cursor: 'pointer', padding: '10px 20px', borderRadius: '8px', fontWeight: '700' }}
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      onClick={handleSaveTile}
-                      className="btn btn-primary"
-                      style={{ background: '#2563eb', color: 'white', border: 'none', cursor: 'pointer', padding: '10px 20px', borderRadius: '8px', fontWeight: '700' }}
-                    >
-                      {editingTile ? 'Mettre à jour' : 'Créer'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <HubTileModal
+                editingTile={editingTile}
+                setEditingTile={setEditingTile}
+                newTile={newTile}
+                setNewTile={setNewTile}
+                editingLinks={editingLinks}
+                setEditingLinks={setEditingLinks}
+                newLink={newLink}
+                setNewLink={setNewLink}
+                iconSearch={iconSearch}
+                setIconSearch={setIconSearch}
+                onSave={handleSaveTile}
+                onClose={() => { setEditingTile(null); setNewTile({ title: '', icon: 'Box', description: '', status: 'active', is_public: false }); setShowTileModal(false); }}
+              />
             )}
-
-            <div className="data-table-container">
-                <table className="admin-table">
-                    <thead>
-                        <tr>
-                            <th style={{ width: '80px' }}>Ordre</th>
-                            <th style={{ width: '60px' }}>Icône</th>
-                            <th>Service</th>
-                            <th>Description</th>
-                            <th>Liens</th>
-                            <th>Statut</th>
-                            <th className="actions">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {tiles.map((tile, index) => (
-                            <tr key={tile.id}>
-                                <td>
-                                    <div className="order-controls flex items-center gap-1">
-                                        <button className="icon-btn small" onClick={() => handleMoveTile(index, 'up')} disabled={index === 0}><ChevronUp size={12} /></button>
-                                        <button className="icon-btn small" onClick={() => handleMoveTile(index, 'down')} disabled={index === tiles.length - 1}><ChevronDown size={12} /></button>
-                                    </div>
-                                </td>
-                                <td><div className="avatar bg-gray-100">{(() => { const n = tile.icon?.charAt(0).toUpperCase() + tile.icon?.slice(1); const Ic = LucideIcons[n as keyof typeof LucideIcons]; // @ts-expect-error Lucide icons dynamically loaded
-                                  return React.createElement(Ic || LucideIcons.Box, { size: 18 }); })()}</div></td>
-                                <td><span className="font-bold text-gray-900">{tile.title}{tile.is_module ? <span style={{marginLeft:6,fontSize:10,fontWeight:600,padding:'1px 6px',borderRadius:4,background:'#f0f0ff',color:'#6366f1',border:'1px solid #c7d2fe'}}>module</span> : ''}{tile.is_public ? <span style={{marginLeft:4,fontSize:10,fontWeight:600,padding:'1px 6px',borderRadius:4,background:'#f0fdf4',color:'#16a34a',border:'1px solid #bbf7d0'}}>public</span> : ''}</span></td>
-                                <td><span className="text-sm text-gray-500 line-clamp-1">{tile.description}</span></td>
-                                <td>
-                                  {tile.links && tile.links.length > 0 ? (
-                                    <div style={{ fontSize: '0.85rem' }}>
-                                      <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '4px 10px', borderRadius: '6px', fontWeight: '600', display: 'inline-block' }}>
-                                        {tile.links.length} lien{tile.links.length > 1 ? 's' : ''}
-                                      </span>
-                                      <div style={{ marginTop: '6px', fontSize: '0.75rem', color: '#64748b' }}>
-                                        {tile.links.slice(0, 2).map((link, idx) => (
-                                          <div key={idx} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                            • {link.label}
-                                          </div>
-                                        ))}
-                                        {tile.links.length > 2 && <div>+{tile.links.length - 2} plus</div>}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Aucun lien</span>
-                                  )}
-                                </td>
-                                <td><span className={`status-tag ${tile.status}`}>{tile.status}</span></td>
-                                <td className="actions">
-                                    <button className="icon-btn edit" onClick={() => { setEditingTile(tile); setEditingLinks(tile.links || []); setOriginalLinks(tile.links || []); setNewLink({ label: '', url: '', is_internal: 0 }); setShowTileModal(true); }}><Edit2 size={16} /></button>
-                                    {!tile.is_module && <button className="icon-btn delete" onClick={() => handleDeleteTile(tile.id)}><Trash2 size={16} /></button>}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
           </div>
         )}
 
@@ -5455,37 +4702,11 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
         .admin-table tbody tr:hover td { background: #f8fafc; }
         .admin-table tbody tr:last-child td { border-bottom: none; }
 
-        /* ───── Section Utilisateurs (redesign) ───── */
-        .users-section { display: flex; flex-direction: column; gap: 24px; }
 
-        .users-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 18px; }
-        .ustat { background: white; border: 1px solid #e9eef5; border-radius: 18px; padding: 18px 20px; display: flex; align-items: center; gap: 16px; box-shadow: 0 1px 3px rgba(15,23,42,0.04); transition: transform .2s ease, box-shadow .2s ease; }
-        .ustat:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -12px rgba(15,23,42,0.18); }
-        .ustat-icon { width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .ustat-icon.total { background: #eef2ff; color: #4338ca; }
-        .ustat-icon.ok { background: #dcfce7; color: #15803d; }
-        .ustat-icon.pending { background: #fff7ed; color: #ea580c; }
-        .ustat-icon.admin { background: #fef2f2; color: #dc2626; }
-        .ustat-body { display: flex; flex-direction: column; line-height: 1.1; }
-        .ustat-value { font-size: 1.6rem; font-weight: 800; color: #0f172a; }
-        .ustat-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-top: 4px; }
 
-        .users-toolbar { padding: 24px 28px; display: flex; justify-content: space-between; align-items: center; gap: 20px; border-bottom: 1px solid #f1f5f9; flex-wrap: wrap; }
-        .users-title-block { display: flex; flex-direction: column; gap: 4px; }
-        .users-title { font-size: 1.25rem; font-weight: 800; color: #0f172a; margin: 0; }
-        .users-subtitle { font-size: 0.85rem; color: #94a3b8; margin: 0; font-weight: 500; }
-        .users-toolbar-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-        .btn-new-user { display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border: none; border-radius: 14px; background: linear-gradient(135deg, #2563eb, #4f46e5); color: white; font-weight: 700; font-size: 0.9rem; cursor: pointer; box-shadow: 0 8px 18px -6px rgba(37,99,235,0.5); transition: transform .15s ease, box-shadow .15s ease; white-space: nowrap; }
-        .btn-new-user:hover { transform: translateY(-1px); box-shadow: 0 12px 22px -6px rgba(37,99,235,0.55); }
 
-        .users-table th:last-child, .users-table td.actions { text-align: right; }
-        .users-empty { text-align: center !important; padding: 50px 20px !important; color: #cbd5e1; }
-        .users-empty span { display: block; margin-top: 12px; font-size: 0.9rem; font-weight: 600; color: #94a3b8; }
 
-        .user-cell { display: flex; align-items: center; gap: 14px; }
-        .user-ident { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .username { font-weight: 700; color: #0f172a; font-size: 0.95rem; }
-        .user-service-sub { font-size: 0.75rem; color: #94a3b8; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 
         .avatar { width: 44px; height: 44px; background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); color: #2563eb; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.9rem; flex-shrink: 0; box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.12); }
         .avatar.role-superadmin { background: linear-gradient(135deg, #fef2f2, #fee2e2); color: #dc2626; }
@@ -5498,12 +4719,6 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
         .status-pill.approved { color: #15803d; background: #dcfce7; }
         .status-pill.pending { color: #c2410c; background: #ffedd5; }
 
-        /* Accès aux tuiles */
-        .access-full { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: #f5f3ff; color: #7c3aed; border: 1px solid #ede9fe; }
-        .access-none { font-size: 0.8rem; color: #cbd5e1; font-style: italic; }
-        .access-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 320px; }
-        .access-chip { padding: 4px 11px; border-radius: 8px; font-size: 0.76rem; font-weight: 600; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; white-space: nowrap; }
-        .access-chip.more { background: #e0e7ff; color: #4338ca; border-color: #c7d2fe; cursor: default; }
 
         .role-badge { padding: 6px 14px; border-radius: 20px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; display: inline-flex; align-items: center; justify-content: center; }
         .role-badge.admin { background: #fef3c7; color: #d97706; border: 1px solid #fcd34d; }
@@ -5543,15 +4758,6 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
         .toggle-btn:not(.active) { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
         .toggle-btn:not(.active):hover { background: #f1f5f9; border-color: #cbd5e1; }
 
-        .tiles-grid-compact .tile-checkbox-card { padding: 14px 16px; border-radius: 16px; border: 2px solid #e2e8f0; transition: all 0.2s ease; background: #f8fafc; cursor: pointer; display: flex; align-items: center; gap: 10px; position: relative; overflow: hidden; }
-        .tiles-grid-compact .tile-checkbox-card:hover { background: #f1f5f9; border-color: #cbd5e1; transform: translateY(-1px); }
-        .tiles-grid-compact .tile-checkbox-card.selected { background: linear-gradient(135deg, #eff6ff, #dbeafe); border-color: #3b82f6; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.15); }
-        .tiles-grid-compact .tile-checkbox-card.selected .tile-checkbox-title { color: #1d4ed8; font-weight: 700; }
-        .tiles-grid-compact .tile-checkbox-card input[type="checkbox"] { width: 18px; height: 18px; border-radius: 6px; cursor: pointer; accent-color: #2563eb; flex-shrink: 0; }
-        .tiles-grid-compact .tile-checkbox-title { font-size: 0.85rem; font-weight: 600; color: #475569; }
-        .tiles-grid-compact .tile-checkbox-icon { margin-left: auto; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
-        .tiles-grid-compact .tile-checkbox-card.selected .tile-checkbox-icon { background: #3b82f6; color: white; }
-        .tiles-grid-compact .tile-checkbox-card:not(.selected) .tile-checkbox-icon { display: none; }
         
         .admin-glpi-container { padding: 20px; color: #333; }
         .glpi-layout-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 30px; }

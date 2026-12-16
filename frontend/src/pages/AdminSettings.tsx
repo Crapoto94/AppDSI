@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
-import { Save, Plus, Trash2, Edit2, Sliders } from 'lucide-react';
+import { Save, Plus, Trash2, Edit2, Sliders, Search, Loader2 } from 'lucide-react';
+import { HubAdminStyles } from './Admin/hubAdminUi';
 
 interface Setting {
     id: number;
@@ -19,6 +20,7 @@ const AdminSettings: React.FC = () => {
     const [formKey, setFormKey] = useState('');
     const [formValue, setFormValue] = useState('');
     const [formDescription, setFormDescription] = useState('');
+    const [filter, setFilter] = useState(''); // filtre d'affichage, purement local
 
     useEffect(() => {
         fetchSettings();
@@ -82,218 +84,123 @@ const AdminSettings: React.FC = () => {
         setEditMode('new');
     };
 
-    if (loading) return <div style={{ padding: 24, color: '#64748b', fontSize: '0.875rem' }}>Chargement...</div>;
+    const q = filter.trim().toLowerCase();
+    const visibleSettings = q
+        ? settings.filter(s => s.setting_key === editMode // la ligne en cours d'édition reste toujours visible
+            || [s.setting_key, s.setting_value, s.description].some(v => String(v ?? '').toLowerCase().includes(q)))
+        : settings;
+
+    const editActions = (canSave: boolean) => (
+        <div className="hub-row-actions" style={{ gap: 6 }}>
+            <button className="hub-btn hub-btn-secondary hub-btn-sm" onClick={() => setEditMode(null)}>Annuler</button>
+            <button className="hub-btn hub-btn-primary hub-btn-sm" onClick={handleSave} disabled={!canSave}><Save size={14} /> Enregistrer</button>
+        </div>
+    );
 
     return (
-        <div className="as-root">
-            <div className="as-header">
-                <span className="as-header-icon">
-                    <Sliders size={16} />
-                </span>
-                <div>
-                    <h1 className="as-title">Paramètres système</h1>
-                    <p className="as-desc">Variables de configuration globales de l'application</p>
+        <div className="hub-ui">
+            <HubAdminStyles />
+            <section className="hub-panel">
+                <div className="hub-panel-head">
+                    <div className="hub-panel-titles">
+                        <h2 className="hub-panel-title">
+                            <Sliders size={18} color="#2563eb" />
+                            Paramètres système
+                            {!loading && (
+                                <span className="hub-count">{q ? `${visibleSettings.length} sur ${settings.length}` : settings.length}</span>
+                            )}
+                        </h2>
+                        <p className="hub-panel-desc">Variables de configuration globales de l'application (clé, valeur, description).</p>
+                    </div>
+                    <div className="hub-panel-actions">
+                        <div className="hub-search">
+                            <Search size={16} />
+                            <input
+                                className="hub-input"
+                                type="text"
+                                placeholder="Filtrer par clé, valeur, description…"
+                                aria-label="Filtrer les variables"
+                                value={filter}
+                                onChange={e => setFilter(e.target.value)}
+                            />
+                        </div>
+                        <button className="hub-btn hub-btn-primary" onClick={startNew} disabled={loading || editMode !== null}>
+                            <Plus size={16} /> Ajouter une variable
+                        </button>
+                    </div>
                 </div>
-            </div>
 
-            <div className="as-toolbar">
-                <button className="as-btn-add" onClick={startNew} disabled={editMode !== null}>
-                    <Plus size={14} /> Ajouter une variable
-                </button>
-            </div>
-
-            <div className="as-table-card">
-                <table className="settings-table">
-                    <thead>
-                        <tr>
-                            <th>Clé</th>
-                            <th>Valeur</th>
-                            <th>Description</th>
-                            <th className="text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {editMode === 'new' && (
-                            <tr className="edit-row">
-                                <td><input type="text" value={formKey} onChange={e => setFormKey(e.target.value)} placeholder="Clé unique" required /></td>
-                                <td><input type="text" value={formValue} onChange={e => setFormValue(e.target.value)} placeholder="Valeur" required /></td>
-                                <td><input type="text" value={formDescription} onChange={e => setFormDescription(e.target.value)} placeholder="Description" /></td>
-                                <td className="actions-cell">
-                                    <button className="btn-save" onClick={handleSave} disabled={!formKey || !formValue}><Save size={16} /></button>
-                                    <button className="btn-cancel" onClick={() => setEditMode(null)}>Annuler</button>
-                                </td>
-                            </tr>
-                        )}
-                        {settings.map(s => (
-                            editMode === s.setting_key ? (
-                                <tr key={s.id} className="edit-row">
-                                    <td><input type="text" value={formKey} disabled className="bg-gray-100" /></td>
-                                    <td><input type="text" value={formValue} onChange={e => setFormValue(e.target.value)} required /></td>
-                                    <td><input type="text" value={formDescription} onChange={e => setFormDescription(e.target.value)} /></td>
-                                    <td className="actions-cell">
-                                        <button className="btn-save" onClick={handleSave} disabled={!formValue}><Save size={16} /></button>
-                                        <button className="btn-cancel" onClick={() => setEditMode(null)}>Annuler</button>
-                                    </td>
+                {loading ? (
+                    <div className="hub-loading"><Loader2 size={18} className="hub-spin" /> Chargement…</div>
+                ) : (
+                    <div className="hub-table-wrap">
+                        <table className="hub-table hub-settings-table">
+                            <colgroup>
+                                <col style={{ width: '26%' }} />
+                                <col style={{ width: '30%' }} />
+                                <col />
+                                <col style={{ width: 210 }} />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th>Clé</th>
+                                    <th>Valeur</th>
+                                    <th>Description</th>
+                                    <th className="hub-col-actions">Actions</th>
                                 </tr>
-                            ) : (
-                                <tr key={s.id}>
-                                    <td className="font-semibold text-gray-700">{s.setting_key}</td>
-                                    <td className="font-mono text-sm">{s.setting_value}</td>
-                                    <td className="text-gray-500">{s.description}</td>
-                                    <td className="actions-cell">
-                                        <button className="btn-icon" style={{ color: '#3b82f6' }} onClick={() => startEdit(s)} disabled={editMode !== null}><Edit2 size={15} /></button>
-                                        <button className="btn-icon" style={{ color: '#ef4444' }} onClick={() => handleDelete(s.setting_key)} disabled={editMode !== null}><Trash2 size={15} /></button>
-                                    </td>
-                                </tr>
-                            )
-                        ))}
-                        {settings.length === 0 && editMode !== 'new' && (
-                            <tr><td colSpan={4} className="text-center py-8 text-gray-500">Aucun paramètre configuré.</td></tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
+                            </thead>
+                            <tbody>
+                                {editMode === 'new' && (
+                                    <tr className="hub-edit-row">
+                                        <td><input className="hub-input mono" type="text" value={formKey} onChange={e => setFormKey(e.target.value)} placeholder="Clé unique" aria-label="Clé" autoFocus required /></td>
+                                        <td><input className="hub-input mono" type="text" value={formValue} onChange={e => setFormValue(e.target.value)} placeholder="Valeur" aria-label="Valeur" required /></td>
+                                        <td><input className="hub-input" type="text" value={formDescription} onChange={e => setFormDescription(e.target.value)} placeholder="Description" aria-label="Description" /></td>
+                                        <td className="hub-col-actions">{editActions(!!formKey && !!formValue)}</td>
+                                    </tr>
+                                )}
+                                {visibleSettings.map(s => (
+                                    editMode === s.setting_key ? (
+                                        <tr key={s.id} className="hub-edit-row">
+                                            <td><input className="hub-input mono" type="text" value={formKey} aria-label="Clé" disabled /></td>
+                                            <td><input className="hub-input mono" type="text" value={formValue} onChange={e => setFormValue(e.target.value)} aria-label="Valeur" autoFocus required /></td>
+                                            <td><input className="hub-input" type="text" value={formDescription} onChange={e => setFormDescription(e.target.value)} aria-label="Description" /></td>
+                                            <td className="hub-col-actions">{editActions(!!formValue)}</td>
+                                        </tr>
+                                    ) : (
+                                        <tr key={s.id}>
+                                            <td className="hub-set-key">{s.setting_key}</td>
+                                            <td className="hub-set-value">{s.setting_value}</td>
+                                            <td style={{ color: '#64748b' }}>{s.description || <span className="hub-muted">—</span>}</td>
+                                            <td className="hub-col-actions">
+                                                <div className="hub-row-actions">
+                                                    <button className="hub-iconbtn edit" title="Modifier la variable" aria-label={`Modifier ${s.setting_key}`} onClick={() => startEdit(s)} disabled={editMode !== null}><Edit2 size={15} /></button>
+                                                    <button className="hub-iconbtn danger" title="Supprimer la variable" aria-label={`Supprimer ${s.setting_key}`} onClick={() => handleDelete(s.setting_key)} disabled={editMode !== null}><Trash2 size={15} /></button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )
+                                ))}
+                                {visibleSettings.length === 0 && editMode !== 'new' && (
+                                    <tr>
+                                        <td colSpan={4}>
+                                            <div className="hub-empty">
+                                                <Sliders size={26} />
+                                                <strong>{settings.length === 0 ? 'Aucun paramètre configuré.' : 'Aucune variable ne correspond au filtre.'}</strong>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
 
             <style>{`
-                .as-root { display: flex; flex-direction: column; min-height: 0; }
-
-                .as-header {
-                    display: flex;
-                    align-items: center;
-                    gap: 12px;
-                    padding-bottom: 18px;
-                    border-bottom: 1px solid #e8edf3;
-                    margin-bottom: 0;
-                }
-
-                .as-header-icon {
-                    width: 34px; height: 34px;
-                    border-radius: 7px;
-                    background: #eff6ff;
-                    color: #2563eb;
-                    border: 1px solid #bfdbfe;
-                    display: flex; align-items: center; justify-content: center;
-                    flex-shrink: 0;
-                }
-
-                .as-title {
-                    font-size: 0.9375rem;
-                    font-weight: 700;
-                    color: #0f172a;
-                    margin: 0 0 2px 0;
-                    line-height: 1.3;
-                }
-
-                .as-desc {
-                    font-size: 0.78rem;
-                    color: #94a3b8;
-                    margin: 0;
-                    line-height: 1.4;
-                }
-
-                .as-toolbar {
-                    display: flex;
-                    justify-content: flex-end;
-                    margin: 18px 0 14px 0;
-                }
-
-                .as-btn-add {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 6px;
-                    padding: 7px 14px;
-                    background: #2563eb;
-                    color: white;
-                    border: none;
-                    border-radius: 6px;
-                    font-size: 0.8125rem;
-                    font-weight: 600;
-                    cursor: pointer;
-                    transition: background .15s;
-                }
-                .as-btn-add:hover:not(:disabled) { background: #1d4ed8; }
-                .as-btn-add:disabled { opacity: 0.5; cursor: not-allowed; }
-
-                .as-table-card {
-                    background: white;
-                    border-radius: 8px;
-                    overflow: hidden;
-                    border: 1px solid #e2e8f0;
-                }
-                .settings-table {
-                    width: 100%;
-                    border-collapse: collapse;
-                }
-                .settings-table { width: 100%; border-collapse: collapse; }
-                .settings-table th {
-                    background: #f8fafc;
-                    padding: 10px 16px;
-                    text-align: left;
-                    font-size: 0.73rem;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                    letter-spacing: 0.06em;
-                    color: #64748b;
-                    border-bottom: 1px solid #e2e8f0;
-                }
-                .settings-table td {
-                    padding: 10px 16px;
-                    border-bottom: 1px solid #f1f5f9;
-                    vertical-align: middle;
-                    font-size: 0.8125rem;
-                }
-                .settings-table tr:last-child td { border-bottom: none; }
-                .actions-cell {
-                    text-align: right;
-                    display: flex;
-                    justify-content: flex-end;
-                    gap: 6px;
-                }
-                .btn-icon {
-                    background: none;
-                    border: none;
-                    cursor: pointer;
-                    padding: 5px;
-                    border-radius: 5px;
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-                .btn-icon:hover:not(:disabled) { background: #f1f5f9; }
-                .btn-icon:disabled { opacity: 0.3; cursor: not-allowed; }
-
-                .edit-row td { background: #f8fafc; }
-                .edit-row input {
-                    width: 100%;
-                    padding: 6px 10px;
-                    border: 1px solid #cbd5e1;
-                    border-radius: 5px;
-                    font-size: 0.8125rem;
-                    outline: none;
-                    box-sizing: border-box;
-                }
-                .edit-row input:focus { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.1); }
-                .btn-save {
-                    background: #22c55e;
-                    color: white;
-                    border: none;
-                    padding: 5px 10px;
-                    border-radius: 5px;
-                    cursor: pointer;
-                    display: inline-flex;
-                    align-items: center;
-                    font-size: 0.8rem;
-                }
-                .btn-save:disabled { opacity: 0.5; cursor: not-allowed; }
-                .btn-cancel {
-                    background: white;
-                    border: 1px solid #cbd5e1;
-                    padding: 5px 10px;
-                    border-radius: 5px;
-                    cursor: pointer;
-                    font-size: 0.8rem;
-                    color: #475569;
-                }
+                .hub-settings-table { table-layout: fixed; min-width: 760px; }
+                .hub-settings-table .hub-set-key { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; font-weight: 600; color: #0f172a; overflow-wrap: anywhere; }
+                .hub-settings-table .hub-set-value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; color: #334155; overflow-wrap: anywhere; }
+                .hub-settings-table .hub-edit-row td, .hub-settings-table tbody tr.hub-edit-row:hover td { background: #eff6ff; }
             `}</style>
         </div>
     );
