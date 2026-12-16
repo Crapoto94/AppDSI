@@ -1,8 +1,20 @@
 {
   "module": "ccd",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-16",
+      "commit": "d9847202",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "La supervision CCD ne passe plus en « données figées » quand le standard est calme"
+        ]
+      }
+    },
     {
       "version": "0.5.0",
       "date": "2026-12-16",
