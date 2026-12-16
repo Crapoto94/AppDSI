@@ -1,8 +1,32 @@
 {
   "module": "datagouv",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.1.6",
+      "date": "2026-12-16",
+      "commit": "43e640ef",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Filtre de territoire sur les codes préfixés (« D94 », « R11 »)"
+        ]
+      }
+    },
+    {
+      "version": "0.1.5",
+      "date": "2026-12-16",
+      "commit": "1d074221",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.1.4",
       "date": "2026-12-16",
