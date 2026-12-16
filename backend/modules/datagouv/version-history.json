@@ -1,8 +1,32 @@
 {
   "module": "datagouv",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.1.2",
+      "date": "2026-12-16",
+      "commit": "67f586c2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Réponses de l'IA locale sans JSON — nettoyage et nouvelle tentative"
+        ]
+      }
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-12-16",
+      "commit": "f66843ad",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-16",
