@@ -11,6 +11,7 @@ const observerRepo = require('../repositories/observer.repository');
 const ticketDto = require('../dtos/ticket.dto');
 const { normalizeRole } = require('../middleware/ticket-permissions');
 const teamsService = require('./teams.service');
+const requesterNames = require('./requester-names.service');
 
 function normalizeTicketType(type) {
     if (type === 1 || type === '1' || type === 'incident') return 1;
@@ -36,6 +37,17 @@ module.exports = {
             linked_tickets: r.problem_linked_tickets || [],
             waiting_reason: r.waiting_reason || null,
             history_count: parseInt(r.history_count) || 0,
+            observer_count: parseInt(r.observer_count) || 0,
+            followups_count: parseInt(r.followups_count) || 0,
+            tasks_count: parseInt(r.tasks_count) || 0,
+            calls_count: parseInt(r.calls_count) || 0,
+            last_call_name: r.last_call_name || null,
+            last_call_number: r.last_call_number || null,
+            last_call_at: r.last_call_at || null,
+            resolved_by_name: r.resolved_by_name || null,
+            resolved_by_system: r.resolved_by_system === true || r.resolved_by_system === 't',
+            closed_by_name: r.closed_by_name || null,
+            closed_by_system: r.closed_by_system === true || r.closed_by_system === 't',
         }));
     },
 
@@ -70,6 +82,16 @@ module.exports = {
                 time_spent_seconds: timeSpentSeconds
             } : {})
         };
+
+        // Tickets du MagApp : le nom vient du navigateur, où /api/agents/me l'a remis en
+        // forme « Nom Prénom » à partir de RH Studio — d'où des « Masson Martin » restés
+        // en base à la place du « MASSON Martin » de l'annuaire. On lui préfère la forme
+        // du cache ; à défaut on garde ce qu'a envoyé le client et la résolution part en
+        // tâche de fond. Jamais d'attente AD sur une création.
+        if (String(data.source || '').toLowerCase() === 'magapp') {
+            ticketData.requester_name = await requesterNames.nomCanonique(
+                ticketData.requester_email, ticketData.requester_name);
+        }
 
         const ticketId = await ticketRepo.create(ticketData);
 

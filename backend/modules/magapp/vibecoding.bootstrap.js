@@ -21,7 +21,7 @@ const CATEGORIE = 'VibeCoding';
 // url : nom de domaine (vérifié) ou, à défaut, l'interface sur le serveur Docker. Ne pas utiliser planno.ivry.local (ancien Planno).
 const APPS = [
     { cle: 'vibeconges', nom: 'VibeCongés', url: 'https://conges.ivry.local/', description: 'Demandes, validation et suivi des congés des agents.' },
-    { cle: 'vibeplanning', nom: 'VibePlanning', url: `${DOCKER}:8131`, description: 'Plannings des équipes, relevés mensuels et règles RH.' },
+    { cle: 'vibeplanning', nom: 'VibeATSL', url: `${DOCKER}:8131`, description: 'Planning des agents ATSL : semaines types, remplacements, annualisation et éléments de paie.' },
     { cle: 'vibeplanno', nom: 'VibePlanno', url: `${DOCKER}:8141`, description: 'Planning de présence des services (reprise de Planno).' },
     { cle: 'vibelocatif', vibecodeurs: 'Marc Chevalier, Nadir Chemame', nom: 'VibeLocatif', url: 'https://vibelocatif.ivry.local/', description: 'Gestion locative : logements, baux, loyers et états des lieux.' },
     { cle: 'vibedelib', nom: 'VibeDélib', url: 'https://vibedelib.ivry.local/', description: 'Préparation et suivi des délibérations et des séances.' },
@@ -64,6 +64,25 @@ const AUTRES_VIBECODEES = [{ nom: 'Calendrier Cyber', vibecodeurs: 'Thibault Con
 
 const sansBarre = (u) => u.replace(/\/+$/, '');
 
+// Applications renommées : la tuile déjà au magasin prend le nouveau nom ; son dépôt et sa description ne changent
+// que s'ils sont encore ceux d'origine (une saisie faite dans l'administration n'est jamais écrasée).
+const RENOMMAGES = [
+    {
+        ancien: 'VibePlanning', nouveau: 'VibeATSL',
+        depot: ['http://10.103.130.36:3000/machevalier/VibePlanning', 'http://10.103.130.36:3000/machevalier/VibeATSL'],
+        description: ['Plannings des équipes, relevés mensuels et règles RH.', APPS.find((a) => a.cle === 'vibeplanning').description],
+    },
+];
+
+async function renommerApplications() {
+    for (const r of RENOMMAGES) {
+        const res = await pgDb.run('UPDATE magapp.apps SET name = ? WHERE LOWER(name) = LOWER(?)', [r.nouveau, r.ancien]);
+        await pgDb.run('UPDATE magapp.apps SET depot = ? WHERE LOWER(name) = LOWER(?) AND depot = ?', [r.depot[1], r.nouveau, r.depot[0]]);
+        await pgDb.run('UPDATE magapp.apps SET description = ? WHERE LOWER(name) = LOWER(?) AND description = ?', [r.description[1], r.nouveau, r.description[0]]);
+        if (res?.changes) console.log(`[VIBECODING] « ${r.ancien} » renommée « ${r.nouveau} »`);
+    }
+}
+
 // Ajoute la colonne vibecode si elle manque ; renvoie true si elle vient d'être créée (premier démarrage).
 async function colonneVibecode() {
     const existe = await pgDb.get(
@@ -87,7 +106,7 @@ async function colonneVibecodeurs() {
 // Dépôt de code de chaque application vibecodée (relevé dans les dossiers du serveur Docker), par nom de tuile.
 const DEPOTS = new Map([
     ['VibeCongés', 'http://10.103.130.36:3000/machevalier/VibeConges'],
-    ['VibePlanning', 'http://10.103.130.36:3000/machevalier/VibePlanning'],
+    ['VibeATSL', 'http://10.103.130.36:3000/machevalier/VibeATSL'],
     ['VibePlanno', 'http://10.103.130.36:3000/machevalier/VibePlanno'],
     ['VibeLocatif', 'http://10.103.130.36:3000/machevalier/VibeLOCATIF'],
     ['VibeDélib', 'http://10.103.130.36:3000/machevalier/VibeDELIB'],
@@ -134,6 +153,7 @@ async function bootstrapVibeCoding() {
     await colonneDepot();
     // Application privée : seuls ses vibecodeurs peuvent l'ouvrir depuis le magasin (magapp.controller).
     await pgDb.run('ALTER TABLE magapp.apps ADD COLUMN IF NOT EXISTS prive BOOLEAN DEFAULT FALSE', []);
+    await renommerApplications();
     let categorie = await pgDb.get('SELECT id FROM magapp.categories WHERE name ILIKE ? ORDER BY id LIMIT 1', [CATEGORIE]);
     if (!categorie) {
         await pgDb.run(

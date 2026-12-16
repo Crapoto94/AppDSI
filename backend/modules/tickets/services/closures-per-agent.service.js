@@ -194,7 +194,11 @@ async function loadData(from, to, extraAgents = []) {
   return { agents, support, closures: closuresRes.rows, events: eventsRes.rows, perm: permRes.rows, rh: rhRes.rows, holidays: holRes.rows, sedit: seditAbs };
 }
 
-function buildSeries(data, from, to, today, historyStart) {
+/**
+ * Jours ouvrés de la fenêtre et présence (équivalent journée, 0 à 1) de chaque agent DSI.
+ * Réutilisé par les statistiques de téléphonie de la hotline (appels par agent présent).
+ */
+function buildPresence(data, from, to) {
   const agents = new Map(data.agents.map((a) => [a.u, a]));
   const byMatricule = new Map(data.agents.filter((a) => a.matricule).map((a) => [a.matricule, a.u]));
   const supportSet = new Set(data.support.map((r) => r.u).filter((u) => agents.has(u) && !EXCLUDED_AGENTS.has(u)));
@@ -250,6 +254,11 @@ function buildSeries(data, from, to, today, historyStart) {
     const absent = s.half.size * 0.5 + s.hours / HOURS_PER_DAY;
     return Math.max(0, 1 - Math.min(1, absent));
   };
+  return { agents, supportSet, days, daySet, holidays, presence };
+}
+
+function buildSeries(data, from, to, today, historyStart) {
+  const { agents, supportSet, days, presence } = buildPresence(data, from, to);
 
   // Fermetures par jour et par agent
   const closed = new Map();
@@ -331,4 +340,4 @@ async function getClosuresPerAgent({ to, weeks = WEEKS, extraAgents = [], fullPr
   return value;
 }
 
-module.exports = { getClosuresPerAgent, loadAgents, SUPPORT_GROUP_NAME, EXCLUDED_AGENTS };
+module.exports = { getClosuresPerAgent, loadAgents, loadData, buildPresence, frenchHolidays, SUPPORT_GROUP_NAME, EXCLUDED_AGENTS };

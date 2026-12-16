@@ -306,12 +306,58 @@ const RESOLVED_AUTHOR_JOIN = historyAuthorLateral('resolved',
 const CLOSED_AUTHOR_JOIN = historyAuthorLateral('closed',
     "(h.action = 'status_changed' AND h.field_name = 'status' AND h.new_value = '6')");
 
-// Version allégée : supprime les 2 agrégations JSON lourdes, history_count et waiting_reason.
+// Nom affiché du demandeur. GLPI renseigne parfois le login dans requester_name
+// (« NDjarouane » au lieu de « Nora DJAROUANE ») : dans ce cas on cherche un « Prénom
+// NOM », dans cet ordre — la fiche hub.users de la personne par identifiant
+// (comportement historique), puis par e-mail, puis le cache des noms résolus dans
+// l'Active Directory (hub_tickets.requester_names, alimenté en tâche de fond par
+// services/requester-names.service.js).
+// Quand le nom est déjà écrit (« Masson Martin »), on ne le remplace que si le cache
+// contient exactement les mêmes mots : seule la casse ou l'ordre des mots changent.
+// Les deux branches ne lisent qu'une clé en base — l'Active Directory n'est jamais
+// interrogé d'ici, Postgres seul répond de l'affichage.
+
+// Clé « mêmes mots » d'un nom : minuscules, puis accents et ponctuation retirés, et mots
+// rangés dans l'ordre alphabétique. « Masson Martin », « Martin MASSON » et
+// « MASSON Martin » donnent la même clé ; « Gilles DETIMMERMAN-RUEL » et
+// « AHAMADA Houssein » n'ont rien à voir. Elle sert à ne remplacer un nom déjà écrit que
+// lorsqu'il désigne la même personne : l'e-mail du ticket est souvent celui de l'agent
+// qui l'a saisi au téléphone, et son nom à lui ne doit jamais écraser celui de l'appelant.
+const clesDeMots = (expr) => `
+        (SELECT string_agg(regexp_replace(mot, '[^a-z0-9]', '', 'g'), '|' ORDER BY mot)
+           FROM unnest(string_to_array(
+                    translate(lower(${expr}), 'àâäéèêëïîôöùûüçœ', 'aaaeeeeiioouuuco'), ' ')) AS mot
+          WHERE regexp_replace(mot, '[^a-z0-9]', '', 'g') <> '')`;
+const EMAIL_DU_TICKET = `LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22))`;
+
+const REQUESTER_NAME_SELECT = `
+           CASE
+             WHEN t.requester_name ~ '\\s' THEN COALESCE(
+                   (SELECT NULLIF(TRIM(rn2.nom), '') FROM hub_tickets.requester_names rn2
+                     WHERE rn2.email = ${EMAIL_DU_TICKET}
+                       AND ${clesDeMots('rn2.nom')} = ${clesDeMots('t.requester_name')} LIMIT 1),
+                   t.requester_name)
+             ELSE COALESCE(
+                    NULLIF((SELECT hu.displayName FROM hub.users hu
+                             WHERE LOWER(hu.username) = LOWER(t.requester_name)
+                               AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''),
+                    (SELECT NULLIF(TRIM(hu_mail.displayName), '') FROM hub.users hu_mail
+                      WHERE LOWER(hu_mail.email) = ${EMAIL_DU_TICKET} LIMIT 1),
+                    (SELECT NULLIF(TRIM(rn.nom), '') FROM hub_tickets.requester_names rn
+                      WHERE rn.email = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1),
+                    t.requester_name
+                  )
+           END AS requester_name,`;
+
+// Version allégée : supprime les agrégations JSON lourdes (history_count/waiting_reason/bundle members)
+// ET les sous-requêtes coûteuses par ticket (auteurs résolu/clos, appels, compteurs tâches/obs/suivis).
+// Ces champs sont complétés en 2e passe par /tickets/batch-details (enrichWithDetails côté front).
 // Utilisée pour le 1er chargement afin d'afficher la liste immédiatement.
 const LITE_BASE_SELECT = `
 SELECT t.*,
-           COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,
-           COALESCE(NULLIF((SELECT hu.displayName FROM hub.users hu WHERE LOWER(hu.username) = LOWER(t.requester_name) AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''), t.requester_name) AS requester_name,
+           NULL::text AS content,
+           NULL::text AS solution,
+           COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,${REQUESTER_NAME_SELECT}
            ta.technician_id, tga.group_id,
            tca.category_id as assigned_category_id,
            ts.label as status_label,
@@ -331,32 +377,8 @@ SELECT t.*,
            tsc.name as subcategory_name,
            (SELECT vu.is_elu FROM hub_tickets.vip_users vu
             WHERE LOWER(vu.email) = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1) as requester_is_elu,
-           (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) as observer_count,
-           (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) as followups_count,
-           COALESCE(calls.calls_count, 0) as calls_count,
-           calls.last_call_name, calls.last_call_number, calls.last_call_at,
-           -- Tâches : dédupliqué sur team_group_id (une ligne par membre pour
-            -- une tâche d'équipe), voir LITE_BASE_SELECT.
-            (SELECT COUNT(*) FROM (
-                 SELECT 1 FROM hub.user_tasks ut
-                 WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
-                 GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
-             ) utc) as tasks_count,
-           tsla.sla_status,
-           resolved.resolved_by_name, resolved.resolved_by_system,
-           closed.closed_by_name, closed.closed_by_system
+           tsla.sla_status
      FROM hub_tickets.tickets t
-     -- Appels tracés depuis la fiche (bouton « 📞 Appel », action « call_logged » du journal) :
-     -- la pastille « Appels » de la liste. Une seule passe sur idx_th_ticket(ticket_id) donne
-     -- le nombre et le dernier correspondant (metadata posée par qualification.service).
-     LEFT JOIN LATERAL (
-         SELECT COUNT(*)::int AS calls_count,
-                (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
-                (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
-                MAX(h_call.created_at) AS last_call_at
-           FROM hub_tickets.ticket_history h_call
-          WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
-     ) calls ON true
      LEFT JOIN LATERAL (
          SELECT technician_id FROM hub_tickets.ticket_assignments
          WHERE ticket_id = t.glpi_id AND technician_id IS NOT NULL
@@ -394,7 +416,7 @@ SELECT t.*,
          JOIN hub_tickets.sla_definitions sd2 ON ts2.sla_definition_id = sd2.id AND sd2.is_active = true
          WHERE ts2.ticket_id = t.glpi_id
          LIMIT 1
-     ) tsla ON true${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
+     ) tsla ON true
 `;
 
 const BASE_SELECT = `
@@ -403,7 +425,7 @@ SELECT t.*,
            -- l'email du technicien ; le champ 34 (email_alt) porte alors le vrai demandeur.
            COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,
            -- Résout le displayName du demandeur si requester_name est un login
-           COALESCE(NULLIF((SELECT hu.displayName FROM hub.users hu WHERE LOWER(hu.username) = LOWER(t.requester_name) AND hu.displayName IS NOT NULL AND hu.displayName != '' LIMIT 1), ''), t.requester_name) AS requester_name,
+           ${REQUESTER_NAME_SELECT}
            ta.technician_id, tga.group_id,
            tca.category_id as assigned_category_id,
            ts.label as status_label,
@@ -713,8 +735,27 @@ module.exports = {
                 (SELECT h2.comment FROM hub_tickets.ticket_history h2
                  WHERE h2.ticket_id = t.glpi_id AND h2.action = 'status_changed' AND h2.new_value = '4'
                  ORDER BY h2.created_at DESC LIMIT 1) AS waiting_reason,
-                (SELECT COUNT(*) FROM hub_tickets.ticket_history h WHERE h.ticket_id = t.glpi_id) AS history_count
+                (SELECT COUNT(*) FROM hub_tickets.ticket_history h WHERE h.ticket_id = t.glpi_id) AS history_count,
+                (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) AS observer_count,
+                (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) AS followups_count,
+                (SELECT COUNT(*) FROM (
+                     SELECT 1 FROM hub.user_tasks ut
+                     WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
+                     GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
+                 ) utc) AS tasks_count,
+                COALESCE(calls.calls_count, 0) AS calls_count,
+                calls.last_call_name, calls.last_call_number, calls.last_call_at,
+                resolved.resolved_by_name, resolved.resolved_by_system,
+                closed.closed_by_name, closed.closed_by_system
             FROM hub_tickets.tickets t
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*)::int AS calls_count,
+                       (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
+                       (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
+                       MAX(h_call.created_at) AS last_call_at
+                  FROM hub_tickets.ticket_history h_call
+                 WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
+            ) calls ON true
             LEFT JOIN LATERAL (
                 SELECT (
                     SELECT COALESCE(json_agg(json_build_object(
@@ -740,7 +781,7 @@ module.exports = {
                 JOIN hub_tickets.ticket_group_members m ON m.group_id = tg.id
                 JOIN hub_tickets.tickets mt ON mt.glpi_id = m.ticket_id
                 WHERE tg.problem_ticket_id = t.glpi_id
-            ) problem_sub ON true AND t.type = '3'
+            ) problem_sub ON true AND t.type = '3'${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
             WHERE t.glpi_id = ANY($1::int[])
         `, [ids]);
         return rows.map(t => ({

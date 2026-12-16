@@ -13,6 +13,7 @@ const ticketService = require('./services/ticket.service');
 const workflowService = require('./services/workflow.service');
 const assignmentService = require('./services/assignment.service');
 const qualificationService = require('./services/qualification.service');
+const requesterNames = require('./services/requester-names.service');
 const notificationService = require('./services/notification.service');
 const slaService = require('./services/sla.service');
 const { validateCreate } = require('./validators/ticket.validator');
@@ -184,6 +185,10 @@ module.exports = {
             const { page = 1, limit = 25, sort = 'date_creation', order = 'desc', lite, ...filters } = req.query;
             const result = await ticketService.findAll(filters, { page: parseInt(page), limit: parseInt(limit), sort, order, lite: lite === '1' || lite === 'true' }, req.user);
             res.json(result);
+            // Demandeurs encore affichés en login (« NDjarouane ») : la résolution par
+            // l'Active Directory part ICI, après l'envoi de la réponse. Rien de ce chemin
+            // n'attend l'annuaire — la page est déjà chez l'agent (voir le service).
+            requesterNames.planifier(result && result.data);
         } catch (error) {
             res.status(500).json({ message: error.message });
         }

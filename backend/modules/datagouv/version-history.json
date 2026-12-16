@@ -1,0 +1,91 @@
+{
+  "module": "datagouv",
+  "version": "0.1.6",
+  "date": "2026-12-16",
+  "releases": [
+    {
+      "version": "0.1.6",
+      "date": "2026-12-16",
+      "commit": "43e640ef",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Filtre de territoire sur les codes préfixés (« D94 », « R11 »)"
+        ]
+      }
+    },
+    {
+      "version": "0.1.5",
+      "date": "2026-12-16",
+      "commit": "1d074221",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-12-16",
+      "commit": "cb59e74d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Jeu sans fichier interrogeable — bascule sur le candidat suivant"
+        ]
+      }
+    },
+    {
+      "version": "0.1.3",
+      "date": "2026-12-16",
+      "commit": "14f0b93d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-12-16",
+      "commit": "67f586c2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Réponses de l'IA locale sans JSON — nettoyage et nouvelle tentative"
+        ]
+      }
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-12-16",
+      "commit": "f66843ad",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-16",
+      "commit": "4ab0f7c4",
+      "groups": {
+        "nouveautes": [
+          "Chatbot data.gouv (BETA) dans le magasin d'applications"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    }
+  ]
+}

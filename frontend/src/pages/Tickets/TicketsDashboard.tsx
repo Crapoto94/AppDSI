@@ -392,6 +392,8 @@ export default function TicketsDashboard() {
   // ── Cache mémoire : évite un round-trip réseau si le même filtre a été chargé < 45 s ──
   const resultCache = useRef<Map<string, { tickets: any[]; total: number; totalPages: number; stats: any; ts: number }>>(new Map());
   const CACHE_TTL = 45_000;
+  const statsCacheRef = useRef<{ key: string; data: any } | null>(null);
+  const inflightLoadRef = useRef<string | null>(null);
 
   const lastLoadArgsRef = useRef<any[]>([]);
   const loadData = useCallback(async (
@@ -477,10 +479,15 @@ export default function TicketsDashboard() {
       statsParams.show_rejected = showRejectedRef.current ? '1' : '0';
       const statsQs = new URLSearchParams(statsParams).toString();
       const cacheKey = qs + '|' + statsQs;
+      const requestKey = `${silent ? 's' : 'l'}:${cacheKey}`;
+
+      // Dédoublonne les appels identiques en vol (StrictMode/remontage, double trigger).
+      if (inflightLoadRef.current === requestKey) return;
+      inflightLoadRef.current = requestKey;
 
       const h = { Authorization: `Bearer ${token}` };
 
-      // ── Enrichissement en 2ème passe : bundle_members, linked_tickets, waiting_reason, history_count ──
+      // ── Enrichissement en 2ème passe : détails lourds (bundle/liens/compteurs/auteurs/appels) ──
       const enrichWithDetails = async (liteTickets: any[]) => {
         if (liteTickets.length === 0) return liteTickets;
         try {
@@ -496,9 +503,27 @@ export default function TicketsDashboard() {
               linked_tickets: d.linked_tickets || [],
               waiting_reason: d.waiting_reason ?? t.waiting_reason,
               history_count: d.history_count ?? t.history_count,
+              observer_count: d.observer_count ?? t.observer_count,
+              followups_count: d.followups_count ?? t.followups_count,
+              tasks_count: d.tasks_count ?? t.tasks_count,
+              calls_count: d.calls_count ?? t.calls_count,
+              last_call_name: d.last_call_name ?? t.last_call_name,
+              last_call_number: d.last_call_number ?? t.last_call_number,
+              last_call_at: d.last_call_at ?? t.last_call_at,
+              resolved_by_name: d.resolved_by_name ?? t.resolved_by_name,
+              resolved_by_system: d.resolved_by_system ?? t.resolved_by_system,
+              closed_by_name: d.closed_by_name ?? t.closed_by_name,
+              closed_by_system: d.closed_by_system ?? t.closed_by_system,
             };
           });
         } catch { return liteTickets; }
+      };
+
+      const getStats = async () => {
+        if (statsCacheRef.current?.key === statsQs) return statsCacheRef.current.data;
+        const sr = await axios.get(`/api/tickets/dashboard/stats${statsQs ? '?' + statsQs : ''}`, { headers: h });
+        statsCacheRef.current = { key: statsQs, data: sr.data };
+        return sr.data;
       };
 
       // Serve depuis le cache si disponible et récent, puis rafraîchit en arrière-plan.
@@ -508,48 +533,56 @@ export default function TicketsDashboard() {
         setTotal(cached.total);
         setTotalPages(cached.totalPages);
         setStats(cached.stats);
+        if (cached.stats) statsCacheRef.current = { key: statsQs, data: cached.stats };
         setLoading(false);
-        // Rafraîchissement silencieux en arrière-plan.
+        // Rafraîchissement silencieux en arrière-plan (ne refetch les stats que si leur clé a changé).
         (async () => {
           try {
-            const [tr, sr] = await Promise.all([
+            const bgKey = `s:${cacheKey}`;
+            if (inflightLoadRef.current === bgKey) return;
+            inflightLoadRef.current = bgKey;
+            const [tr, statsData] = await Promise.all([
               axios.get(`/api/tickets?lite=1&${qs}`, { headers: h }),
-              axios.get(`/api/tickets/dashboard/stats${statsQs ? '?' + statsQs : ''}`, { headers: h }),
+              getStats(),
             ]);
             const lite = tr.data.data || [];
             const enriched = await enrichWithDetails(lite);
-            const fresh = { tickets: enriched, total: tr.data.pagination?.total || 0, totalPages: tr.data.pagination?.totalPages || 1, stats: sr.data, ts: Date.now() };
+            const fresh = { tickets: enriched, total: tr.data.pagination?.total || 0, totalPages: tr.data.pagination?.totalPages || 1, stats: statsData, ts: Date.now() };
             resultCache.current.set(cacheKey, fresh);
             setTickets(fresh.tickets); setTotal(fresh.total); setTotalPages(fresh.totalPages); setStats(fresh.stats);
-          } catch { /* ignore background errors */ }
+          } catch { /* ignore background errors */ } finally {
+            if (inflightLoadRef.current?.endsWith(cacheKey)) inflightLoadRef.current = null;
+          }
         })();
         return;
       }
 
-      // 1ère passe : lite + stats en parallèle
-      const [ticketsRes, statsRes] = await Promise.all([
+      // 1ère passe : liste (toujours) + stats seulement si la clé stats a changé.
+      const [ticketsRes, statsData] = await Promise.all([
         axios.get(`/api/tickets?lite=1&${qs}`, { headers: h }),
-        axios.get(`/api/tickets/dashboard/stats${statsQs ? '?' + statsQs : ''}`, { headers: h }),
+        getStats(),
       ]);
       const liteTickets = ticketsRes.data.data || [];
       const pag = ticketsRes.data.pagination || {};
 
-      // 2ème passe : enrichissement (bundle_members, linked_tickets)
+      // 2ème passe : enrichissement (détails lourds)
       const enriched = await enrichWithDetails(liteTickets);
 
       // Mise à jour UNIQUE (évite le "tremblement" dû aux rendus intermédiaires)
       setTickets(enriched);
       setTotal(pag.total || 0);
       setTotalPages(pag.totalPages || 1);
-      setStats(statsRes.data);
+      setStats(statsData);
       if (!silent) setLoading(false);
 
-      const fresh = { tickets: enriched, total: pag.total || 0, totalPages: pag.totalPages || 1, stats: statsRes.data, ts: Date.now() };
+      const fresh = { tickets: enriched, total: pag.total || 0, totalPages: pag.totalPages || 1, stats: statsData, ts: Date.now() };
       resultCache.current.set(cacheKey, fresh);
+      inflightLoadRef.current = null;
     } catch (e: any) {
       console.error('Failed to load tickets:', e);
       if (e.response?.data?.message) alert('Erreur serveur: ' + e.response.data.message);
       if (!silent) setLoading(false);
+      inflightLoadRef.current = null;
     }
   }, [page, search, sortKey, sortDir, activeLiveFilter]);
 
@@ -557,7 +590,12 @@ export default function TicketsDashboard() {
   useEffect(() => { loadDataRef.current = loadData; }, [loadData]);
 
 
-  useEffect(() => { loadData(activeFilter, activeUserFilter, 1, search, activeCategory, activeSubcategory, activeSoftware); }, []);
+  const mountLoadRef = useRef(false);
+  useEffect(() => {
+    if (mountLoadRef.current) return;
+    mountLoadRef.current = true;
+    loadData(activeFilter, activeUserFilter, 1, search, activeCategory, activeSubcategory, activeSoftware);
+  }, []);
 
   useEffect(() => {
     loadSavedFilters();
@@ -642,8 +680,10 @@ export default function TicketsDashboard() {
       .catch(() => {});
   }, []);
 
+  const showResolvedMountRef = useRef(true);
   useEffect(() => {
     showResolvedRef.current = showResolved;
+    if (showResolvedMountRef.current) { showResolvedMountRef.current = false; return; }
     loadData(activeFilter, activeUserFilter, 1, search, activeCategory, activeSubcategory, activeSoftware);
   }, [showResolved]);
 

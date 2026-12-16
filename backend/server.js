@@ -910,7 +910,7 @@ async function getEnabledAdSettings() {
 // renseigner un displayName exploitable (ex. "Marc CHEVALIER") à la connexion.
 async function resolveAgentIdentity(username, email) {
     const uname = String(username || '').toLowerCase();
-    const out = { username: uname, displayName: '', prenom: '', nom: '', email: email || '', service: '', direction: '', source: 'none' };
+    const out = { username: uname, displayName: '', displayNameAd: '', prenom: '', nom: '', email: email || '', service: '', direction: '', source: 'none' };
 
     try {
         const u = await db.get('SELECT displayName, email, service_code, service_complement FROM users WHERE LOWER(username)=?', [uname]);
@@ -928,7 +928,12 @@ async function resolveAgentIdentity(username, email) {
             const matches = await searchADUsersByQuery(uname, adSettings);
             const hit = (matches || []).find(m => (m.username || '').toLowerCase() === uname) || (matches || [])[0];
             if (hit) {
-                if (hit.displayName) out.displayName = hit.displayName;
+                if (hit.displayName) {
+                    out.displayName = hit.displayName;
+                    // On mémorise aussi la forme brute de l'AD (« MASSON Martin ») : le
+                    // displayName ci-dessus sera reformaté plus bas pour d'autres écrans.
+                    out.displayNameAd = String(hit.displayName).trim();
+                }
                 if (hit.email && !out.email) out.email = hit.email;
                 if (hit.service) out.service = hit.service;
                 if (hit.direction) out.direction = hit.direction;
@@ -961,11 +966,16 @@ async function resolveAgentIdentity(username, email) {
 
     // Nom affiché : « Nom Prénom » (ex. "Chevalier Marc") quand prénom/nom RH
     // connus ; sinon on normalise simplement la casse du displayName existant.
+    // Forme de l'annuaire avant reformatage : les écrans « réunion / demande de commande »
+    // veulent un « Nom Prénom » lisible, mais le MagApp a besoin du nom tel que l'AD
+    // l'écrit (« MASSON Martin ») pour le demandeur de ses tickets.
+    const formeAvantReformatage = out.displayName;
     if (rhAgent && (rhAgent.prenom || rhAgent.nom)) {
         out.displayName = `${titleCaseName(out.nom)} ${titleCaseName(out.prenom)}`.trim() || out.displayName;
     } else if (out.displayName) {
         out.displayName = titleCaseName(out.displayName);
     }
+    if (!out.displayNameAd) out.displayNameAd = formeAvantReformatage || out.displayName;
 
     if (!out.prenom && !out.nom) {
         const { prenom, nom } = splitDisplayName(out.displayName, uname);
@@ -1060,6 +1070,10 @@ app.get('/api/agents/me', authenticateJWT, async (req, res) => {
         res.json({
             ...ident,
             displayName: ident.displayName || req.user?.displayName || username,
+            // Deux formes exposées : « displayName » (« Nom Prénom », pour les écrans
+            // internes) et « displayNameAd », celle de l'annuaire, à utiliser quand le nom
+            // doit être enregistré quelque part (ticket créé depuis le MagApp).
+            displayNameAd: ident.displayNameAd || ident.displayName || req.user?.displayName || username,
             email: ident.email || req.user?.email || '',
             emailMissing: !(ident.email || req.user?.email),
         });
@@ -1067,6 +1081,7 @@ app.get('/api/agents/me', authenticateJWT, async (req, res) => {
         res.json({
             username,
             displayName: req.user?.displayName || username,
+            displayNameAd: req.user?.displayName || username,
             prenom: '', nom: '',
             email: req.user?.email || '',
             service: '', direction: '',
@@ -1190,6 +1205,16 @@ app.get('/api/ad/user-info', authenticateJWT, async (req, res) => {
             }
         }
     } catch (e) { console.error('[AD user-info]', e.message); }
+
+    // Le nom que l'AD vient de donner pour cette adresse profite aussi à la liste des
+    // tickets : celle-ci lit le cache hub_tickets.requester_names et n'interroge jamais
+    // l'annuaire elle-même. Un agent qui survole un demandeur fait donc apparaître son
+    // nom complet pour tout le monde à l'ouverture suivante.
+    if (email && result.displayName) {
+        require('./modules/tickets/services/requester-names.service')
+            .enregistrer(email, result.displayName)
+            .catch(() => { /* le cache n'est pas critique, la liste retentera */ });
+    }
 
     _adUserInfoCache.set(cacheKey, { data: result, ts: Date.now() });
     res.json(result);
@@ -2520,7 +2545,9 @@ app.use('/api/assistant-finances', require('./modules/assistant-finances/routes'
 // MagApp « Del-Ivry » : ménage et analyse RGPD de la boîte mail, du poste et du lecteur I: de l'agent
 app.use('/api/del-ivry', require('./modules/del-ivry/del-ivry.routes'));
 app.use('/api/mes-conges', require('./modules/mes-conges/mes-conges.routes')); // tuile « Mes congés » du MagApp (widget de VibeCongés)
-app.use('/api/sdsi', require('./modules/sdsi/sdsi.routes')); // tuile « SDSI » du MagApp (application externe, identité du MagApp)
+app.use('/api/sdsi', require('./modules/sdsi/sdsi.routes'));
+// MagApp « Chatbot data.gouv » (BETA) : open data de l'État (MCP data.gouv.fr) analysé par l'IA locale ; catalogue en cache, rafraîchi chaque jour
+app.use('/api/datagouv', require('./modules/datagouv/routes')); // tuile « SDSI » du MagApp (application externe, identité du MagApp)
 app.use('/api/budget-prep', require('./modules/budget-prep/budget-prep.routes'));
 app.use('/api/demandes-commande', require('./modules/demandes-commande/demandes-commande.routes'));
 app.use('/api/boite-idees', require('./modules/boite-idees/boite-idees.routes'));

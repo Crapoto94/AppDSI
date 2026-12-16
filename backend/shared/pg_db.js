@@ -620,6 +620,25 @@ async function setupPgDbFull() {
     // Série « dépassements SLA par jour » du tableau de bord : index partiel sur
     // les seules lignes journalisées par sla.service.checkSLAs (peu nombreuses).
     await client.query(`CREATE INDEX IF NOT EXISTS idx_th_action_sla ON hub_tickets.ticket_history(created_at) WHERE action = 'sla_breached'`);
+    // ── Noms affichés des demandeurs ───────────────────────────────────────────
+    // GLPI stocke parfois le login dans tickets.requester_name (« NDjarouane ») au
+    // lieu du « Prénom NOM », et hub.users ne connaît que les 50 comptes de
+    // l'application : la liste affichait alors le login. Ce cache mémorise le nom
+    // résolu dans l'Active Directory par e-mail, pour que la liste le montre sans
+    // jamais interroger l'AD pendant le chargement de la page
+    // (modules/tickets/services/requester-names.service.js).
+    // nom = '' est un résultat négatif : l'AD ne connaît pas cette adresse, on ne
+    // la re-demande qu'après un délai (colonne checked_at).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS hub_tickets.requester_names (
+        email VARCHAR(320) PRIMARY KEY,
+        nom VARCHAR(200) NOT NULL DEFAULT '',
+        source VARCHAR(20) NOT NULL DEFAULT 'ad',
+        misses INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
     // ── Index critiques pour la performance de la liste tickets ────────────────
     // ticket_followups.ticket_id : AUCUN index → full scan 42MB × 25 lignes par page.
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tf_ticket_id ON hub_tickets.ticket_followups(ticket_id)`);
@@ -1970,6 +1989,7 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_entretiens_pro BOOLEAN DEFAULT false`);
       // SDSI (ateliers du Schéma Directeur des SI) : application externe, BETA tant que décoché
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_sdsi BOOLEAN DEFAULT false`);
+      await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_datagouv BOOLEAN DEFAULT false`);
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_assistant_finances BOOLEAN DEFAULT false`);
       // Del-Ivry : ménage et RGPD de la boîte mail, du poste et du lecteur I: (BETA tant que décoché)
       await client.query(`ALTER TABLE magapp.settings ADD COLUMN IF NOT EXISTS show_del_ivry BOOLEAN DEFAULT false`);
@@ -6071,6 +6091,8 @@ async function setupPgDbFull() {
 
     // ─── Téléphonie hotline (import CCSupervisor) ──────────────────────
     try { await require('../modules/tickets/services/hotline-stats.service').ensureTables(); } catch (e) { console.error('[Hotline] tables:', e.message); }
+    // ─── Chatbot data.gouv (cache du catalogue) ────────────────────────
+    try { await require('../modules/datagouv/catalog').ensureTables(); } catch (e) { console.error('[DataGouv] tables:', e.message); }
 
     // Live chat destinations
     try { await client.query("ALTER TABLE hub_tickets.live_sessions ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) DEFAULT 'ville'"); } catch (e) {}

@@ -248,7 +248,7 @@ const MagappAdmin: React.FC = () => {
     is_technical: false,
     is_obsolete: false
   });
-  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean, show_del_ivry: boolean, show_mes_conges: boolean, show_sdsi: boolean}>({
+  const [magappSettings, setMagappSettings] = useState<{show_tickets: boolean, show_subscriptions: boolean, show_health_check: boolean, show_create_buttons: boolean, show_ideas: boolean, show_rencontres: boolean, show_library: boolean, show_consommables: boolean, show_chat_live: boolean, show_transcript_manager: boolean, show_parapheur: boolean, show_pdf_tools: boolean, show_tool_incident: boolean, show_tool_demande: boolean, show_tasks: boolean, show_notes: boolean, show_reunions: boolean, show_agent_search: boolean, show_virement_credits: boolean, show_mes_factures: boolean, show_entretiens_pro: boolean, show_assistant_finances: boolean, show_del_ivry: boolean, show_mes_conges: boolean, show_sdsi: boolean, show_datagouv: boolean}>({
     show_tickets: true,
     show_subscriptions: true,
     show_health_check: true,
@@ -274,6 +274,7 @@ const MagappAdmin: React.FC = () => {
     show_del_ivry: false,
     show_mes_conges: false,
     show_sdsi: false,
+    show_datagouv: false,
   });
   const [showDocModal, setShowDocModal] = useState(false);
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -404,6 +405,7 @@ const MagappAdmin: React.FC = () => {
           show_del_ivry: data.show_del_ivry_original ?? data.show_del_ivry ?? false,
           show_mes_conges: data.show_mes_conges_original ?? data.show_mes_conges ?? false,
           show_sdsi: data.show_sdsi_original ?? data.show_sdsi ?? false,
+          show_datagouv: data.show_datagouv_original ?? data.show_datagouv ?? false,
         });
       }
       if (mercatorRes.ok) setMercatorApps(await mercatorRes.json());
@@ -2522,7 +2524,7 @@ const MagappAdmin: React.FC = () => {
           )}
 
           {activeTab === 'settings' && (() => {
-            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances' | 'show_del_ivry' | 'show_mes_conges' | 'show_sdsi';
+            type SettingKey = 'show_tickets' | 'show_health_check' | 'show_create_buttons' | 'show_ideas' | 'show_library' | 'show_consommables' | 'show_chat_live' | 'show_rencontres' | 'show_transcript_manager' | 'show_parapheur' | 'show_pdf_tools' | 'show_subscriptions' | 'show_tool_incident' | 'show_tool_demande' | 'show_tasks' | 'show_notes' | 'show_reunions' | 'show_agent_search' | 'show_virement_credits' | 'show_mes_factures' | 'show_entretiens_pro' | 'show_assistant_finances' | 'show_del_ivry' | 'show_mes_conges' | 'show_sdsi' | 'show_datagouv';
             type ToggleDef = { key: SettingKey; feature: string; label: string; desc: string; color: string; beta?: boolean };
             const mainToggles: ToggleDef[] = [
               { key: 'show_tickets', feature: 'tickets', label: 'Afficher les tickets système (GLPI)', desc: "Active l'affichage du panneau latéral des tickets incidents pour les utilisateurs.", color: '#4f46e5' },
@@ -2552,6 +2554,7 @@ const MagappAdmin: React.FC = () => {
               { key: 'show_mes_conges', feature: 'mes_conges', label: 'Mes congés (VibeCongés)', desc: "Soldes, calendrier de l'année, demande de congés (du … au …, répartie par type) et historique des demandes, servis par VibeCongés (même écran que son menu « Mes congés »). Visible uniquement des agents qui ont une fiche de congés (année en cours ou suivante), même BETA. Accès par l'API Ville : la clé APM du hub doit avoir le droit « conges_agent » (APM › Clés API). Décoché : réservé aux agents BETA ; coché : disponible pour tous.", color: '#0f2a66', beta: true },
               { key: 'show_entretiens_pro', feature: 'entretiens_pro', label: 'Entretiens professionnels', desc: "Entretiens professionnels de toute la Ville dans « Mes outils DSI » : les administrateurs désignent des valideurs (directeurs, DGA, DG) qui choisissent les agents (SEDIT RH) dont ils valident l'entretien. Décoché : réservé aux agents BETA ; coché : disponible pour tous (administrateurs et valideurs désignés).", color: '#4f46e5', beta: true },
               { key: 'show_sdsi', feature: 'sdsi', label: 'SDSI (Schéma Directeur des SI)', desc: "Application SDSI des ateliers du Schéma Directeur, ouverte dans un nouvel onglet avec l'identité du MagApp (adresse et secret partagé : /admin/infra, clé « sdsi »). Seules les équipes SDSI y entrent (directions, responsables de service, assistant·es, personnes ajoutées). Les agents désignés ici sont les ADMINISTRATEURS de SDSI : ils voient tout (documents de toutes les équipes, campagnes) et ont la tuile même sans équipe. Décoché : tuile réservée aux agents BETA membres d'une équipe SDSI et aux administrateurs ; coché : tuile pour tous, SDSI refusant les autres avec un message.", color: '#1e4e8c', beta: true },
+              { key: 'show_datagouv', feature: 'datagouv', label: 'Chatbot data.gouv (open data, IA locale)', desc: "Questions en français sur l'open data de l'État (catalogue data.gouv.fr, via son MCP), analysées par l'IA locale des DGX : choix du jeu, requête, puis liste, tableau, histogramme, courbe ou camembert, avec rappel de la fraîcheur des données. Boutons Ivry, Val-de-Marne et Île-de-France : jeux et requêtes limités au territoire. Export Excel des données (lues telles quelles dans data.gouv.fr, aucune valeur produite par l'IA). La liste des jeux est mise en cache et rafraîchie chaque nuit, avec l'analyse de leur couverture territoriale par l'IA locale. Décoché : réservé aux agents BETA et aux agents désignés.", color: '#0369a1', beta: true },
             ];
             const renderToggle = (t: ToggleDef) => {
               const on = magappSettings[t.key];

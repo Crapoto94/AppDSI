@@ -3,11 +3,13 @@ import axios from 'axios';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Line, ResponsiveContainer, ComposedChart,
 } from 'recharts';
-import { Phone, PhoneIncoming, PhoneMissed, PhoneForwarded, Clock, Upload, Timer, Gauge } from 'lucide-react';
+import { Phone, PhoneIncoming, PhoneMissed, PhoneForwarded, Clock, Upload, Timer, Gauge, Users, Headphones, Ticket, Hourglass } from 'lucide-react';
 
 /**
  * Téléphonie de la hotline : statistiques issues des rapports Excel « Pilote - Detailed_Report »
- * du CCSupervisor Alcatel (CCD), importés mois par mois.
+ * du CCSupervisor Alcatel (CCD), importés mois par mois. Week-ends et jours fériés exclus.
+ * Appels par agent : techniciens SSD présents (calendrier DSI + SEDIT RH) (même calcul que le KPI « tickets fermés
+ * par agent présent ») et agents de hotline du calendrier DSI (depuis que le planning existe).
  */
 
 const C = {
@@ -24,11 +26,24 @@ interface Day {
   abandoned_presentation: number; abandoned_parking: number; state_blocked: number; state_rvg: number;
   avg_talk: number | null; avg_wait: number | null; avg_handle: number | null; avg_ring: number | null; max_wait: number | null;
   service_quality: number | null;
+  present: number | null; hotline: number | null; per_present: number | null; per_hotline: number | null;
+  phone_tickets: number; ticket_rate: number | null;
+  talk_total: number; talk_per_present: number | null; talk_per_hotline: number | null;
+}
+interface Agg {
+  days: number; received: number; served: number; abandoned: number; redirected: number;
+  avg_talk: number | null; avg_wait: number | null; service_quality: number | null;
+  present: number | null; hotline: number | null; hotline_days: number; per_present: number | null; per_hotline: number | null;
+  phone_tickets: number; ticket_rate: number | null; ticket_rate_served: number | null;
+  talk_total: number; talk_per_day: number | null; talk_per_present: number | null; talk_per_hotline: number | null;
 }
 interface HotlineData {
   pilot: string | null;
   pilots: Array<{ pilot_number: string; pilot_name: string; first_day: string; last_day: string; days: number }>;
-  months: Array<{ month: string; days: number; received: number; served: number; abandoned: number; redirected: number; avg_talk: number | null; avg_wait: number | null; service_quality: number | null }>;
+  months: Array<Agg & { month: string }>;
+  weeks: Array<Agg & { week_start: string; week: number }>;
+  hotlineSince: string | null;
+  year: number;
   daily: Day[];
   imports: Array<{ id: number; filename: string; pilot_name: string; period_from: string; period_to: string; days_count: number; received_total: number; imported_by: string; imported_at: string }>;
 }
@@ -42,6 +57,40 @@ const fmtDur = (s: number | null | undefined) => {
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const monthLabel = (ym: string) => { const [y, m] = ym.split('-'); return `${MONTH_NAMES[+m - 1]} ${y}`; };
 const dayLabel = (d: string) => { const dt = new Date(d + 'T12:00:00'); return `${WEEKDAYS[dt.getDay()]} ${dt.getDate()}`; };
+
+const fmtRatio = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '-' : (Math.round(n * 10) / 10).toLocaleString('fr-FR'));
+const frDate = (d: string) => d.split('-').reverse().join('/');
+
+/** Appels reçus par agent présent / par agent de hotline (Σ appels / Σ agent·jours). */
+function perAgent(rows: Day[]) {
+  let present = 0, received = 0, hotline = 0, hlReceived = 0, hotlineDays = 0;
+  for (const r of rows) {
+    if (r.present) { present += r.present; received += r.received; }
+    if (r.hotline) { hotline += r.hotline; hlReceived += r.received; hotlineDays++; }
+  }
+  return {
+    present, hotline, hotlineDays,
+    perPresent: present > 0 ? received / present : null,
+    perHotline: hotline > 0 ? hlReceived / hotline : null,
+  };
+}
+
+/** Temps d'appel cumulé de la période : total, moyenne par jour, par technicien SSD présent / agent de hotline et par jour. */
+function talkStats(rows: Day[]) {
+  let total = 0, present = 0, pTalk = 0, hotline = 0, hTalk = 0;
+  for (const r of rows) {
+    const t = r.talk_total || 0;
+    total += t;
+    if (r.present) { present += r.present; pTalk += t; }
+    if (r.hotline) { hotline += r.hotline; hTalk += t; }
+  }
+  return {
+    talkTotal: total,
+    talkPerDay: rows.length ? total / rows.length : null,
+    talkPerPresent: present > 0 ? pTalk / present : null,
+    talkPerHotline: hotline > 0 ? hTalk / hotline : null,
+  };
+}
 
 /** Moyenne pondérée d'une durée (ignore les jours sans valeur). */
 function wavg(rows: Day[], key: keyof Day, weight: keyof Day): number | null {
@@ -60,6 +109,8 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showDetail, setShowDetail] = useState(false);
+  const [ticketGrain, setTicketGrain] = useState<'jour' | 'semaine' | 'mois'>('semaine');
+  const [talkGrain, setTalkGrain] = useState<'jour' | 'semaine' | 'mois'>('semaine');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async (selectMonth?: string) => {
@@ -118,6 +169,9 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
       avgWait: wavg(rows, 'avg_wait', 'received'),
       avgTalk: wavg(rows, 'avg_talk', 'served'),
       maxWait: rows.reduce((m, r) => Math.max(m, r.max_wait || 0), 0) || null,
+      ...perAgent(rows),
+      phoneTickets: sum('phone_tickets'),
+      ...talkStats(rows),
     };
   }, [rows]);
 
@@ -152,6 +206,29 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
     }));
   }, [rows]);
 
+  const weekSeries = useMemo(() => (data?.weeks || []).map(w => ({
+    label: `S${w.week}`, start: w.week_start, days: w.days, received: w.received, present: w.present, hotline: w.hotline,
+    per_present: w.per_present, per_hotline: w.per_hotline,
+  })), [data]);
+
+  // Tickets créés par téléphone comparés aux appels : par jour (période choisie), semaine (année) ou mois (tout l'historique)
+  const ticketSeries = useMemo(() => {
+    if (!data) return [];
+    const rate = (t: number, r: number) => (r ? Math.round((t / r) * 1000) / 10 : null);
+    if (ticketGrain === 'mois') return data.months.map(m => ({ label: monthLabel(m.month), received: m.received, served: m.served, tickets: m.phone_tickets, rate: rate(m.phone_tickets, m.received), rateServed: rate(m.phone_tickets, m.served) }));
+    if (ticketGrain === 'semaine') return data.weeks.map(w => ({ label: `S${w.week}`, received: w.received, served: w.served, tickets: w.phone_tickets, rate: rate(w.phone_tickets, w.received), rateServed: rate(w.phone_tickets, w.served) }));
+    return rows.map(r => ({ label: dayLabel(r.day), received: r.received, served: r.served, tickets: r.phone_tickets || 0, rate: rate(r.phone_tickets || 0, r.received), rateServed: rate(r.phone_tickets || 0, r.served) }));
+  }, [data, rows, ticketGrain]);
+
+  // Temps d'appel cumulé : total du jour, ou moyenne par jour ouvré en vue semaine / mois ; par technicien présent et par jour
+  const talkSeries = useMemo(() => {
+    if (!data) return [];
+    const min = (v: number | null | undefined) => (v == null ? null : Math.round((v / 60) * 10) / 10);
+    if (talkGrain === 'mois') return data.months.map(m => ({ label: monthLabel(m.month), days: m.days, total: min(m.talk_per_day), present: min(m.talk_per_present), hotline: min(m.talk_per_hotline) }));
+    if (talkGrain === 'semaine') return data.weeks.map(w => ({ label: `S${w.week}`, days: w.days, total: min(w.talk_per_day), present: min(w.talk_per_present), hotline: min(w.talk_per_hotline) }));
+    return rows.map(r => ({ label: dayLabel(r.day), days: 1, total: min(r.talk_total), present: min(r.talk_per_present), hotline: min(r.talk_per_hotline) }));
+  }, [data, rows, talkGrain]);
+
   const pill = (active: boolean): React.CSSProperties => ({
     padding: '5px 12px', borderRadius: 8, border: `1px solid ${active ? C.indigo : '#e2e8f0'}`, background: active ? C.indigo : '#fff',
     color: active ? '#fff' : '#475569', fontSize: 12, fontWeight: 600, cursor: 'pointer',
@@ -168,7 +245,8 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
           </div>
           <div style={{ fontSize: 12, color: C.slate }}>
             {pilotInfo ? `Pilote ${pilotInfo.pilot_name} (${pilotInfo.pilot_number}) · rapports CCSupervisor importés` : 'Rapports « Pilote - Detailed_Report » du CCSupervisor (CCD)'}
-            {hasData && period !== 'all' ? ` · ${monthLabel(period)}, ${k.days} jour(s) ouvert(s)` : ''}
+            {hasData && period !== 'all' ? ` · ${monthLabel(period)}, ${k.days} jour(s) ouvré(s)` : ''}
+            {hasData ? ' · week-ends et jours fériés exclus' : ''}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -210,13 +288,21 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
         <div style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .15s' }}>
           {/* Indicateurs */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 18 }}>
-            <Tile icon={<PhoneIncoming size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels reçus" value={fmtN(k.received)} sub={`${fmtN(k.perDay)} / jour ouvert`} />
+            <Tile icon={<PhoneIncoming size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels reçus" value={fmtN(k.received)} sub={`${fmtN(k.perDay)} / jour ouvré`} />
             <Tile icon={<Phone size={18} />} color={C.green} bg={C.greenBg} label="Appels servis" value={fmtN(k.served)} sub={`Efficacité ${pct(k.served, k.received)} %`} />
             <Tile icon={<PhoneMissed size={18} />} color={C.red} bg={C.redBg} label="Abandons" value={fmtN(k.abandoned)} sub={`${pct(k.abandoned, k.received)} % · ${fmtN(k.abandonedQuick)} en moins de 15 s`} />
             <Tile icon={<PhoneForwarded size={18} />} color={C.slate} bg="#f1f5f9" label="Redirigés" value={fmtN(k.redirected)} sub={`Pilote bloqué : ${fmtN(k.blocked)} · RVG : ${fmtN(k.rvg)}`} />
             <Tile icon={<Gauge size={18} />} color={C.teal} bg="#f0fdfa" label="Qualité de service" value={k.qos == null ? '-' : `${k.qos.toFixed(1)} %`} sub="Moyenne pondérée CCD" />
             <Tile icon={<Clock size={18} />} color={C.amber} bg={C.amberBg} label="Attente moyenne" value={fmtDur(k.avgWait)} sub={`Max ${fmtDur(k.maxWait)} · ${fmtN(k.servedGt60)} servis après 60 s`} />
             <Tile icon={<Timer size={18} />} color={C.blue} bg="#eff6ff" label="Conversation moy." value={fmtDur(k.avgTalk)} sub="Par appel servi" />
+            <Tile icon={<Ticket size={18} />} color="#b45309" bg={C.amberBg} label="Tickets créés par téléphone" value={fmtN(k.phoneTickets)}
+              sub={k.received ? `${pct(k.phoneTickets, k.received)} % des appels reçus · ${pct(k.phoneTickets, k.served)} % des servis` : '-'} />
+            <Tile icon={<Hourglass size={18} />} color="#0f766e" bg="#f0fdfa" label="Temps d'appel cumulé" value={fmtDur(k.talkTotal || null)}
+              sub={k.days ? `${fmtDur(k.talkPerDay)} / jour · ${fmtDur(k.talkPerPresent)} par tech. SSD présent / jour${k.talkPerHotline != null ? ` · ${fmtDur(k.talkPerHotline)} par agent hotline / jour` : ''}` : '-'} />
+            <Tile icon={<Users size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels / technicien SSD présent" value={fmtRatio(k.perPresent)}
+              sub={k.present ? `Par jour · ${fmtRatio(k.present / (k.days || 1))} technicien(s) SSD présent(s) en moyenne` : 'Présence inconnue'} />
+            <Tile icon={<Headphones size={18} />} color={C.green} bg={C.greenBg} label="Appels / agent hotline" value={fmtRatio(k.perHotline)}
+              sub={k.hotlineDays ? `Par jour · ${fmtRatio(k.hotline / k.hotlineDays)} agent(s) de hotline en moyenne${k.hotlineDays < k.days ? ` (${k.hotlineDays} j. sur ${k.days})` : ''}` : `Planning hotline du calendrier DSI${data?.hotlineSince ? ` à partir du ${frDate(data.hotlineSince)}` : ' non renseigné'}`} />
           </div>
 
           {/* Évolution */}
@@ -237,6 +323,104 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
               <Line yAxisId="right" type="monotone" dataKey="efficiency" name="Efficacité" stroke={C.teal} strokeWidth={2.5} dot={{ r: 2 }} />
             </ComposedChart>
           </ResponsiveContainer>
+
+          <div style={{ marginTop: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>
+                Temps d'appel cumulé {talkGrain === 'jour' ? 'par jour' : 'moyen par jour ouvré'} et par technicien (minutes)
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(['jour', 'semaine', 'mois'] as const).map(g => (
+                  <button key={g} type="button" onClick={() => setTalkGrain(g)} style={pill(talkGrain === g)}>
+                    {g === 'jour' ? `Par jour${period === 'all' ? '' : ` (${monthLabel(period)})`}` : g === 'semaine' ? `Par semaine (${data.year})` : 'Par mois'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={talkSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.slate }} interval={talkSeries.length > 26 ? 1 : 0} angle={talkSeries.length > 15 ? -40 : 0} textAnchor={talkSeries.length > 15 ? 'end' : 'middle'} height={talkSeries.length > 15 ? 50 : 30} />
+                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: C.slate }} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: C.teal }} />
+                <Tooltip
+                  labelFormatter={(l: any, p: any) => { const x = p?.[0]?.payload; return x && talkGrain !== 'jour' ? `${l} (moyenne sur ${x.days} j. ouvré${x.days > 1 ? 's' : ''})` : l; }}
+                  formatter={(v: any, name: any) => [v == null ? '-' : fmtDur(Number(v) * 60), name]} />
+                <Legend />
+                <Bar yAxisId="left" dataKey="total" name={talkGrain === 'jour' ? 'Temps cumulé du jour' : 'Temps cumulé moyen par jour'} fill="#99f6e4" radius={[3, 3, 0, 0]} />
+                <Line yAxisId="right" type="monotone" dataKey="present" name="Par technicien SSD présent" stroke={C.indigo} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+                <Line yAxisId="right" type="monotone" dataKey="hotline" name="Par agent de hotline" stroke={C.green} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+            <div style={{ fontSize: 11, color: C.slate }}>
+              Temps cumulé d'un jour = appels servis × durée moyenne de conversation (rapport CCSupervisor) ; en vue semaine ou mois, moyenne par jour ouvré.
+              Par technicien : temps cumulé divisé par les techniciens SSD présents ou les agents de hotline (équivalent journée), soit une moyenne d'équipe :
+              le rapport du pilote ne dit pas quel technicien a pris chaque appel.
+            </div>
+          </div>
+
+          <div style={{ marginTop: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Appels reçus et tickets créés par téléphone</div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(['jour', 'semaine', 'mois'] as const).map(g => (
+                  <button key={g} type="button" onClick={() => setTicketGrain(g)} style={pill(ticketGrain === g)}>
+                    {g === 'jour' ? `Par jour${period === 'all' ? '' : ` (${monthLabel(period)})`}` : g === 'semaine' ? `Par semaine (${data.year})` : 'Par mois'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={ticketSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.slate }} interval={ticketSeries.length > 26 ? 1 : 0} angle={ticketSeries.length > 15 ? -40 : 0} textAnchor={ticketSeries.length > 15 ? 'end' : 'middle'} height={ticketSeries.length > 15 ? 50 : 30} />
+                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: C.slate }} allowDecimals={false} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#b45309' }} tickFormatter={(v: number) => `${v} %`} />
+                <Tooltip formatter={(v: any, name: any, item: any) => name === 'Tickets / appels reçus'
+                  ? [`${v ?? '-'} %${item?.payload?.rateServed != null ? ` (${item.payload.rateServed} % des appels servis)` : ''}`, name]
+                  : [fmtN(Number(v)), name]} />
+                <Legend />
+                <Bar yAxisId="left" dataKey="received" name="Appels reçus" fill="#c7d2fe" radius={[3, 3, 0, 0]} />
+                <Bar yAxisId="left" dataKey="tickets" name="Tickets créés par téléphone" fill={C.amber} radius={[3, 3, 0, 0]} />
+                <Line yAxisId="right" type="monotone" dataKey="rate" name="Tickets / appels reçus" stroke="#b45309" strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+            <div style={{ fontSize: 11, color: C.slate }}>
+              Tickets dont le mode de soumission est « Téléphone » (hors tickets rejetés), créés les jours ouvrés couverts par les rapports d'appels.
+              Le ratio est la part des appels reçus qui ont donné un ticket ; l'infobulle donne aussi la part des appels servis.
+            </div>
+          </div>
+
+          {weekSeries.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 }}>Appels par agent et par jour, semaine par semaine ({data.year})</div>
+              <ResponsiveContainer width="100%" height={260}>
+                <ComposedChart data={weekSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.slate }} interval={weekSeries.length > 26 ? 1 : 0} />
+                  <YAxis yAxisId="left" tick={{ fontSize: 11, fill: C.slate }} allowDecimals={false} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: C.slate }} />
+                  <Tooltip
+                    labelFormatter={(l: any, p: any) => { const x = p?.[0]?.payload; return x ? `${l} · semaine du ${frDate(x.start)} (${x.days} j. ouvré${x.days > 1 ? 's' : ''})` : l; }}
+                    formatter={(v: any, name: any, item: any) => {
+                      const x = item?.payload;
+                      if (name === 'Appels reçus') return [fmtN(Number(v)), name];
+                      if (name === 'Par technicien SSD présent') return [`${fmtRatio(v)} (${fmtRatio(x?.present)} agent·jours)`, name];
+                      return [`${fmtRatio(v)} (${fmtRatio(x?.hotline)} agent·jours)`, name];
+                    }} />
+                  <Legend />
+                  <Bar yAxisId="right" dataKey="received" name="Appels reçus" fill="#e0e7ff" radius={[3, 3, 0, 0]} />
+                  <Line yAxisId="left" type="monotone" dataKey="per_present" name="Par technicien SSD présent" stroke={C.indigo} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+                  <Line yAxisId="left" type="monotone" dataKey="per_hotline" name="Par agent de hotline" stroke={C.green} strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+                </ComposedChart>
+              </ResponsiveContainer>
+              <div style={{ fontSize: 11, color: C.slate }}>
+                Appels reçus de la semaine divisés par les agents présents en équivalent journée : techniciens SSD (groupe Support et Déploiement) présents d'après le calendrier DSI et SEDIT RH (absences, congés, maladie, temps partiels), comme pour le KPI des tickets fermés par agent présent,
+                et agents de hotline prévus au planning du calendrier DSI et présents ce jour-là
+                {data.hotlineSince ? ` (planning disponible depuis le ${frDate(data.hotlineSince)})` : ' (planning hotline non renseigné)'}. Week-ends et jours fériés exclus.
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginTop: 18 }}>
             <div>
@@ -268,7 +452,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                   <Bar dataKey="abandoned" name="Abandons" fill={C.red} radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
-              <div style={{ fontSize: 11, color: C.slate }}>Moyenne par jour ouvert (les jours sans appel ne sont pas comptés).</div>
+              <div style={{ fontSize: 11, color: C.slate }}>Moyenne par jour ouvré (week-ends et jours fériés exclus).</div>
             </div>
           </div>
 
@@ -285,6 +469,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                     <tr>
                       <th>Jour</th><th>Reçus</th><th>Servis</th><th>Efficacité</th><th>Abandons</th><th>dont &gt; 60 s</th>
                       <th>Redirigés</th><th>Qualité service</th><th>Attente moy.</th><th>Attente max</th><th>Conversation moy.</th>
+                      <th>Temps cumulé</th><th>Temps / tech. SSD</th><th>Tickets tél.</th><th>Tickets / appels</th><th>Tech. SSD présents</th><th>Appels / tech. SSD</th><th>Agents hotline</th><th>Appels / agent HL</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -303,6 +488,14 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                           <td>{fmtDur(r.avg_wait)}</td>
                           <td>{fmtDur(r.max_wait)}</td>
                           <td>{fmtDur(r.avg_talk)}</td>
+                          <td>{fmtDur(r.talk_total || null)}</td>
+                          <td>{fmtDur(r.talk_per_present)}</td>
+                          <td>{r.phone_tickets ?? 0}</td>
+                          <td>{r.ticket_rate == null ? '-' : `${r.ticket_rate} %`}</td>
+                          <td>{fmtRatio(r.present)}</td>
+                          <td style={{ fontWeight: 600 }}>{fmtRatio(r.per_present)}</td>
+                          <td>{fmtRatio(r.hotline)}</td>
+                          <td style={{ fontWeight: 600 }}>{fmtRatio(r.per_hotline)}</td>
                         </tr>
                       );
                     })}
