@@ -5,28 +5,79 @@ const { isAdminLike } = require('../../shared/middleware');
 const collector = require('./ccd.collector');
 
 const serverError = (res, e) => { console.error('[CCD]', e.message); res.status(500).json({ message: 'Erreur serveur' }); };
-const SETTINGS_KEYS = ['hosts', 'port', 'station', 'actif'];
+const SETTINGS_KEYS = ['hosts', 'port', 'station', 'actif', 'groupes_visibles'];
+
+// Centres de contact (groupes de traitement) visibles dans la tuile : liste d'identifiants, vide = tous
+async function groupesVisibles() {
+    const { rows } = await pool.query("SELECT value FROM hub_ccd.settings WHERE key = 'groupes_visibles'");
+    const ids = String((rows[0] && rows[0].value) || '').split(',').map(x => parseInt(x, 10)).filter(Number.isFinite);
+    return ids.length ? new Set(ids) : null;
+}
+
+// Rattachement des pilotes et des files à un centre de contact, par leur nom (même règle que la page)
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-\s.]+/g, '');
+function pilotsOf(g, pilotes) {
+    const key = norm(g.name).replace(/^pole/, '').replace(/s$/, '');
+    const pil = pilotes.filter(p => norm(p.name).includes(key) || (key.startsWith('hotline') && norm(p.name).includes('hl')));
+    return pil.length ? pil : pilotes;
+}
+function filesOf(g, files) {
+    const key = norm(g.name).replace(/^pole/, '').replace(/s$/, '').replace(/\d+$/, '');
+    return files.filter(f => norm(f.name).includes(key));
+}
 
 module.exports = {
+    // GET /api/ccd/alertes — centres de contact où un appel attend alors qu'aucun poste n'est libre (bandeau de /tickets)
+    alertes: async (req, res) => {
+        try {
+            const { rows } = await pool.query('SELECT data, EXTRACT(EPOCH FROM (NOW() - maj_le)) AS age_s FROM hub_ccd.etat_courant WHERE id = 1');
+            const row = rows[0];
+            // état trop ancien (collecte arrêtée) : pas d'alerte plutôt qu'une fausse alerte
+            if (!row || Number(row.age_s) > 30) return res.json([]);
+            const d = row.data;
+            const visibles = await groupesVisibles();
+            const agents = Object.fromEntries((d.agents || []).map(a => [a.id, a]));
+            const out = [];
+            for (const g of d.groupes || []) {
+                if (visibles && !visibles.has(g.id)) continue;
+                const membres = (g.membres || []).map(id => agents[id]).filter(Boolean);
+                const libres = membres.filter(a => a.etat === 'libre' && !a.appel && a.groupe === g.id).length;
+                const enFile = filesOf(g, d.files || []).reduce((n, f) => n + (f.attente || 0), 0);
+                // appels présents sur un pilote bloqué = débordement (plus aucun agent disponible)
+                const debordement = pilotsOf(g, d.pilotes || []).filter(p => p.etat === 'bloque').reduce((n, p) => n + (p.enCours || 0), 0);
+                if (libres === 0 && enFile + debordement > 0) out.push({ groupeId: g.id, groupe: g.name, enFile, debordement });
+            }
+            res.json(out);
+        } catch (e) { serverError(res, e); }
+    },
+
     // GET /api/ccd/state — état temps réel (écrit par l'instance collectrice) + appels du jour
     state: async (req, res) => {
         try {
             const [etat, appels] = await Promise.all([
                 pool.query('SELECT data, instance, maj_le, EXTRACT(EPOCH FROM (NOW() - maj_le)) AS age_s FROM hub_ccd.etat_courant WHERE id = 1'),
                 pool.query(`
-                    SELECT call_id, EXTRACT(EPOCH FROM ts_fin)::bigint AS ts, parcours, noms, motif, hors_ouverture, appelant,
-                           attente_s, attente_approx, EXTRACT(EPOCH FROM recu_le) * 1000 AS recu_ms
-                    FROM hub_ccd.appels WHERE jour = (NOW() AT TIME ZONE 'Europe/Paris')::date
-                    ORDER BY ts_fin DESC, call_id DESC LIMIT 500`),
+                    SELECT a.call_id, EXTRACT(EPOCH FROM a.ts_fin)::bigint AS ts, a.parcours, a.noms, a.motif, a.hors_ouverture, a.appelant,
+                           a.attente_s, a.attente_approx, EXTRACT(EPOCH FROM a.recu_le) * 1000 AS recu_ms,
+                           -- durée de communication : du décroché au raccroché (début du post-appel), si la collecte tournait
+                           (SELECT EXTRACT(EPOCH FROM (MIN(p.ts) FILTER (WHERE p.phase = 'postappel') - MIN(p.ts) FILTER (WHERE p.phase = 'communication')))::int
+                              FROM hub_ccd.agent_phases p
+                             WHERE p.call_id = a.call_id AND p.ts BETWEEN a.ts_fin - INTERVAL '4 hours' AND a.ts_fin) AS duree_s
+                    FROM hub_ccd.appels a WHERE a.jour = (NOW() AT TIME ZONE 'Europe/Paris')::date
+                    ORDER BY a.ts_fin DESC, a.call_id DESC LIMIT 2000`),
             ]);
             const row = etat.rows[0];
             const data = row ? row.data : { connection: { status: 'aucune donnée' }, groupes: [], pilotes: [], files: [], agents: [], events: [] };
+            // Les centres de contact masqués dans le paramétrage ne sont pas envoyés
+            const visibles = await groupesVisibles();
+            if (visibles) data.groupes = data.groupes.filter(g => visibles.has(g.id));
             // l'horloge PABX avance depuis la dernière écriture
             if (row && data.serverTime) data.serverTime += Math.round(Number(row.age_s));
             data.appels = appels.rows.map(r => ({
                 callId: Number(r.call_id), ts: Number(r.ts), path: r.parcours, names: r.noms || [], pilote: r.parcours[0], piloteNom: (r.noms || [])[0],
                 motif: r.motif, horsOuverture: r.hors_ouverture, appelant: r.appelant, vuLe: Number(r.recu_ms),
                 attente: r.attente_s == null ? null : { secondes: r.attente_s, approx: !!r.attente_approx },
+                dureeS: r.duree_s == null || r.duree_s < 0 ? null : r.duree_s,
             }));
             data.collecteur = { instance: row ? row.instance : null, majLe: row ? row.maj_le : null, ageS: row ? Number(row.age_s) : null, ici: collector.isCollecting() };
             res.json(data);
@@ -37,7 +88,8 @@ module.exports = {
     getSettings: async (req, res) => {
         try {
             const { rows } = await pool.query('SELECT key, value FROM hub_ccd.settings');
-            res.json({ ...Object.fromEntries(rows.map(r => [r.key, r.value])), instance: collector.INSTANCE, collecteurIci: collector.enabledByEnv(), admin: !!isAdminLike(req.user) });
+            const groupes = await pool.query("SELECT id, nom FROM hub_ccd.objets WHERE type = 'groupe' ORDER BY nom");
+            res.json({ ...Object.fromEntries(rows.map(r => [r.key, r.value])), groupes: groupes.rows, instance: collector.INSTANCE, collecteurIci: collector.enabledByEnv(), admin: !!isAdminLike(req.user) });
         } catch (e) { serverError(res, e); }
     },
 
@@ -49,7 +101,8 @@ module.exports = {
                 if (req.body[k] === undefined) continue;
                 await pool.query('INSERT INTO hub_ccd.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [k, String(req.body[k]).trim()]);
             }
-            if (collector.enabledByEnv()) await collector.restart();
+            // Seuls les paramètres de connexion demandent de relancer la session avec le PABX
+            if (collector.enabledByEnv() && ['hosts', 'port', 'station', 'actif'].some(k => req.body[k] !== undefined)) await collector.restart();
             res.json({ ok: true });
         } catch (e) { serverError(res, e); }
     },
