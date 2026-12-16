@@ -1819,11 +1819,12 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
             title: editingTile.title,
             icon: editingTile.icon || 'Box',
             description: editingTile.description || '',
+            sort_order: editingTile.sort_order ?? 0,
             status: editingTile.status || 'active',
             is_public: editingTile.is_public ? 1 : 0
           })
         });
-        if (!response.ok) throw new Error(`Erreur ${response.status}`);
+        if (!response.ok) { const e = await response.json().catch(() => ({})); throw new Error(e.error || e.message || `Erreur ${response.status}`); }
       } else if (newTile.title) {
         // Création d'une nouvelle tuile
         const response = await fetch('/api/tiles', {
@@ -1838,7 +1839,7 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
             sort_order: tiles.length
           })
         });
-        if (!response.ok) throw new Error(`Erreur ${response.status}`);
+        if (!response.ok) { const e = await response.json().catch(() => ({})); throw new Error(e.error || e.message || `Erreur ${response.status}`); }
         const result = await response.json();
         tileId = result.id;
       } else {
@@ -1849,7 +1850,7 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
       // Ajouter les nouveaux liens
       for (const link of editingLinks) {
         if (link.isNew) {
-          await fetch(`/api/tiles/${tileId}/links`, {
+          const lr = await fetch(`/api/tiles/${tileId}/links`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1858,6 +1859,7 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
               is_internal: link.is_internal
             })
           });
+          if (!lr.ok) { const e = await lr.json().catch(() => ({})); throw new Error(e.error || e.message || `Erreur ${lr.status} sur le lien « ${link.label} »`); }
         }
       }
 
@@ -1881,7 +1883,7 @@ const Admin: React.FC<AdminProps> = ({ section = 'main' }) => {
       fetchTiles();
     } catch (error) {
       console.error('Erreur lors de la sauvegarde:', error);
-      alert('Erreur lors de la sauvegarde de la tuile');
+      alert('Erreur lors de la sauvegarde de la tuile : ' + ((error as Error)?.message || 'erreur inconnue'));
     }
   };
 

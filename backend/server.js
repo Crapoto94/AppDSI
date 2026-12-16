@@ -5198,22 +5198,38 @@ app.get('/api/tiles-auth', authenticateJWT, async (req, res) => {
 });
 
 app.post('/api/tiles', authenticateAdmin, async (req, res) => {
-    const { title, icon, description, sort_order, status, is_public } = req.body;
-    const result = await db.run('INSERT INTO tiles (title, icon, description, sort_order, status, is_public) VALUES (?, ?, ?, ?, ?, ?)', 
-        [title, icon, description, sort_order || 0, status || 'active', is_public ? 1 : 0]);
-    res.json({ id: result.lastID });
+    try {
+        const { title, icon, description, sort_order, status, is_public } = req.body;
+        const result = await db.run('INSERT INTO tiles (title, icon, description, sort_order, status, is_public) VALUES (?, ?, ?, ?, ?, ?)',
+            [title, icon || 'Box', description || '', sort_order || 0, status || 'active', is_public ? 1 : 0]);
+        res.json({ id: result.lastID });
+    } catch (error) {
+        console.error('POST /api/tiles', error);
+        res.status(500).json({ message: 'Erreur lors de la création de la tuile', error: error.message });
+    }
 });
 
 app.put('/api/tiles/:id', authenticateAdmin, async (req, res) => {
-    const { title, icon, description, sort_order, status, is_public } = req.body;
-    await db.run('UPDATE tiles SET title = ?, icon = ?, description = ?, sort_order = ?, status = ?, is_public = ? WHERE id = ?', 
-        [title, icon, description, sort_order, status, is_public ? 1 : 0, req.params.id]);
-    res.json({ message: 'Tile updated' });
+    try {
+        const { title, icon, description, sort_order, status, is_public } = req.body;
+        // sort_order absent du corps à l'édition : COALESCE garde la valeur existante (et évite un bind undefined)
+        await db.run('UPDATE tiles SET title = ?, icon = ?, description = ?, sort_order = COALESCE(?, sort_order), status = ?, is_public = ? WHERE id = ?',
+            [title, icon || 'Box', description || '', sort_order ?? null, status || 'active', is_public ? 1 : 0, req.params.id]);
+        res.json({ message: 'Tile updated' });
+    } catch (error) {
+        console.error('PUT /api/tiles/:id', error);
+        res.status(500).json({ message: 'Erreur lors de la mise à jour de la tuile', error: error.message });
+    }
 });
 
 app.delete('/api/tiles/:id', authenticateAdmin, async (req, res) => {
-    await db.run('DELETE FROM tiles WHERE id = ?', [req.params.id]);
-    res.json({ message: 'Tile deleted' });
+    try {
+        await db.run('DELETE FROM tiles WHERE id = ?', [req.params.id]);
+        res.json({ message: 'Tile deleted' });
+    } catch (error) {
+        console.error('DELETE /api/tiles/:id', error);
+        res.status(500).json({ message: 'Erreur lors de la suppression de la tuile', error: error.message });
+    }
 });
 
 // Autorisations par tuile (vue inversée de /api/users/:id/tiles).
@@ -5248,14 +5264,25 @@ app.put('/api/tiles/:id/users', authenticateAdmin, async (req, res) => {
 
 // Links Routes
 app.post('/api/tiles/:tileId/links', authenticateAdmin, async (req, res) => {
-    const { label, url, is_internal } = req.body;
-    const result = await db.run('INSERT INTO tile_links (tile_id, label, url, is_internal) VALUES (?, ?, ?, ?)', [req.params.tileId, label, url, is_internal ? 1 : 0]);
-    res.json({ id: result.lastID });
+    try {
+        const { label, url, is_internal } = req.body;
+        if (!label || !url) return res.status(400).json({ message: 'Libellé et URL du lien requis' });
+        const result = await db.run('INSERT INTO tile_links (tile_id, label, url, is_internal) VALUES (?, ?, ?, ?)', [req.params.tileId, label, url, is_internal ? 1 : 0]);
+        res.json({ id: result.lastID });
+    } catch (error) {
+        console.error('POST /api/tiles/:tileId/links', error);
+        res.status(500).json({ message: 'Erreur lors de l\'ajout du lien', error: error.message });
+    }
 });
 
 app.delete('/api/links/:id', authenticateAdmin, async (req, res) => {
-    await db.run('DELETE FROM tile_links WHERE id = ?', [req.params.id]);
-    res.json({ message: 'Link deleted' });
+    try {
+        await db.run('DELETE FROM tile_links WHERE id = ?', [req.params.id]);
+        res.json({ message: 'Link deleted' });
+    } catch (error) {
+        console.error('DELETE /api/links/:id', error);
+        res.status(500).json({ message: 'Erreur lors de la suppression du lien', error: error.message });
+    }
 });
 
 // User Tile Order Management
