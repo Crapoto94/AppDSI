@@ -407,7 +407,8 @@ const entretiensController = {
                 const cdefF = definitionFor(await epBase.modeleOfEntretien(row));
                 const baseF = typeof row.crep === 'string' ? JSON.parse(row.crep) : (row.crep || {});
                 const fieldsF = j.mode === 'agent'
-                    ? { ...baseF, obs_agent_conditions: result.fields?.obs_agent_conditions || baseF.obs_agent_conditions || '', obs_agent_entretien: result.fields?.obs_agent_entretien || baseF.obs_agent_entretien || '' }
+                    ? { ...baseF, obs_agent_conditions: result.fields?.obs_agent_conditions || baseF.obs_agent_conditions || '', obs_agent_entretien: result.fields?.obs_agent_entretien || baseF.obs_agent_entretien || '',
+                        date_convocation: baseF.date_convocation || result.fields?.date_convocation || '', date_entretien: baseF.date_entretien || result.fields?.date_entretien || '', date_notification: baseF.date_notification || result.fields?.date_notification || '' }
                     : { ...(result.fields || {}), origine: 'manuscrit' };
                 const campF = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
                 const pdfF = await buildCrepPdf({ ...row, crep: normalizeCrep(fieldsF, cdefF) }, campF?.annee, { form: true });
@@ -2179,7 +2180,25 @@ const entretiensController = {
             if (!access.isAdmin && !access.isEvaluator && !access.isSuperieur && !(access.isEpDelegate && access.canPrintCrep) && (!row.crep_statut || row.crep_statut === 'non_envoye')) return fail(res, 403, 'Le compte rendu ne vous a pas encore été envoyé.');
             await svc.logAudit({ actor, action: 'crep_imprime', entretien: row, details: { format: 'complet' } });
             const campaign = await pgDb.get('SELECT annee FROM hub_entretiens.campaigns WHERE id = ?', [row.campaign_id]);
-            const pdf = await buildCrepPdf(row, campaign?.annee);
+            // Les 2 cadres « Observations de l'agent » (conditions de travail, entretien) viennent de la lecture du CREP signé.
+            // S'ils ne sont pas encore repris dans le CREP enregistré, on les complète depuis la dernière lecture pour la prévisualisation.
+            let entretienPdf = row;
+            try {
+                const base = typeof row.crep === 'string' ? JSON.parse(row.crep || '{}') : (row.crep || {});
+                if (!base.obs_agent_conditions || !base.obs_agent_entretien) {
+                    const job = await pgDb.get("SELECT result FROM hub_entretiens.crep_scan_jobs WHERE entretien_id = ? AND status = 'termine' AND result IS NOT NULL ORDER BY id DESC LIMIT 1", [row.id]);
+                    if (job) {
+                        const result = typeof job.result === 'string' ? JSON.parse(job.result) : job.result;
+                        const f = (result && result.fields) || {};
+                        if (f.obs_agent_conditions || f.obs_agent_entretien) {
+                            entretienPdf = { ...row, crep: { ...base,
+                                obs_agent_conditions: base.obs_agent_conditions || f.obs_agent_conditions || '',
+                                obs_agent_entretien: base.obs_agent_entretien || f.obs_agent_entretien || '' } };
+                        }
+                    }
+                }
+            } catch { /* complétion facultative : on garde le CREP enregistré tel quel */ }
+            const pdf = await buildCrepPdf(entretienPdf, campaign?.annee);
             const name = `CREP-${campaign?.annee || ''}-${svc.fullName(row.agent_prenom, row.agent_nom)}`.replace(/[^\w\-]+/g, '_');
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', `inline; filename="${name}.pdf"`);

@@ -130,7 +130,8 @@ function DigitalCrepModal({ entretienId, label, headers, onClose }: { entretienI
         const read = job.result.fields || {};
         // Lecture « agent » : seuls les 2 cadres de l'agent·e viennent du papier, le reste est la saisie validée dans l'outil
         const crep = job.mode === 'agent'
-          ? { ...base, obs_agent_conditions: read.obs_agent_conditions || base.obs_agent_conditions || '', obs_agent_entretien: read.obs_agent_entretien || base.obs_agent_entretien || '' }
+          ? { ...base, obs_agent_conditions: read.obs_agent_conditions || base.obs_agent_conditions || '', obs_agent_entretien: read.obs_agent_entretien || base.obs_agent_entretien || '',
+              date_convocation: base.date_convocation || read.date_convocation || '', date_entretien: base.date_entretien || read.date_entretien || '', date_notification: base.date_notification || read.date_notification || '' }
           : { ...read };
         // Origine de chaque champ : lu par l'IA (lecture complète : tout ; lecture « agent » : seulement les 2 cadres de l'agent·e), sinon saisi dans l'outil
         const iaAll = job.mode !== 'agent';
