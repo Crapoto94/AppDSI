@@ -261,6 +261,28 @@ async function loadHotlineSchedule(days) {
     return { since: sinceDay, byDay };
 }
 
+/**
+ * Tickets créés par jour avec le mode de soumission « Téléphone » (hub_tickets.tickets.source, même
+ * regroupement que le graphique d'évolution par source), hors tickets rejetés (statut 8).
+ */
+async function phoneTicketsByDay(from, to) {
+    const m = new Map();
+    if (!from || !to) return m;
+    try {
+        const r = await pool.query(
+            `SELECT to_char(t.date_creation::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n
+               FROM hub_tickets.tickets t
+              WHERE LOWER(TRIM(COALESCE(t.source, ''))) IN ('téléphone', 'telephone')
+                AND COALESCE(t.status::int, 0) <> 8
+                AND t.date_creation::date BETWEEN $1::date AND $2::date
+              GROUP BY 1`, [from, to]);
+        r.rows.forEach((x) => m.set(x.d, x.n));
+    } catch (e) {
+        console.error('[Hotline] tickets téléphone :', e.message);
+    }
+    return m;
+}
+
 const statsCache = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -309,7 +331,7 @@ function aggregate(rows) {
         for (const r of rows) if (r[k] != null && r[w]) { s += Number(r[k]) * r[w]; n += r[w]; }
         return n ? s / n : null;
     };
-    const received = sum('received'), served = sum('served');
+    const received = sum('received'), served = sum('served'), phoneTickets = sum('phone_tickets');
     // Ratios sur les seuls jours où l'effectif est connu et non nul.
     const pRows = rows.filter((r) => r.present > 0);
     const present = pRows.reduce((s, r) => s + r.present, 0);
@@ -326,6 +348,10 @@ function aggregate(rows) {
         per_present: present > 0 ? round(pReceived / present, 1) : null,
         // Ratio hotline calculé sur les seuls jours où le planning hotline est connu.
         per_hotline: hotline > 0 ? round(hlReceived / hotline, 1) : null,
+        // Tickets créés avec le mode de soumission « Téléphone » ces jours-là, et part des appels qui donnent un ticket.
+        phone_tickets: phoneTickets,
+        ticket_rate: received > 0 ? round((phoneTickets / received) * 100, 1) : null,
+        ticket_rate_served: served > 0 ? round((phoneTickets / served) * 100, 1) : null,
     };
 }
 
@@ -351,12 +377,15 @@ async function getStats({ from, to, pilot } = {}) {
     const work = all.filter(r => isWorkday(r.day, holidays));
 
     const staffing = await loadStaffing(work.map(r => r.day));
+    const phone = await phoneTicketsByDay(work.length ? work[0].day : null, work.length ? work[work.length - 1].day : null);
     for (const r of work) {
         const s = staffing.byDay.get(r.day) || { present: null, hotline: null };
         r.present = s.present;
         r.hotline = s.hotline;
         r.per_present = r.present > 0 ? round(r.received / r.present, 1) : null;
         r.per_hotline = r.hotline > 0 ? round(r.received / r.hotline, 1) : null;
+        r.phone_tickets = phone.get(r.day) || 0;
+        r.ticket_rate = r.received > 0 ? round((r.phone_tickets / r.received) * 100, 1) : null;
     }
 
     const group = (keyFn) => {

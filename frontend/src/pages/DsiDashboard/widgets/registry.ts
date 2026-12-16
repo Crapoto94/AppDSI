@@ -91,6 +91,14 @@ export const WIDGET_REGISTRY: WidgetDef[] = [
     minSize: { w: 5, h: 3 },
   },
   {
+    key: 'tickets_hotline_ticket_rate',
+    label: 'Tickets téléphone / appels',
+    description: "Appels reçus et tickets créés par téléphone, semaine par semaine sur l'année, avec la part des appels qui donnent un ticket",
+    module: 'Tickets',
+    defaultSize: { w: 8, h: 4 },
+    minSize: { w: 5, h: 3 },
+  },
+  {
     key: 'tickets_escalades_non_qualifiees',
     label: 'Escalades sans qualification SSD',
     description: "Tickets escaladés sans qualification SSD ni appel tracé (depuis juin 2026) : total, par mois, par agent",

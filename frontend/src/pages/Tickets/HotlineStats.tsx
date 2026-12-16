@@ -3,7 +3,7 @@ import axios from 'axios';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Line, ResponsiveContainer, ComposedChart,
 } from 'recharts';
-import { Phone, PhoneIncoming, PhoneMissed, PhoneForwarded, Clock, Upload, Timer, Gauge, Users, Headphones } from 'lucide-react';
+import { Phone, PhoneIncoming, PhoneMissed, PhoneForwarded, Clock, Upload, Timer, Gauge, Users, Headphones, Ticket } from 'lucide-react';
 
 /**
  * Téléphonie de la hotline : statistiques issues des rapports Excel « Pilote - Detailed_Report »
@@ -27,11 +27,13 @@ interface Day {
   avg_talk: number | null; avg_wait: number | null; avg_handle: number | null; avg_ring: number | null; max_wait: number | null;
   service_quality: number | null;
   present: number | null; hotline: number | null; per_present: number | null; per_hotline: number | null;
+  phone_tickets: number; ticket_rate: number | null;
 }
 interface Agg {
   days: number; received: number; served: number; abandoned: number; redirected: number;
   avg_talk: number | null; avg_wait: number | null; service_quality: number | null;
   present: number | null; hotline: number | null; hotline_days: number; per_present: number | null; per_hotline: number | null;
+  phone_tickets: number; ticket_rate: number | null; ticket_rate_served: number | null;
 }
 interface HotlineData {
   pilot: string | null;
@@ -88,6 +90,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showDetail, setShowDetail] = useState(false);
+  const [ticketGrain, setTicketGrain] = useState<'jour' | 'semaine' | 'mois'>('semaine');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async (selectMonth?: string) => {
@@ -147,6 +150,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
       avgTalk: wavg(rows, 'avg_talk', 'served'),
       maxWait: rows.reduce((m, r) => Math.max(m, r.max_wait || 0), 0) || null,
       ...perAgent(rows),
+      phoneTickets: sum('phone_tickets'),
     };
   }, [rows]);
 
@@ -185,6 +189,15 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
     label: `S${w.week}`, start: w.week_start, days: w.days, received: w.received, present: w.present, hotline: w.hotline,
     per_present: w.per_present, per_hotline: w.per_hotline,
   })), [data]);
+
+  // Tickets créés par téléphone comparés aux appels : par jour (période choisie), semaine (année) ou mois (tout l'historique)
+  const ticketSeries = useMemo(() => {
+    if (!data) return [];
+    const rate = (t: number, r: number) => (r ? Math.round((t / r) * 1000) / 10 : null);
+    if (ticketGrain === 'mois') return data.months.map(m => ({ label: monthLabel(m.month), received: m.received, served: m.served, tickets: m.phone_tickets, rate: rate(m.phone_tickets, m.received), rateServed: rate(m.phone_tickets, m.served) }));
+    if (ticketGrain === 'semaine') return data.weeks.map(w => ({ label: `S${w.week}`, received: w.received, served: w.served, tickets: w.phone_tickets, rate: rate(w.phone_tickets, w.received), rateServed: rate(w.phone_tickets, w.served) }));
+    return rows.map(r => ({ label: dayLabel(r.day), received: r.received, served: r.served, tickets: r.phone_tickets || 0, rate: rate(r.phone_tickets || 0, r.received), rateServed: rate(r.phone_tickets || 0, r.served) }));
+  }, [data, rows, ticketGrain]);
 
   const pill = (active: boolean): React.CSSProperties => ({
     padding: '5px 12px', borderRadius: 8, border: `1px solid ${active ? C.indigo : '#e2e8f0'}`, background: active ? C.indigo : '#fff',
@@ -252,6 +265,8 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
             <Tile icon={<Gauge size={18} />} color={C.teal} bg="#f0fdfa" label="Qualité de service" value={k.qos == null ? '-' : `${k.qos.toFixed(1)} %`} sub="Moyenne pondérée CCD" />
             <Tile icon={<Clock size={18} />} color={C.amber} bg={C.amberBg} label="Attente moyenne" value={fmtDur(k.avgWait)} sub={`Max ${fmtDur(k.maxWait)} · ${fmtN(k.servedGt60)} servis après 60 s`} />
             <Tile icon={<Timer size={18} />} color={C.blue} bg="#eff6ff" label="Conversation moy." value={fmtDur(k.avgTalk)} sub="Par appel servi" />
+            <Tile icon={<Ticket size={18} />} color="#b45309" bg={C.amberBg} label="Tickets créés par téléphone" value={fmtN(k.phoneTickets)}
+              sub={k.received ? `${pct(k.phoneTickets, k.received)} % des appels reçus · ${pct(k.phoneTickets, k.served)} % des servis` : '-'} />
             <Tile icon={<Users size={18} />} color={C.indigo} bg={C.indigoBg} label="Appels / technicien SSD présent" value={fmtRatio(k.perPresent)}
               sub={k.present ? `Par jour · ${fmtRatio(k.present / (k.days || 1))} technicien(s) SSD présent(s) en moyenne` : 'Présence inconnue'} />
             <Tile icon={<Headphones size={18} />} color={C.green} bg={C.greenBg} label="Appels / agent hotline" value={fmtRatio(k.perHotline)}
@@ -276,6 +291,38 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
               <Line yAxisId="right" type="monotone" dataKey="efficiency" name="Efficacité" stroke={C.teal} strokeWidth={2.5} dot={{ r: 2 }} />
             </ComposedChart>
           </ResponsiveContainer>
+
+          <div style={{ marginTop: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>Appels reçus et tickets créés par téléphone</div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(['jour', 'semaine', 'mois'] as const).map(g => (
+                  <button key={g} type="button" onClick={() => setTicketGrain(g)} style={pill(ticketGrain === g)}>
+                    {g === 'jour' ? `Par jour${period === 'all' ? '' : ` (${monthLabel(period)})`}` : g === 'semaine' ? `Par semaine (${data.year})` : 'Par mois'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={ticketSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.slate }} interval={ticketSeries.length > 26 ? 1 : 0} angle={ticketSeries.length > 15 ? -40 : 0} textAnchor={ticketSeries.length > 15 ? 'end' : 'middle'} height={ticketSeries.length > 15 ? 50 : 30} />
+                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: C.slate }} allowDecimals={false} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#b45309' }} tickFormatter={(v: number) => `${v} %`} />
+                <Tooltip formatter={(v: any, name: any, item: any) => name === 'Tickets / appels reçus'
+                  ? [`${v ?? '-'} %${item?.payload?.rateServed != null ? ` (${item.payload.rateServed} % des appels servis)` : ''}`, name]
+                  : [fmtN(Number(v)), name]} />
+                <Legend />
+                <Bar yAxisId="left" dataKey="received" name="Appels reçus" fill="#c7d2fe" radius={[3, 3, 0, 0]} />
+                <Bar yAxisId="left" dataKey="tickets" name="Tickets créés par téléphone" fill={C.amber} radius={[3, 3, 0, 0]} />
+                <Line yAxisId="right" type="monotone" dataKey="rate" name="Tickets / appels reçus" stroke="#b45309" strokeWidth={2.5} dot={{ r: 2 }} connectNulls={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+            <div style={{ fontSize: 11, color: C.slate }}>
+              Tickets dont le mode de soumission est « Téléphone » (hors tickets rejetés), créés les jours ouvrés couverts par les rapports d'appels.
+              Le ratio est la part des appels reçus qui ont donné un ticket ; l'infobulle donne aussi la part des appels servis.
+            </div>
+          </div>
 
           {weekSeries.length > 0 && (
             <div style={{ marginTop: 18 }}>
@@ -355,7 +402,7 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                     <tr>
                       <th>Jour</th><th>Reçus</th><th>Servis</th><th>Efficacité</th><th>Abandons</th><th>dont &gt; 60 s</th>
                       <th>Redirigés</th><th>Qualité service</th><th>Attente moy.</th><th>Attente max</th><th>Conversation moy.</th>
-                      <th>Tech. SSD présents</th><th>Appels / tech. SSD</th><th>Agents hotline</th><th>Appels / agent HL</th>
+                      <th>Tickets tél.</th><th>Tickets / appels</th><th>Tech. SSD présents</th><th>Appels / tech. SSD</th><th>Agents hotline</th><th>Appels / agent HL</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -374,6 +421,8 @@ export default function HotlineStatsCard({ headers }: { headers: Record<string, 
                           <td>{fmtDur(r.avg_wait)}</td>
                           <td>{fmtDur(r.max_wait)}</td>
                           <td>{fmtDur(r.avg_talk)}</td>
+                          <td>{r.phone_tickets ?? 0}</td>
+                          <td>{r.ticket_rate == null ? '-' : `${r.ticket_rate} %`}</td>
                           <td>{fmtRatio(r.present)}</td>
                           <td style={{ fontWeight: 600 }}>{fmtRatio(r.per_present)}</td>
                           <td>{fmtRatio(r.hotline)}</td>
