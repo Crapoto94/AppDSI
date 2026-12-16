@@ -349,10 +349,14 @@ const REQUESTER_NAME_SELECT = `
                   )
            END AS requester_name,`;
 
-// Version allégée : supprime les 2 agrégations JSON lourdes, history_count et waiting_reason.
+// Version allégée : supprime les agrégations JSON lourdes (history_count/waiting_reason/bundle members)
+// ET les sous-requêtes coûteuses par ticket (auteurs résolu/clos, appels, compteurs tâches/obs/suivis).
+// Ces champs sont complétés en 2e passe par /tickets/batch-details (enrichWithDetails côté front).
 // Utilisée pour le 1er chargement afin d'afficher la liste immédiatement.
 const LITE_BASE_SELECT = `
 SELECT t.*,
+           NULL::text AS content,
+           NULL::text AS solution,
            COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22) AS requester_email_resolved,${REQUESTER_NAME_SELECT}
            ta.technician_id, tga.group_id,
            tca.category_id as assigned_category_id,
@@ -373,32 +377,8 @@ SELECT t.*,
            tsc.name as subcategory_name,
            (SELECT vu.is_elu FROM hub_tickets.vip_users vu
             WHERE LOWER(vu.email) = LOWER(COALESCE(NULLIF(t.email_alt, ''), t.requester_email_22)) LIMIT 1) as requester_is_elu,
-           (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) as observer_count,
-           (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) as followups_count,
-           COALESCE(calls.calls_count, 0) as calls_count,
-           calls.last_call_name, calls.last_call_number, calls.last_call_at,
-           -- Tâches : dédupliqué sur team_group_id (une ligne par membre pour
-            -- une tâche d'équipe), voir LITE_BASE_SELECT.
-            (SELECT COUNT(*) FROM (
-                 SELECT 1 FROM hub.user_tasks ut
-                 WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
-                 GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
-             ) utc) as tasks_count,
-           tsla.sla_status,
-           resolved.resolved_by_name, resolved.resolved_by_system,
-           closed.closed_by_name, closed.closed_by_system
+           tsla.sla_status
      FROM hub_tickets.tickets t
-     -- Appels tracés depuis la fiche (bouton « 📞 Appel », action « call_logged » du journal) :
-     -- la pastille « Appels » de la liste. Une seule passe sur idx_th_ticket(ticket_id) donne
-     -- le nombre et le dernier correspondant (metadata posée par qualification.service).
-     LEFT JOIN LATERAL (
-         SELECT COUNT(*)::int AS calls_count,
-                (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
-                (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
-                MAX(h_call.created_at) AS last_call_at
-           FROM hub_tickets.ticket_history h_call
-          WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
-     ) calls ON true
      LEFT JOIN LATERAL (
          SELECT technician_id FROM hub_tickets.ticket_assignments
          WHERE ticket_id = t.glpi_id AND technician_id IS NOT NULL
@@ -436,7 +416,7 @@ SELECT t.*,
          JOIN hub_tickets.sla_definitions sd2 ON ts2.sla_definition_id = sd2.id AND sd2.is_active = true
          WHERE ts2.ticket_id = t.glpi_id
          LIMIT 1
-     ) tsla ON true${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
+     ) tsla ON true
 `;
 
 const BASE_SELECT = `
@@ -755,8 +735,27 @@ module.exports = {
                 (SELECT h2.comment FROM hub_tickets.ticket_history h2
                  WHERE h2.ticket_id = t.glpi_id AND h2.action = 'status_changed' AND h2.new_value = '4'
                  ORDER BY h2.created_at DESC LIMIT 1) AS waiting_reason,
-                (SELECT COUNT(*) FROM hub_tickets.ticket_history h WHERE h.ticket_id = t.glpi_id) AS history_count
+                (SELECT COUNT(*) FROM hub_tickets.ticket_history h WHERE h.ticket_id = t.glpi_id) AS history_count,
+                (SELECT COUNT(*) FROM hub_tickets.observers o WHERE o.ticket_id = t.glpi_id AND o.is_active = 1) AS observer_count,
+                (SELECT COUNT(*) FROM hub_tickets.ticket_followups tf WHERE tf.ticket_id = t.glpi_id) AS followups_count,
+                (SELECT COUNT(*) FROM (
+                     SELECT 1 FROM hub.user_tasks ut
+                     WHERE ut.context_source = 'ticket' AND ut.context_id = t.glpi_id AND ut.statut NOT IN ('terminé', 'sans_objet')
+                     GROUP BY COALESCE('team-' || ut.team_group_id::text, 'id-' || ut.id::text)
+                 ) utc) AS tasks_count,
+                COALESCE(calls.calls_count, 0) AS calls_count,
+                calls.last_call_name, calls.last_call_number, calls.last_call_at,
+                resolved.resolved_by_name, resolved.resolved_by_system,
+                closed.closed_by_name, closed.closed_by_system
             FROM hub_tickets.tickets t
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*)::int AS calls_count,
+                       (array_agg(h_call.metadata ->> 'called_name' ORDER BY h_call.created_at DESC))[1] AS last_call_name,
+                       (array_agg(h_call.metadata ->> 'called_number' ORDER BY h_call.created_at DESC))[1] AS last_call_number,
+                       MAX(h_call.created_at) AS last_call_at
+                  FROM hub_tickets.ticket_history h_call
+                 WHERE h_call.ticket_id = t.glpi_id AND h_call.action = 'call_logged'
+            ) calls ON true
             LEFT JOIN LATERAL (
                 SELECT (
                     SELECT COALESCE(json_agg(json_build_object(
@@ -782,7 +781,7 @@ module.exports = {
                 JOIN hub_tickets.ticket_group_members m ON m.group_id = tg.id
                 JOIN hub_tickets.tickets mt ON mt.glpi_id = m.ticket_id
                 WHERE tg.problem_ticket_id = t.glpi_id
-            ) problem_sub ON true AND t.type = '3'
+            ) problem_sub ON true AND t.type = '3'${RESOLVED_AUTHOR_JOIN}${CLOSED_AUTHOR_JOIN}
             WHERE t.glpi_id = ANY($1::int[])
         `, [ids]);
         return rows.map(t => ({

@@ -37,6 +37,17 @@ module.exports = {
             linked_tickets: r.problem_linked_tickets || [],
             waiting_reason: r.waiting_reason || null,
             history_count: parseInt(r.history_count) || 0,
+            observer_count: parseInt(r.observer_count) || 0,
+            followups_count: parseInt(r.followups_count) || 0,
+            tasks_count: parseInt(r.tasks_count) || 0,
+            calls_count: parseInt(r.calls_count) || 0,
+            last_call_name: r.last_call_name || null,
+            last_call_number: r.last_call_number || null,
+            last_call_at: r.last_call_at || null,
+            resolved_by_name: r.resolved_by_name || null,
+            resolved_by_system: r.resolved_by_system === true || r.resolved_by_system === 't',
+            closed_by_name: r.closed_by_name || null,
+            closed_by_system: r.closed_by_system === true || r.closed_by_system === 't',
         }));
     },
 
