@@ -1,8 +1,32 @@
 {
   "module": "ccd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-16",
+      "commit": "90469870",
+      "groups": {
+        "nouveautes": [
+          "L'état de connexion n'affiche plus le nom du poste de supervision"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-12-16",
+      "commit": "62efcb4f",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du module"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-16",
