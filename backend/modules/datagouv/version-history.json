@@ -1,8 +1,32 @@
 {
   "module": "datagouv",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "date": "2026-12-16",
   "releases": [
+    {
+      "version": "0.1.8",
+      "date": "2026-12-16",
+      "commit": "8456e640",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Requêtes plus justes et modèle défaillant mis de côté"
+        ]
+      }
+    },
+    {
+      "version": "0.1.7",
+      "date": "2026-12-16",
+      "commit": "ba6c33dc",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique des versions du chatbot data.gouv"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.1.6",
       "date": "2026-12-16",
