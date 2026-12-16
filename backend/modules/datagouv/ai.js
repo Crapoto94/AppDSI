@@ -78,13 +78,18 @@ function rank(models, profile) {
     return [...models].sort((a, b) => score(b) - score(a));
 }
 
+// Modèles qui viennent de rater une réponse JSON (raisonnement tronqué…) : relégués en fin de liste pendant une heure.
+const penalized = new Map();
+const isPenalized = (name) => (penalized.get(name) || 0) > Date.now();
+
 async function candidates(profile, skip = new Set()) {
     const models = await localModels();
     if (!models.length) throw new Error('Aucun modèle local actif sur l’API IA Ville.');
     const wanted = await setting(profile === 'fast' ? 'datagouv.model_fast' : 'datagouv.model_best');
     const ordered = rank(models, profile);
     const forced = wanted && models.find((m) => m.name === wanted || m.model === wanted);
-    const list = (forced ? [forced, ...ordered.filter((m) => m !== forced)] : ordered).filter((m) => !skip.has(m.name));
+    const base = forced ? [forced, ...ordered.filter((m) => m !== forced)] : ordered;
+    const list = [...base.filter((m) => !isPenalized(m.name)), ...base.filter((m) => isPenalized(m.name))].filter((m) => !skip.has(m.name));
     return (list.length ? list : ordered).slice(0, 2);
 }
 
@@ -173,7 +178,7 @@ async function completeJson(prompt, { profile = 'best', maxTokens = 1200 } = {})
         const r = await complete(p, { profile, maxTokens: mt, skip });
         try { return { json: parseJson(r.text), model: r.model }; } catch (e) {
             last = e;
-            if (r.key) skip.add(r.key);
+            if (r.key) { skip.add(r.key); penalized.set(r.key, Date.now() + 3600 * 1000); }
             console.warn(`[DataGouv] ${r.model} (${profile}) : ${e.message} Début de la réponse : ${JSON.stringify(String(r.text || '').slice(0, 300))}`);
         }
     }

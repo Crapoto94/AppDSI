@@ -107,6 +107,10 @@ Règles :
 - filtres : op parmi exact, differs, contains, in (value = liste), less, greater, strictly_less, strictly_greater, isnull, isnotnull ;
   pour une commune ou un libellé, préfère "contains" en MAJUSCULES si les exemples sont en majuscules ; les codes (INSEE, département) en texte ;
 - agrégation : "groupby" (colonnes de regroupement) + "aggregates" [{"column","fn"}] avec fn parmi count, sum, avg, min, max ;
+  "count" compte des LIGNES ; pour un nombre, un total ou un montant qui figure dans une colonne, utilise "sum" de cette colonne ;
+- si chaque ligne représente déjà l'entité demandée (une commune, un établissement, un département…), N'AGRÈGE PAS :
+  mets dans "columns" le libellé et la ou les valeurs demandées, trie sur la valeur, et prends ce libellé comme "x" ;
+- pour "x", préfère une colonne de NOM (libellé lisible) à une colonne de code ;
 - sans agrégation, "columns" liste les colonnes utiles (8 au plus) ;
 - "sort" {"column","direction":"asc|desc"} (colonne de regroupement ou colonne agrégée), "limit" ≤ 200 ;
 - "x" = colonne des libellés / abscisses, "y" = colonnes numériques à tracer (noms de résultats : "<colonne>__<fn>" pour un agrégat) ;
