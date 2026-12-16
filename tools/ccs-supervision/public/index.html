@@ -73,9 +73,7 @@
   .journal li { padding: 5px 12px; font-size: 13px; display: flex; gap: 8px; }
   .journal li .j-t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
   .journal li .j-s { font-weight: 600; }
-  .ho-badge { display: none; background: #dc2626; color: #fff; text-decoration: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; }
-  .ho-badge.on { display: inline-block; }
-  .ho-badge.flash { animation: flash 1s ease-in-out infinite; }
+  .t-ho.flash { animation: flash 1s ease-in-out infinite; }
   @keyframes flash { 50% { background: #fbbf24; color: #16202e; } }
   .tab .t-ho { display: inline-block; margin-left: auto; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
   .appels { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-top: 16px; }
@@ -99,7 +97,6 @@
   <h1>Supervision CCD</h1>
   <div class="conn"><span class="dot" id="dot"></span><span id="conn">…</span></div>
   <div class="spacer"></div>
-  <a class="ho-badge" id="hoBadge" href="#appels" title="Appels arrivés aujourd'hui alors que le service était fermé, bloqué ou en dissuasion"></a>
   <div class="clock" id="clock"></div>
   <button id="resync" title="Rouvre la session de supervision pour recharger l'état complet">Resynchroniser</button>
 </header>
@@ -114,7 +111,6 @@
   <section class="appels" id="appels">
     <div class="ap-head">
       <h2>📵 Appels hors ouverture <span id="apTitle"></span></h2>
-      <label><input type="checkbox" id="apAll"> Tous les services</label>
       <label><input type="checkbox" id="apDistrib"> Inclure les appels distribués</label>
     </div>
     <table><thead><tr><th>Heure</th><th>Service appelé</th><th>Parcours</th><th>Motif</th><th>Appelant</th></tr></thead>
@@ -157,20 +153,14 @@ function pilotsOf(g) {
   return pil.length ? pil : data.pilotes;
 }
 const MOTIF = { ferme: 'Service fermé', bloque: 'Pilote bloqué', dissuasion: 'Message de dissuasion', non_distribue: 'Non distribué', distribue: 'Distribué', inconnu: '?' };
-let apAll = localStorage.getItem('ccs.apAll') === '1', apDistrib = false;
+let apDistrib = false;
 
+// Les appels hors ouverture s'entendent par centre de contact (groupe affiché), jamais au global
 function renderAppels(g) {
   const nowMs = Date.now();
-  const ho = data.appels.filter(c => c.horsOuverture);
-  const recent = ho.filter(c => nowMs - c.vuLe < 120000);
-  const badge = document.getElementById('hoBadge');
-  badge.className = 'ho-badge' + (ho.length ? ' on' : '') + (recent.length ? ' flash' : '');
-  badge.textContent = `📵 ${ho.length} appel${ho.length > 1 ? 's' : ''} hors ouverture`;
-
   const ids = new Set(pilotsOf(g).map(p => p.id));
-  const list = data.appels.filter(c => (apDistrib || c.horsOuverture) && (apAll || ids.has(c.pilote)));
-  document.getElementById('apTitle').textContent = `— ${list.length} aujourd'hui${apAll ? '' : ' · ' + g.name}`;
-  document.getElementById('apAll').checked = apAll;
+  const list = data.appels.filter(c => (apDistrib || c.horsOuverture) && ids.has(c.pilote));
+  document.getElementById('apTitle').textContent = `— ${g.name} · ${list.length} aujourd'hui`;
   document.getElementById('apDistrib').checked = apDistrib;
   document.getElementById('apBody').innerHTML = list.length ? list.map(c => `
     <tr class="${nowMs - c.vuLe < 120000 ? 'new' : ''}">
@@ -198,9 +188,11 @@ function render() {
     const comm = m.filter(a => a.appel).length;
     const co = m.filter(a => a.etat !== 'logoff').length;
     const pids = new Set(pilotsOf(g).map(p => p.id));
-    const nho = data.appels.filter(c => c.horsOuverture && pids.has(c.pilote)).length;
+    const hoCC = data.appels.filter(c => c.horsOuverture && pids.has(c.pilote));
+    const nho = hoCC.length;
+    const hoNew = hoCC.some(c => Date.now() - c.vuLe < 120000);
     return `<button class="tab ${String(g.id) === selected ? 'active' : ''}" data-g="${g.id}">
-      <div class="t-name"><span class="dot ${g.etat === 'disponible' ? 'ok' : g.etat === 'indisponible' ? 'ko' : ''}"></span>${esc(g.name)}${nho ? `<span class="t-ho" title="Appels hors ouverture aujourd'hui">📵 ${nho}</span>` : ''}</div>
+      <div class="t-name"><span class="dot ${g.etat === 'disponible' ? 'ok' : g.etat === 'indisponible' ? 'ko' : ''}"></span>${esc(g.name)}${nho ? `<span class="t-ho ${hoNew ? 'flash' : ''}" title="Appels hors ouverture aujourd'hui pour ce centre de contact">📵 ${nho}</span>` : ''}</div>
       <div class="t-count"><b>${libres}</b> libre${libres > 1 ? 's' : ''} · ${comm ? `<b style="color:var(--connexion)">${comm}</b> en comm. · ` : ''}${co} connecté${co > 1 ? 's' : ''} / ${m.length}</div></button>`;
   }).join('');
 
@@ -266,7 +258,6 @@ document.addEventListener('click', e => {
   if (e.target.id === 'resync') fetch('/api/resync', { method: 'POST' });
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'apAll') { apAll = e.target.checked; localStorage.setItem('ccs.apAll', apAll ? '1' : '0'); render(); }
   if (e.target.id === 'apDistrib') { apDistrib = e.target.checked; render(); }
   if (e.target.id === 'hideOff') { hideOff = e.target.checked; localStorage.setItem('ccs.hideOff', hideOff ? '1' : '0'); render(); }
 });
