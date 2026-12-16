@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import Header from '../components/Header';
+import StatsTelephonieConfig from './StatsTelephonieConfig';
 
 // ---- Statistiques téléphonie (taxation OmniVista 8770 / nmc5) -------------------------------------
 // Plage de dates libre, répartition entrant/sortant/interne/CCD, détail par centre de contact,
@@ -48,6 +49,7 @@ export default function StatsTelephonie() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showCfg, setShowCfg] = useState(false);
 
   const [q, setQ] = useState('');
   const [reche, setReche] = useState<Recherche | null>(null);
@@ -100,11 +102,15 @@ export default function StatsTelephonie() {
           <label style={S.lbl}>Du <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} style={S.input} /></label>
           <label style={S.lbl}>au <input type="date" value={to} min={from} max={yesterday()} onChange={(e) => setTo(e.target.value)} style={S.input} /></label>
           <button onClick={loadStats} style={S.btn}>Actualiser</button>
+          <button onClick={() => setShowCfg(true)} style={S.ghostBtn} title="Connexion à la taxation OmniVista 8770">⚙ Paramétrage</button>
         </div>
       </div>
 
       {loading && <div style={S.muted}>Chargement…</div>}
-      {error && <div style={S.err}>Erreur : {error}</div>}
+      {error && <div style={S.err}>Erreur : {error}
+        {/non configur|connexion|ECONNREFUSED|Access denied|timeout/i.test(error) && <button onClick={() => setShowCfg(true)} style={{ ...S.btn, marginLeft: 10 }}>Paramétrer la connexion</button>}
+      </div>}
+      {showCfg && <StatsTelephonieConfig token={token} onClose={() => setShowCfg(false)} onSaved={loadStats} />}
 
       {stats && !loading && (
         <>
@@ -335,6 +341,7 @@ const S: Record<string, CSSProperties> = {
   dim: { color: '#9ca3af', fontSize: 12.5 },
   muted: { color: '#6b7280', padding: '8px 0' },
   err: { color: '#dc2626', padding: '8px 0' },
+  ghostBtn: { background: '#fff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, padding: '7px 12px', fontSize: 13, cursor: 'pointer' },
   badge: { color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 11.5, whiteSpace: 'nowrap' },
   note: { color: '#6b7280', fontSize: 12.5, background: '#fff8ec', border: '1px solid #fde8c4', borderLeft: '3px solid #f59e0b', borderRadius: 8, padding: '11px 14px', marginTop: 10 },
 };

@@ -129,4 +129,15 @@ async function searchNumber(req, res) {
   }
 }
 
-module.exports = { getStats, searchNumber };
+// Paramétrage de la connexion à la taxation (administrateurs). Le mot de passe n'est jamais renvoyé.
+async function getConfig(req, res) {
+  try { res.json(await repo.getPublicConfig()); } catch (e) { res.status(500).json({ message: e.message }); }
+}
+async function testConfig(req, res) {
+  try { res.json(await repo.testConfig(req.body || {})); } catch (e) { res.status(400).json({ message: `Connexion impossible : ${e.message}` }); }
+}
+async function saveConfig(req, res) {
+  try { res.json(await repo.saveConfig(req.body || {})); } catch (e) { res.status(400).json({ message: e.message }); }
+}
+
+module.exports = { getStats, searchNumber, getConfig, testConfig, saveConfig };
