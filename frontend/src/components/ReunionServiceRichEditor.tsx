@@ -24,24 +24,18 @@ const SIZE_PRESETS: { label: string; pct: number | null; title: string }[] = [
  * `width` de l'image. Bouton plein écran pour rédiger plus confortablement.
  */
 export function ReunionServiceRichEditor({
-    value, onChange, placeholder, minHeight = 220, expanded, onToggleExpanded,
+    value, onChange, placeholder, minHeight = 220,
 }: {
     value: string;
     onChange: (html: string) => void;
     placeholder?: string;
     minHeight?: number;
-    /** Plein écran piloté par le parent (ex. toute la modale) : l'éditeur remplit alors la hauteur disponible. */
-    expanded?: boolean;
-    onToggleExpanded?: () => void;
 }) {
     const quillRef = useRef<ReactQuill>(null);
     const wrapRef = useRef<HTMLDivElement>(null);
     const [selImg, setSelImg] = useState<HTMLImageElement | null>(null);
     const [box, setBox] = useState<Box | null>(null);
-    const [ownFullscreen, setOwnFullscreen] = useState(false);
-    const controlled = !!onToggleExpanded;
-    const fullscreen = controlled ? !!expanded : ownFullscreen;
-    const toggleFullscreen = () => (controlled ? onToggleExpanded!() : setOwnFullscreen((f) => !f));
+    const [fullscreen, setFullscreen] = useState(false);
     const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
     const editor = () => quillRef.current?.getEditor();
@@ -226,13 +220,60 @@ export function ReunionServiceRichEditor({
         setSelImg(null);
     };
 
-    // Plein écran autonome : Échap pour sortir (en mode piloté, c'est le parent qui gère).
+    // Plein écran de la seule zone d'édition (barre d'outils + texte), en vrai plein écran du
+    // navigateur (API Fullscreen) : le reste — modale, titre, pièces jointes, boutons flottants —
+    // est masqué, et on revient à l'état précédent (la modale) en sortant. Échap est géré par le
+    // navigateur (fullscreenchange) ; sans l'API, repli sur un plein écran dans la fenêtre.
+    const toggleFullscreen = () => {
+        if (fullscreen) {
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => null);
+            setFullscreen(false);
+        } else {
+            wrapRef.current?.requestFullscreen?.().catch(() => null);
+            setFullscreen(true);
+        }
+    };
     useEffect(() => {
-        if (!ownFullscreen) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOwnFullscreen(false); } };
+        const wrap = wrapRef.current;
+        const onChange = () => { if (!document.fullscreenElement) setFullscreen(false); };
+        document.addEventListener('fullscreenchange', onChange);
+        return () => {
+            document.removeEventListener('fullscreenchange', onChange);
+            if (wrap && document.fullscreenElement === wrap) document.exitFullscreen().catch(() => null);
+        };
+    }, []);
+    // Hauteur de la zone de texte en plein écran fixée en pixels (hauteur de l'écran moins la barre
+    // d'outils) : en plein écran natif, la mise en page en pourcentages / flex de Quill laissait la
+    // zone à sa hauteur minimale (le quart supérieur de l'écran).
+    useEffect(() => {
+        const wrap = wrapRef.current;
+        const container = wrap?.querySelector<HTMLElement>('.ql-container');
+        if (!wrap || !container) return;
+        if (!fullscreen) { container.style.height = ''; return; }
+        const fit = () => {
+            const toolbar = wrap.querySelector<HTMLElement>('.ql-toolbar');
+            const total = document.fullscreenElement === wrap ? window.innerHeight : wrap.clientHeight;
+            container.style.height = `${Math.max(200, total - (toolbar?.offsetHeight || 0))}px`;
+        };
+        fit();
+        const raf = requestAnimationFrame(fit);
+        const timer = window.setTimeout(fit, 300);
+        window.addEventListener('resize', fit);
+        document.addEventListener('fullscreenchange', fit);
+        return () => {
+            cancelAnimationFrame(raf);
+            window.clearTimeout(timer);
+            window.removeEventListener('resize', fit);
+            document.removeEventListener('fullscreenchange', fit);
+            container.style.height = '';
+        };
+    }, [fullscreen]);
+    useEffect(() => {
+        if (!fullscreen) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setFullscreen(false); } };
         window.addEventListener('keydown', onKey, true);
         return () => window.removeEventListener('keydown', onKey, true);
-    }, [ownFullscreen]);
+    }, [fullscreen]);
     useEffect(() => { requestAnimationFrame(measure); }, [fullscreen, measure]);
 
     const currentPct = selImg && box ? Math.round((box.width / contentWidth()) * 100) : null;
@@ -240,22 +281,23 @@ export function ReunionServiceRichEditor({
 
     return (
         <>
-            {ownFullscreen && <div className="rs-rich-backdrop" onClick={() => setOwnFullscreen(false)} />}
-            <div ref={wrapRef} className={`rs-rich-editor${ownFullscreen ? ' rs-fs' : ''}${controlled && expanded ? ' rs-fill' : ''}`}>
+            {fullscreen && <div className="rs-rich-backdrop" onClick={toggleFullscreen} />}
+            <div ref={wrapRef} className={`rs-rich-editor${fullscreen ? ' rs-fs' : ''}`}>
                 <style>{`
                     .rs-rich-editor { position: relative; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; overflow: hidden; }
                     .rs-rich-editor .ql-toolbar.ql-snow { border: none; border-bottom: 1px solid #e2e8f0; background: #f8fafc; padding: 4px 44px 4px 8px; }
                     .rs-rich-editor .ql-container.ql-snow { border: none; font-family: inherit; font-size: 14px; }
                     .rs-rich-editor .ql-editor { min-height: ${minHeight}px; line-height: 1.55; color: #1e293b; }
                     .rs-rich-editor .ql-editor.ql-blank::before { font-style: normal; color: #94a3b8; }
-                    .rs-rich-editor .ql-editor img { max-width: 100%; height: auto; cursor: pointer; }                    .rs-rich-editor .rs-fs-btn { position: absolute; top: 5px; right: 6px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 6px; background: none; color: #475569; cursor: pointer; z-index: 3; }
+                    .rs-rich-editor .ql-editor img { max-width: 100%; height: auto; cursor: pointer; }
+                    .rs-rich-editor .rs-fs-btn { position: absolute; top: 5px; right: 6px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 6px; background: none; color: #475569; cursor: pointer; z-index: 3; }
                     .rs-rich-editor .rs-fs-btn:hover { background: #e2e8f0; color: #0f172a; }
                     .rs-rich-editor.rs-fs { position: fixed; inset: 3vh 3vw; z-index: 2001; display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,.35); }
-                    .rs-rich-editor.rs-fs .ql-container.ql-snow { flex: 1; overflow-y: auto; font-size: 15px; }
-                    .rs-rich-editor.rs-fs .ql-editor { min-height: 100%; max-width: 1000px; margin: 0 auto; padding: 24px 32px; }
-                    .rs-rich-editor.rs-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-                    .rs-rich-editor.rs-fill .ql-container.ql-snow { flex: 1; min-height: 0; overflow-y: auto; font-size: 15px; }
-                    .rs-rich-editor.rs-fill .ql-editor { min-height: 100%; max-width: 1000px; margin: 0 auto; padding: 20px 28px; }
+                    .rs-rich-editor.rs-fs .ql-container.ql-snow, .rs-rich-editor:fullscreen .ql-container.ql-snow { position: relative; flex: none; min-height: 0; overflow: hidden; font-size: 15px; }
+                    /* index.css impose à tous les éditeurs Quill max-height: 200px et un padding !important : levés en plein écran */
+                    .rs-rich-editor.rs-fs .ql-editor, .rs-rich-editor:fullscreen .ql-editor { position: absolute; inset: 0; height: auto; min-height: 0; max-height: none; overflow-y: auto; padding: 24px max(32px, calc((100% - 1000px) / 2)) !important; }
+                    .rs-rich-editor:fullscreen { position: fixed; inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; border-radius: 0; border: none; box-shadow: none; background: #fff; }
+                    .rs-rich-editor.rs-fs > .quill, .rs-rich-editor:fullscreen > .quill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
                     .rs-rich-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 2000; }
                     .rs-img-frame { position: absolute; border: 2px solid #0078a4; border-radius: 2px; pointer-events: none; z-index: 2; box-sizing: border-box; }
                     .rs-img-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #0078a4; border-radius: 3px; cursor: nwse-resize; pointer-events: auto; }

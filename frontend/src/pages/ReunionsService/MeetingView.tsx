@@ -25,7 +25,7 @@ import {
     Star, ArrowLeft, Play, Square, Timer, ListChecks, FileText, Plus, Pencil, Trash2,
     ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ZoomIn, ZoomOut, Eye, EyeOff, Paperclip, Upload, X,
     Calendar, RotateCcw, Save, Radio, Video, Building2, Link2, ExternalLink, Search, RefreshCw, Sparkles,
-    Pause, Gamepad2, GripVertical, User, Car, Maximize2, Minimize2,
+    Pause, Gamepad2, GripVertical, User, Car,
 } from 'lucide-react';
 
 interface Attachment {
@@ -2063,14 +2063,6 @@ function ItemModal({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const [removedIds, setRemovedIds] = useState<number[]>([]);
-    // Plein écran de toute la modale (titre, contenu, pièces jointes) pour rédiger confortablement.
-    const [fullscreen, setFullscreen] = useState(false);
-    useEffect(() => {
-        if (!fullscreen) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setFullscreen(false); } };
-        window.addEventListener('keydown', onKey, true);
-        return () => window.removeEventListener('keydown', onKey, true);
-    }, [fullscreen]);
 
     const auth = { headers: { Authorization: `Bearer ${token}` } };
 
@@ -2109,29 +2101,21 @@ function ItemModal({
 
     return (
         <div className="rsv-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-            <div className="rsv-modal" style={fullscreen ? { maxWidth: 'none', width: '100%', height: '100%', maxHeight: 'none', borderRadius: 12 } : undefined}>
+            <div className="rsv-modal">
                 <div className="rsv-modal-head">
                     <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
                         {item ? <Pencil size={17} /> : <Plus size={18} />} {item ? 'Modifier l\'item' : 'Nouvel item'}
                     </h3>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <button onClick={() => setFullscreen(f => !f)} title={fullscreen ? 'Quitter le plein écran (Échap)' : 'Plein écran'}
-                            aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', padding: 4 }}>
-                            {fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-                        </button>
-                        <button onClick={onClose} aria-label="Fermer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', padding: 4 }}><X size={18} /></button>
-                    </div>
+                    <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={18} /></button>
                 </div>
-                <div className="rsv-modal-body" style={fullscreen ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}>
+                <div className="rsv-modal-body">
                     <div className="rsv-field">
                         <label>Titre *</label>
                         <input type="text" value={title} onChange={e => setTitle(e.target.value)} placeholder="Titre de l'item" />
                     </div>
-                    <div className="rsv-field" style={fullscreen ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}>
+                    <div className="rsv-field">
                         <label>Contenu</label>
-                        <ReunionServiceRichEditor value={content} onChange={setContent} placeholder="Rédigez le contenu (images par copier-coller ou bouton image)…"
-                            expanded={fullscreen} onToggleExpanded={() => setFullscreen(f => !f)} />
+                        <ReunionServiceRichEditor value={content} onChange={setContent} placeholder="Rédigez le contenu (images par copier-coller ou bouton image)…" />
                     </div>
                     <div className="rsv-field">
                         <label>Pièces jointes (PDF, images, documents…)</label>
