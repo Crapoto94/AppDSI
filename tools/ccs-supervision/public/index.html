@@ -92,6 +92,9 @@
   .appels tr.new td:first-child::before { content: 'NOUVEAU '; font-size: 10px; font-weight: 700; color: #b45309; }
   .motif { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: #fff; }
   .motif.ferme { background: var(--ferme); } .motif.bloque { background: var(--bloque); } .motif.dissuasion { background: var(--retrait); }
+  .motif.perdu_file { background: var(--bloque); }
+  .tab .t-lost { display: inline-block; background: #7c2d12; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
+  .kpi.perdus .v { color: #7c2d12; }
   .motif.non_distribue { background: var(--autre); } .motif.distribue { background: var(--libre); } .motif.inconnu { background: var(--logoff); }
   .empty { color: var(--muted); padding: 30px; text-align: center; }
   .note { font-size: 12px; color: var(--muted); margin-top: 18px; }
@@ -120,6 +123,11 @@
     </div>
     <table><thead><tr><th>Heure</th><th>Service appelé</th><th>Parcours</th><th>Motif</th><th>Appelant</th></tr></thead>
     <tbody id="apBody"></tbody></table>
+  </section>
+  <section class="appels" id="perdus">
+    <div class="ap-head"><h2>📉 Appels perdus en file <span id="plTitle"></span></h2></div>
+    <table><thead><tr><th>Heure</th><th>File d'attente</th><th>Attente avant de raccrocher</th><th>Appelant</th></tr></thead>
+    <tbody id="plBody"></tbody></table>
   </section>
   <div class="note">Lecture seule : données issues de la supervision temps réel du PABX (port 2538). « Retrait » est une interprétation à confirmer.</div>
 </main>
@@ -157,16 +165,39 @@ function pilotsOf(g) {
   const pil = data.pilotes.filter(p => norm(p.name).includes(key) || (key.startsWith('hotline') && norm(p.name).includes('hl')));
   return pil.length ? pil : data.pilotes;
 }
-// File d'attente d'un centre de contact = somme des appels en attente sur ses pilotes
-function attenteOf(g) {
-  const pil = pilotsOf(g).filter(p => p.attente);
-  const depuis = pil.map(p => p.attenteDepuis).filter(Boolean);
-  return { n: pil.reduce((s, p) => s + p.attente, 0), depuis: depuis.length ? Math.min(...depuis) : null };
+// Files d'attente d'un centre de contact : « FA Hotline » pour Hot-line 14, « FA Pôle Famille », « FA Habitat » (+ Dissu)
+function filesOf(g) {
+  const key = norm(g.name).replace(/^pole/, '').replace(/s$/, '').replace(/\d+$/, '');
+  return data.files.filter(f => norm(f.name).includes(key));
 }
-const MOTIF = { ferme: 'Service fermé', bloque: 'Pilote bloqué', dissuasion: 'Message de dissuasion', non_distribue: 'Non distribué', distribue: 'Distribué', inconnu: '?' };
+// Appels en file d'attente d'un centre de contact = somme de ses files, depuis = le plus ancien appel
+function attenteOf(g) {
+  const fa = filesOf(g).filter(f => f.attente);
+  const depuis = fa.map(f => f.attenteDepuis).filter(Boolean);
+  return { n: fa.reduce((s, f) => s + f.attente, 0), depuis: depuis.length ? Math.min(...depuis) : null, files: fa };
+}
+// en ligne = sonnerie ou communication ; le post-appel n'est plus en ligne mais pas encore libre
+const enComm = a => a.appel && a.appel.etat !== 'postappel';
+const MOTIF = { perdu_file: 'Perdu en file', ferme: 'Service fermé', bloque: 'Pilote bloqué', dissuasion: 'Message de dissuasion', non_distribue: 'Non distribué', distribue: 'Distribué', inconnu: '?' };
 let apDistrib = false;
 
 // Les appels hors ouverture s'entendent par centre de contact (groupe affiché), jamais au global
+// Appels perdus en file d'un centre de contact : l'appelant a raccroché dans la file, aucun agent ne l'a pris
+const perdusOf = g => { const ids = new Set(pilotsOf(g).map(p => p.id)); return data.appels.filter(c => c.motif === 'perdu_file' && ids.has(c.pilote)); };
+const fmtAttente = a => !a ? 'non mesurée' : `${a.approx ? '≈ ' : ''}${a.secondes >= 60 ? Math.floor(a.secondes / 60) + ' min ' + String(a.secondes % 60).padStart(2, '0') : a.secondes + ' s'}`;
+function renderPerdus(g) {
+  const nowMs = Date.now();
+  const list = perdusOf(g);
+  document.getElementById('plTitle').textContent = `— ${g.name} · ${list.length} aujourd'hui`;
+  document.getElementById('plBody').innerHTML = list.length ? list.map(c => `
+    <tr class="${nowMs - c.vuLe < 120000 ? 'new' : ''}">
+      <td>${heure(c.ts)}</td>
+      <td>${esc(c.names.slice(1).join(' → ') || '—')}</td>
+      <td title="${c.attente ? (c.attente.approx ? 'Plusieurs appels attendaient : durée du plus ancien' : 'Mesurée en direct') : 'La supervision ne tournait pas pendant l\'attente'}">${fmtAttente(c.attente)}</td>
+      <td>${esc(c.appelant || 'non transmis')}</td>
+    </tr>`).join('') : '<tr><td colspan="4" class="empty">Aucun appel perdu en file aujourd\'hui</td></tr>';
+}
+
 function renderAppels(g) {
   const nowMs = Date.now();
   const ids = new Set(pilotsOf(g).map(p => p.id));
@@ -196,15 +227,17 @@ function render() {
   document.getElementById('tabs').innerHTML = groups.map(g => {
     const m = g.membres.map(id => agentsById[id]).filter(Boolean);
     const libres = m.filter(a => a.etat === 'libre' && !a.appel && a.groupe === g.id).length;
-    const comm = m.filter(a => a.appel).length;
-    const co = m.filter(a => a.etat !== 'logoff').length;
+    const comm = m.filter(enComm).length;
+    // un agent en retrait ne prend pas d'appels : il ne compte pas parmi les connectés
+    const co = m.filter(a => a.etat !== 'logoff' && a.etat !== 'retrait').length;
     const pids = new Set(pilotsOf(g).map(p => p.id));
     const hoCC = data.appels.filter(c => c.horsOuverture && pids.has(c.pilote));
     const nho = hoCC.length;
     const hoNew = hoCC.some(c => Date.now() - c.vuLe < 120000);
     const att = attenteOf(g).n;
+    const nPerdus = perdusOf(g).length;
     return `<button class="tab ${String(g.id) === selected ? 'active' : ''}" data-g="${g.id}">
-      <div class="t-name"><span class="dot ${g.etat === 'disponible' ? 'ok' : g.etat === 'indisponible' ? 'ko' : ''}"></span>${esc(g.name)}${att ? `<span class="t-wait" title="Appels en file d'attente en ce moment">⏳ ${att}</span>` : ''}${nho ? `<span class="t-ho ${hoNew ? 'flash' : ''}" title="Appels hors ouverture aujourd'hui pour ce centre de contact">📵 ${nho}</span>` : ''}</div>
+      <div class="t-name"><span class="dot ${g.etat === 'disponible' ? 'ok' : g.etat === 'indisponible' ? 'ko' : ''}"></span>${esc(g.name)}${att ? `<span class="t-wait" title="Appels en file d'attente en ce moment">⏳ ${att}</span>` : ''}${nPerdus ? `<span class="t-lost" title="Appels perdus en file aujourd'hui (l'appelant a raccroché en attendant)">📉 ${nPerdus}</span>` : ''}${nho ? `<span class="t-ho ${hoNew ? 'flash' : ''}" title="Appels hors ouverture aujourd'hui pour ce centre de contact">📵 ${nho}</span>` : ''}</div>
       <div class="t-count"><b>${libres}</b> libre${libres > 1 ? 's' : ''} · ${comm ? `<b style="color:var(--connexion)">${comm}</b> en comm. · ` : ''}${co} connecté${co > 1 ? 's' : ''} / ${m.length}</div></button>`;
   }).join('');
 
@@ -222,43 +255,47 @@ function render() {
       : `non décroché (${(MOTIF[c.motif] || c.motif).toLowerCase()})`;
     return `<div class="pilot ${esc(p.etat)}" title="${p.depuis ? 'Depuis ' + jourHeure(p.depuis) : 'Inchangé depuis minuit'}">
       <b>${esc(p.name)}</b><span class="p-state">${label(p.etat)}${p.depuis ? ' · ' + duree(p.depuis) : ''}</span>
-      ${p.attente ? `<span class="p-wait">⏳ ${p.attente} en attente${p.attenteDepuis ? ' · ' + duree(p.attenteDepuis) : ''}</span>` : ''}
-      ${p.enCours ? `<span class="p-live">📞 ${p.enCours} appel${p.enCours > 1 ? 's' : ''} en cours</span>` : ''}
+      ${p.enCours ? `<span class="p-live" title="Appels présents sur le pilote, pas encore en file">📞 ${p.enCours} appel${p.enCours > 1 ? 's' : ''} ${p.etat === 'bloque' ? 'en débordement' : p.etat === 'ferme' ? 'sur message de fermeture' : 'à l\'accueil'}</span>` : ''}
       ${c ? `<span class="p-call ${ho ? 'dissu' : ''}" title="${esc(c.names.join(' → '))}">dernier appel ${heure(c.ts)} → ${issue}</span>` : ''}
     </div>`;
-  }).join('');
+  }).join('') + attenteOf(g).files.map(f => `<div class="pilot bloque"><b>${esc(f.name)}</b>
+      <span class="p-wait">⏳ ${f.attente} en attente${f.attenteDepuis ? ' · ' + duree(f.attenteDepuis) : ''}</span></div>`).join('');
 
   const members = g.membres.map(id => agentsById[id]).filter(Boolean);
   const count = e => members.filter(a => a.etat === e && !a.appel).length;
-  const nComm = members.filter(a => a.appel).length;
+  const nComm = members.filter(enComm).length;
+  const nPost = members.filter(a => a.appel && a.appel.etat === 'postappel').length;
   const att = attenteOf(g);
   document.getElementById('summary').innerHTML = `
     <div class="kpi attente ${att.n ? 'on' : ''}" title="Appels en file d'attente en ce moment pour ce centre de contact"><div class="v">${att.n}</div><div class="l">En file d'attente${att.n && att.depuis ? ' · ' + duree(att.depuis) : ''}</div></div>
     <div class="kpi libre"><div class="v">${count('libre')}</div><div class="l">Libres</div></div>
     <div class="kpi comm"><div class="v">${nComm}</div><div class="l">En communication</div></div>
+    <div class="kpi retrait"><div class="v">${nPost}</div><div class="l">Post-appel</div></div>
     <div class="kpi retrait"><div class="v">${count('retrait')}</div><div class="l">En retrait</div></div>
+    <div class="kpi perdus" title="L'appelant a raccroché dans la file avant d'être pris"><div class="v">${perdusOf(g).length}</div><div class="l">Perdus en file (jour)</div></div>
     <div class="kpi logoff"><div class="v">${count('logoff')}</div><div class="l">Déconnectés</div></div>
     <div class="kpi"><div class="v">${members.length}</div><div class="l">Agents du groupe</div></div>
     <label><input type="checkbox" id="hideOff" ${hideOff ? 'checked' : ''}> Masquer les déconnectés</label>`;
 
-  const rank = a => a.appel ? 1.5 : (ORDER[a.etat] ?? 5);
+  const rank = a => a.appel ? (a.appel.etat === 'postappel' ? 1.8 : 1.5) : (ORDER[a.etat] ?? 5);
   const list = members.filter(a => !hideOff || a.etat !== 'logoff')
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr'));
   const gName = id => (data.groupes.find(x => x.id === id) || {}).name;
   document.getElementById('agents').innerHTML = list.length ? list.map(a => {
     const st = a.appel ? a.appel.etat : a.etat;
     const since = a.appel ? a.appel.depuis : a.depuis;
-    const c = a.appel ? 'comm' : cls(a.etat);
+    const c = a.appel ? (st === 'postappel' ? 'retrait' : 'comm') : cls(a.etat);
     return `
     <div class="agent ${c}" title="${esc(a.name)} — poste ${esc(a.poste)}${a.appel && a.appel.callId ? ' — appel n° ' + a.appel.callId : ''}">
       <div class="a-name">${esc(a.name)}</div>
       <div class="a-poste">Poste ${esc(a.poste || '—')}</div>
-      <span class="badge ${a.appel ? (st === 'sonnerie' ? 'sonnerie' : 'comm') : c}">${a.appel ? (st === 'sonnerie' ? '🔔 Sonnerie' : '📞 En communication') : label(a.etat)}</span>
+      <span class="badge ${a.appel ? (st === 'sonnerie' ? 'sonnerie' : st === 'postappel' ? 'retrait' : 'comm') : c}">${a.appel ? (st === 'sonnerie' ? '🔔 Sonnerie' : st === 'postappel' ? '⏸ Post-appel' : '📞 En communication') : label(a.etat)}</span>
       <div class="a-since">${since ? `depuis ${duree(since)} <span title="${jourHeure(since)}">(${jourHeure(since)})</span>` : ''}</div>
       ${a.etat !== 'logoff' && a.groupe && a.groupe !== g.id ? `<div class="a-other">connecté sur ${esc(gName(a.groupe) || '#' + a.groupe)}</div>` : ''}
     </div>`; }).join('') : '<div class="empty">Aucun agent à afficher.</div>';
 
   renderAppels(g);
+  renderPerdus(g);
   const ids = new Set([g.id, ...g.membres, ...pil.map(p => p.id)]);
   const ev = data.events.filter(e => (e.ids || [e.id]).some(i => ids.has(i))).slice(0, 60);
   document.getElementById('journal').innerHTML = ev.length ? ev.map(e => e.kind === 'appel'

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistiques téléphonie — Ville d'Ivry</title>
+<style>
+  :root {
+    --bg: #0f1420; --card: #192235; --card2: #1f2a40; --line: #2c3850;
+    --txt: #e6ecf7; --mut: #8ba0c4; --accent: #4f8cff;
+    --sortant: #4f8cff; --renvoi: #ff9f45; --interne: #35c48b; --ccd: #c58bff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--mut); font-size: 12.5px; }
+  header .controls { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  input[type=date], button { background: var(--card2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font-size: 13px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  a.nav { color: var(--mut); text-decoration: none; font-size: 13px; }
+  a.nav:hover { color: var(--txt); }
+  main { padding: 22px 24px 40px; max-width: 1180px; margin: 0 auto; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 15px 17px; }
+  .card .lbl { color: var(--mut); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; display: flex; align-items: center; gap: 7px; }
+  .card .val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .card .hint { color: var(--mut); font-size: 12px; margin-top: 3px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .grid2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }
+  .panel h2 { font-size: 14px; margin: 0 0 14px; font-weight: 600; color: var(--txt); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--mut); margin-bottom: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  svg { width: 100%; height: auto; display: block; }
+  .bar-h { font-size: 10px; fill: var(--mut); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--mut); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: .3px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .rowline { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .rowline:last-child { border-bottom: 0; }
+  .rowline .k { color: var(--mut); }
+  .rowline .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .note { color: var(--mut); font-size: 12px; background: var(--card2); border: 1px solid var(--line); border-left: 3px solid var(--renvoi); border-radius: 8px; padding: 11px 14px; margin-top: 8px; }
+  .muted { color: var(--mut); }
+  .err { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>📞 Statistiques téléphonie</h1>
+    <div class="sub">Ville d'Ivry — source&nbsp;: taxation OmniVista 8770 (J‑1)</div>
+  </div>
+  <div class="controls">
+    <a class="nav" href="/">← Supervision temps réel</a>
+    <input type="date" id="date">
+    <button id="reload">Actualiser</button>
+  </div>
+</header>
+<main>
+  <div id="status" class="muted">Chargement…</div>
+  <div id="content" style="display:none">
+    <div class="cards" id="cards"></div>
+    <div class="panel">
+      <h2>Répartition par heure</h2>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--sortant)"></i>Sortant</span>
+        <span><i class="dot" style="background:var(--renvoi)"></i>Renvois externes</span>
+        <span><i class="dot" style="background:var(--interne)"></i>Interne</span>
+        <span><i class="dot" style="background:var(--ccd)"></i>Entrant CCD</span>
+      </div>
+      <div id="chart"></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Appels sortants — détail</h2>
+        <div id="sortant"></div>
+      </div>
+      <div class="panel">
+        <h2>Renvois vers l'externe</h2>
+        <div id="renvoi"></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Top 12 postes émetteurs (sortant + renvois)</h2>
+        <table id="postes"><thead><tr><th>Poste</th><th class="num">Appels</th><th class="num">Durée</th><th class="num">Coût TTC</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="panel">
+        <h2>Interne &amp; Entrant CCD</h2>
+        <div id="autres"></div>
+        <div class="note" id="note"></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const n = v => Number(v || 0).toLocaleString('fr-FR');
+const eur = v => Number(v || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+function dur(s) { s = Math.round(Number(s || 0)); const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), x = s%60;
+  return h ? `${h} h ${String(m).padStart(2,'0')}` : m ? `${m} min ${String(x).padStart(2,'0')}` : `${x} s`; }
+function pct(a, b) { b = Number(b||0); return b ? Math.round(100*Number(a||0)/b) + ' %' : '—'; }
+
+const dateInput = $('#date');
+dateInput.value = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+
+async function load() {
+  $('#status').style.display = ''; $('#status').className = 'muted'; $('#status').textContent = 'Chargement…';
+  $('#content').style.display = 'none';
+  try {
+    const r = await fetch('/api/ov/stats?date=' + encodeURIComponent(dateInput.value));
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    if (!d.configured) throw new Error(d.note || 'Base non configurée');
+    render(d);
+    $('#status').style.display = 'none';
+    $('#content').style.display = '';
+  } catch (e) {
+    $('#status').className = 'err';
+    $('#status').textContent = 'Erreur : ' + e.message;
+  }
+}
+
+function card(lbl, val, hint, color) {
+  return `<div class="card"><div class="lbl">${color ? `<i class="dot" style="background:${color}"></i>` : ''}${lbl}</div>`
+    + `<div class="val">${val}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+}
+
+function render(d) {
+  const c = d.categories || {};
+  const jour = new Date(d.date + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('.sub') && ($('.sub').textContent = `Ville d'Ivry — ${jour} — taxation OmniVista 8770 (J‑1)`);
+
+  $('#cards').innerHTML =
+      card('Total appels', n(c.total), 'journée complète')
+    + card('Sortant', n(c.sortant), null, 'var(--sortant)')
+    + card('Renvois externes', n(c.renvoi), 'souvent vers mobile', 'var(--renvoi)')
+    + card('Interne', n(c.interne), null, 'var(--interne)')
+    + card('Entrant CCD', n(c.entrantCCD), 'centre de contact', 'var(--ccd)');
+
+  drawChart(d.parHeure || []);
+
+  const s = d.sortant || {};
+  $('#sortant').innerHTML = [
+    ['Total', n(s.total)],
+    ['Répondus / sans réponse', `${n(s.repondus)} <span class="muted">/ ${n(s.sansReponse)}</span> <span class="muted">(${pct(s.repondus, s.total)} aboutis)</span>`],
+    ['Vers mobile', n(s.mobile)],
+    ['Vers fixe national', n(s.fixe)],
+    ['Numéros spéciaux (08…)', n(s.special)],
+    ['International', n(s.international)],
+    ['Internes / courts', n(s.interneCourt)],
+    ['Durée moyenne (répondus)', dur(s.dureeMoy)],
+    ['Durée cumulée', dur(s.dureeTot)],
+    ['Coût TTC', eur(s.coutTTC)],
+  ].map(([k, v]) => `<div class="rowline"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+
+  const rv = d.renvoi || {};
+  $('#renvoi').innerHTML = [
+    ['Total', n(rv.total)],
+    ['Vers mobile', `${n(rv.versMobile)} <span class="muted">(${pct(rv.versMobile, rv.total)})</span>`],
+    ['Aboutis (décrochés)', `${n(rv.aboutis)} <span class="muted">(${pct(rv.aboutis, rv.total)})</span>`],
+    ['Durée cumulée', dur(rv.dureeTot)],
+    ['Coût TTC', eur(rv.coutTTC)],
+  ].map(([k, v]) => `<div class="rowline"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+
+  const tb = $('#postes tbody');
+  tb.innerHTML = (d.topPostes || []).map(p =>
+    `<tr><td>${p.poste}</td><td class="num">${n(p.n)}</td><td class="num">${dur(p.dureeTot)}</td><td class="num">${eur(p.coutTTC)}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Aucun</td></tr>';
+
+  const it = d.interne || {}, cc = d.entrantCCD || {};
+  $('#autres').innerHTML = [
+    ['Appels internes', n(it.total)],
+    ['— répondus / sans réponse', `${n(it.repondus)} <span class="muted">/ ${n(it.sansReponse)}</span>`],
+    ['Entrants CCD', n(cc.total)],
+    ['— répondus', n(cc.repondus)],
+    ['— durée moyenne', dur(cc.dureeMoy)],
+  ].map(([k, v]) => `<div class="rowline"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
+
+  $('#note').textContent = '⚠️ ' + (d.note || '');
+}
+
+function drawChart(rows) {
+  const hours = [];
+  for (let h = 0; h < 24; h++) {
+    const r = rows.find(x => Number(x.h) === h) || {};
+    hours.push({ h, sortant: +r.sortant || 0, renvoi: +r.renvoi || 0, interne: +r.interne || 0, ccd: +r.entrantCCD || 0 });
+  }
+  const max = Math.max(1, ...hours.map(x => x.sortant + x.renvoi + x.interne + x.ccd));
+  const W = 1120, H = 260, padL = 34, padB = 22, padT = 8;
+  const bw = (W - padL) / 24, gap = bw * 0.22;
+  const colors = { sortant: '#4f8cff', renvoi: '#ff9f45', interne: '#35c48b', ccd: '#c58bff' };
+  const y = v => padT + (H - padT - padB) * (1 - v / max);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  // axe Y (3 graduations)
+  for (let i = 0; i <= 3; i++) {
+    const v = Math.round(max * i / 3), yy = y(v);
+    svg += `<line x1="${padL}" y1="${yy}" x2="${W}" y2="${yy}" stroke="#2c3850" stroke-width="1"/>`;
+    svg += `<text x="${padL - 6}" y="${yy + 3}" text-anchor="end" class="bar-h">${v}</text>`;
+  }
+  hours.forEach((d, i) => {
+    const x = padL + i * bw + gap / 2, w = bw - gap;
+    let acc = 0;
+    for (const key of ['sortant', 'renvoi', 'interne', 'ccd']) {
+      const val = d[key]; if (!val) continue;
+      const hgt = (H - padT - padB) * val / max;
+      const yy = y(acc + val);
+      svg += `<rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="${hgt.toFixed(1)}" fill="${colors[key]}"><title>${String(d.h).padStart(2,'0')} h — ${key}: ${val}</title></rect>`;
+      acc += val;
+    }
+    if (d.h % 2 === 0) svg += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle" class="bar-h">${d.h}h</text>`;
+  });
+  svg += '</svg>';
+  $('#chart').innerHTML = svg;
+}
+
+$('#reload').addEventListener('click', load);
+dateInput.addEventListener('change', load);
+load();
+</script>
+</body>
+</html>

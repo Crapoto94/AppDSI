@@ -8,6 +8,7 @@ import Profile from './pages/Profile';
 import Certif from './pages/Certif';
 import BoitesPartagees from './pages/BoitesPartagees';
 import Documents from './pages/Documents';
+import StatsTelephonie from './pages/StatsTelephonie';
 import MesTaches from './pages/MesTaches';
 import AdminMail from './pages/AdminMail';
 import Tiers from './pages/Tiers';
@@ -206,6 +207,7 @@ function App() {
         <Route path="/vibecoding" element={<PrivateRoute path="/vibecoding"><VibeCoding /></PrivateRoute>} />
         <Route path="/bpmn" element={<PrivateRoute path="/bpmn"><BpmnEditor /></PrivateRoute>} />
         <Route path="/notes" element={<PrivateRoute path="/notes"><Notes /></PrivateRoute>} />
+        <Route path="/stats-telephone" element={<PrivateRoute path="/stats-telephone"><StatsTelephonie /></PrivateRoute>} />
         <Route path="/reunions-service" element={<PrivateRoute path="/reunions-service"><ReunionsServiceIndex /></PrivateRoute>} />
         <Route path="/reunions-service/templates/:id" element={<PrivateRoute path="/reunions-service"><ReunionServiceTemplateEdit /></PrivateRoute>} />
         <Route path="/reunions-service/meetings/:id" element={<PrivateRoute path="/reunions-service"><ReunionServiceMeetingView /></PrivateRoute>} />

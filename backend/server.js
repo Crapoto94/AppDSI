@@ -70,6 +70,7 @@ const copieursRouter = require('./modules/copieurs/copieurs.routes');
 const transcriptManagerRouter = require('./modules/transcriptmanager/transcriptmanager.routes');
 const consommablesRouter = require('./modules/consommables/consommables.routes');
 const pretsRouter = require('./modules/prets/prets.routes');
+const telephonieRouter = require('./modules/telephonie/telephonie.routes');
 const { recalculateAllOperations, deduplicateOperations } = require('./modules/finance/finance.controller');
 const multer = require('multer');
 let _markedParse = null;
@@ -2514,6 +2515,7 @@ app.use('/api/consumable', consommablesRouter);
 const pretsCtrl = require('./modules/prets/prets.controller');
 pretsCtrl.setSendMail(sendMail);
 app.use('/api/prets', pretsRouter);
+app.use('/api/telephonie', telephonieRouter);
 
 // Stocks Module (gestion des stocks)
 app.use('/api/stocks', require('./modules/stocks/stocks.routes'));
