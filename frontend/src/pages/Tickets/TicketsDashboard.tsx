@@ -1339,8 +1339,7 @@ export default function TicketsDashboard() {
                 {ccdAlertes.map(a => `${a.groupe} : ${a.enFile} en file${a.debordement ? ` · ${a.debordement} en débordement` : ''}`).join('  ·  ')}
               </span>
             </div>
-            <a href="/supervision-ccd" style={{ marginLeft: 'auto', flexShrink: 0, padding: '7px 16px', background: '#ef4444', color: '#fff', borderRadius: 8, fontWeight: 700, fontSize: 12.5, textDecoration: 'none' }}>Voir la supervision</a>
-            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
+            <button onClick={() => setCcdMasquees(cle)} title="Masquer jusqu'au prochain changement" style={{ marginLeft: 'auto', flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
           </div>
         );
       })()}
