@@ -40,7 +40,7 @@ module.exports = {
             const agents = Object.fromEntries((d.agents || []).map(a => [a.id, a]));
             const appels = await pool.query(`
                 SELECT pilote_id, motif, noms FROM hub_ccd.appels
-                WHERE jour = (NOW() AT TIME ZONE 'Europe/Paris')::date AND motif IN ('perdu_file', 'bloque', 'non_distribue', 'inconnu')`);
+                WHERE jour = (NOW() AT TIME ZONE 'Europe/Paris')::date`);
             const centres = [];
             for (const g of d.groupes || []) {
                 if (visibles && !visibles.has(g.id)) continue;
@@ -51,9 +51,12 @@ module.exports = {
                 const debordement = pils.filter(p => p.etat === 'bloque').reduce((n, p) => n + (p.enCours || 0), 0);
                 const ids = new Set(pils.map(p => p.id));
                 const duJour = appels.rows.filter(r => ids.has(r.pilote_id));
+                // « Manqués » = appels non distribués à un agent (= « Non répondus » de la Supervision),
+                // ce qui englobe déjà les perdus en file, le débordement, la fermeture et la dissuasion.
+                const nonRepondus = duJour.filter(r => r.motif !== 'distribue').length;
                 const perdus = duJour.filter(r => r.motif === 'perdu_file').length;
                 const enDebordement = duJour.filter(r => r.motif === 'bloque' || (r.noms || []).some(n => /^d[ée]b\./i.test(n))).length;
-                centres.push({ groupeId: g.id, groupe: g.name, enAttente: enFile + debordement, libres, manques: perdus + enDebordement, perdus, debordement: enDebordement });
+                centres.push({ groupeId: g.id, groupe: g.name, enAttente: enFile + debordement, libres, manques: nonRepondus, perdus, debordement: enDebordement });
             }
             res.json({ actif: Number(row.age_s) <= 30, centres });
         } catch (e) { serverError(res, e); }

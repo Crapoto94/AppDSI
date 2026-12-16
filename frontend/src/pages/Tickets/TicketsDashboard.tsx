@@ -1661,7 +1661,7 @@ export default function TicketsDashboard() {
                 {ccdKpi.centres.map(c => {
                   const petit = ccdKpi.centres.length > 1;
                   return (
-                    <span key={c.groupeId} title={`${c.groupe} : ${c.enAttente} appel(s) en attente (file ou débordement), ${c.libres} poste(s) libre(s) · ${c.perdus} raccroché(s) dans la file, ${c.debordement} parti(s) en débordement`}>
+                    <span key={c.groupeId} title={`${c.groupe} : ${c.enAttente} appel(s) en attente, ${c.libres} poste(s) libre(s) · ${c.manques} non répondu(s) aujourd'hui (dont ${c.perdus} perdu(s) en file, ${c.debordement} en débordement)`}>
                       <span style={{ fontSize: petit ? 15 : 22, fontWeight: 700, color: c.enAttente > 0 && c.libres === 0 ? '#dc2626' : '#0284c7' }}>{c.enAttente} / {c.libres}</span>
                       <span style={{ fontSize: petit ? 12 : 15, fontWeight: 700, color: '#b91c1c', marginLeft: 8 }}>· {c.manques} manqué{c.manques > 1 ? 's' : ''}</span>
                       {petit && <span style={{ fontSize: 10, fontWeight: 600, color: '#64748b' }}> {c.groupe}</span>}
