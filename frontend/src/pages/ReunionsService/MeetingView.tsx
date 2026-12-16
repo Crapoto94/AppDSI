@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
@@ -490,6 +490,38 @@ export default function ReunionServiceMeetingView() {
     }, [isMaster, live?.masterName, meeting?.status]);
 
     const sections = meeting?.sections || [];
+
+    // Arrivée depuis la recherche transverse (?item=…&q=…) : afficher la rubrique de l'item,
+    // défiler jusqu'à lui, le faire clignoter et surligner les termes cherchés.
+    const [searchParams] = useSearchParams();
+    const focusItemId = Number(searchParams.get('item')) || null;
+    const focusQuery = searchParams.get('q') || '';
+    const focusDoneRef = useRef<string>('');
+    const focusSection = focusItemId ? sections.find(s => s.items.some(i => i.id === focusItemId)) : undefined;
+    useEffect(() => {
+        if (!focusSection || focusDoneRef.current === `${meetingId}:${focusItemId}:section`) return;
+        focusDoneRef.current = `${meetingId}:${focusItemId}:section`;
+        setSelectedSectionId(focusSection.id);
+        setFollowing(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusSection?.id, meetingId, focusItemId]);
+    useEffect(() => {
+        if (!focusItemId || !focusSection || selectedSectionId !== focusSection.id) return;
+        const key = `${meetingId}:${focusItemId}:scroll`;
+        if (focusDoneRef.current === key) return;
+        const timer = window.setTimeout(() => {
+            const el = document.querySelector(`[data-rs-item="${focusItemId}"]`) as HTMLElement | null;
+            if (!el) return;
+            focusDoneRef.current = key;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('rsv-item-flash');
+            window.setTimeout(() => el.classList.remove('rsv-item-flash'), 2600);
+            highlightTerms(el, focusQuery);
+        }, 150);
+        return () => window.clearTimeout(timer);
+    }, [focusItemId, focusSection, selectedSectionId, meetingId, focusQuery]);
+    useEffect(() => () => clearTermHighlight(), []);
+
     const displayedSectionId = isLive && following && live?.currentSectionId
         ? live.currentSectionId
         : selectedSectionId;
@@ -1127,6 +1159,9 @@ export default function ReunionServiceMeetingView() {
                 .rsv-btn-ghost { background: #f1f5f9; color: #475569; }
                 .rsv-layout { display: grid; grid-template-columns: 290px 1fr; gap: 1rem; align-items: start; }
                 .rsv-layout-collapsed { grid-template-columns: 1fr; }
+                .rsv-item-flash { animation: rsvItemFlash 2.6s ease-out; }
+                @keyframes rsvItemFlash { 0%, 35% { box-shadow: 0 0 0 3px #0078a4; background: #f0f9ff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+                ::highlight(rs-search) { background: #fef08a; color: inherit; }
                 .rsv-layout-collapsed .rsv-side { display: none; }
                 @media (max-width: 980px) { .rsv-layout { grid-template-columns: 1fr; } }
                 .rsv-side-head { display: flex; align-items: center; justify-content: space-between; margin: .3rem .5rem .5rem; }
@@ -2165,4 +2200,35 @@ function ItemModal({
             </div>
         </div>
     );
+}
+
+// ─── Surlignage des termes de la recherche transverse ──────────────────────
+// API CSS Custom Highlight : surligne sans toucher au DOM (rendu par React / Quill).
+type HighlightRegistry = { set: (name: string, h: unknown) => void; delete: (name: string) => void };
+function highlightRegistry(): HighlightRegistry | null {
+    const css = (window as unknown as { CSS?: { highlights?: HighlightRegistry } }).CSS;
+    return css?.highlights && typeof (window as unknown as { Highlight?: unknown }).Highlight === 'function' ? css.highlights : null;
+}
+function clearTermHighlight() {
+    highlightRegistry()?.delete('rs-search');
+}
+function highlightTerms(root: HTMLElement, query: string) {
+    const reg = highlightRegistry();
+    const terms = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+    if (!reg || !terms.length) return;
+    const ranges: Range[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = (node.nodeValue || '').toLowerCase();
+        for (const t of terms) {
+            for (let i = text.indexOf(t); i >= 0; i = text.indexOf(t, i + t.length)) {
+                const r = document.createRange();
+                r.setStart(node, i);
+                r.setEnd(node, i + t.length);
+                ranges.push(r);
+            }
+        }
+    }
+    const HighlightCtor = (window as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
+    reg.set('rs-search', new HighlightCtor(...ranges));
 }
