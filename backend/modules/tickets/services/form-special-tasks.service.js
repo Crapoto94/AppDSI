@@ -129,4 +129,27 @@ async function ligneMobile({ ticketId, ticketTitle, suffix = '', fallbackGroupId
     })];
 }
 
-module.exports = { createAutomaticTask, boitePartagee, ligneMobile };
+/**
+ * « Prêt de matériel » (module externe, hors /request-forms/:id/submit) :
+ *  - préparation à J-1 ouvré avant le début du prêt ;
+ *  - suivi du retour à la date de fin du prêt.
+ */
+async function pretMateriel({ ticketId, ticketTitle, direction = null, nomDemandeur = null, start_date, end_date }) {
+    const suffix = labelService.suffixForAgent({ directionRaw: direction, displayName: nomDemandeur });
+    return [
+        await createAutomaticTask({
+            groupPatterns: ['Support et D_ploiement'],
+            description: `Préparer le matériel${suffix}`,
+            echeance: oneBusinessDayBefore(start_date),
+            ticketId, ticketTitle, createdBy: 'prets',
+        }),
+        await createAutomaticTask({
+            groupPatterns: ['Support et D_ploiement'],
+            description: `Suivre le retour du matériel${suffix}`,
+            echeance: answerDate(end_date),
+            ticketId, ticketTitle, createdBy: 'prets',
+        }),
+    ];
+}
+
+module.exports = { createAutomaticTask, boitePartagee, ligneMobile, pretMateriel };

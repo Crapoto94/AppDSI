@@ -287,7 +287,7 @@ Source : « DOCTRINE GENERALE DOTATIONS.docx » (SharePoint DSI, modifié le 04/
 - Tout achat de solution numérique par un service doit d'abord être validé techniquement par la DSI. [R]
 
 ### Fiche 10 — Consommables et prêt de matériel
-- Ces deux tuiles du Magasin d'applications ouvrent des **modules dédiés** (Consommables, Prêts), pas un ticket ordinaire. [A]
+- Ces deux tuiles du Magasin d'applications ouvrent des **modules dédiés** (Consommables, Prêts), pas un ticket ordinaire. [A] Le prêt crée aussi un ticket et deux tâches DSI Hub : « Préparer le matériel » (J-1 ouvré avant le début du prêt) et « Suivre le retour du matériel » (à la date de fin), avec direction et nom du demandeur.
 - Une demande reçue par un autre canal : orienter vers la tuile. [?]
 - Certificat électronique : formulaire dédié ; il crée les tâches « Commander » et « Révoquer l'ancien » pour l'Administratif. [A] La copie de pièce d'identité jointe ne doit pas circuler hors du ticket. [?]
 

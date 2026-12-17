@@ -12,6 +12,7 @@ const blPdf = require('../stocks/services/bl-pdf.service');
 const { saveSignature } = require('../stocks/services/signature.util');
 const blTemplateRepo = require('../stocks/repositories/bl-template.repository');
 const availability = require('./prets.availability');
+const specialFormTasks = require('../tickets/services/form-special-tasks.service');
 
 const MODULE = 'prets';
 
@@ -435,7 +436,25 @@ async function createLoanBatchCore({ items, user_id, username, email, nom_demand
   } catch (e) {
     console.error('[Prets] création du ticket de prêt échouée (réservation n°%s):', batchId, e.message);
   }
-  return { batchId, loanIds, overbooked, ticketId };
+
+  // Tâches automatiques liées au ticket de prêt : préparation (J-1 ouvré avant
+  // le début) et suivi du retour (date de fin). Best-effort, comme le ticket.
+  let tasks = null;
+  if (ticketId) {
+    try {
+      tasks = await specialFormTasks.pretMateriel({
+        ticketId,
+        ticketTitle: `Prêt de matériel n°${batchId}`,
+        direction,
+        nomDemandeur: nom_demandeur,
+        start_date,
+        end_date: loanEnd,
+      });
+    } catch (e) {
+      console.error('[Prets] création des tâches de prêt échouée (réservation n°%s):', batchId, e.message);
+    }
+  }
+  return { batchId, loanIds, overbooked, ticketId, ...(tasks ? { tasks } : {}) };
 }
 
 const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
