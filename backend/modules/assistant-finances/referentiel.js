@@ -1,32 +1,13 @@
 /**
  * Directions et services de la Ville : noms, sigles et codes des services gestionnaires Sedit.
  *
- * Établi d'après l'organigramme RH (oracle.rh_v_extract_dsi) et FI.SERVICEFI (novembre 2026). À compléter ici
- * quand l'organisation change ou qu'un sigle manque. « codes » : codes Sedit, « XX* » = tout ce qui commence par XX.
- * Ceci ne donne AUCUN droit : le périmètre de l'agent s'applique toujours ensuite.
- *
- * « noms » : fragments reconnus (sans accents, en minuscules) après les mots « direction » ou « service ».
+ * Le référentiel des DIRECTIONS (libellés, sigles, codes Sedit) est partagé avec
+ * le reste de l'application (notamment l'habillage des tâches d'arrivée
+ * d'agent) : backend/shared/direction-sigles.js.
+ * « noms » ci-dessous : fragments reconnus (sans accents, en minuscules) après
+ * les mots « direction » ou « service ».
  */
-const DIRECTIONS = [
-    { nom: 'Direction des Systèmes d’Information', sigles: ['DSI', 'DSIN', 'DIRSI'], codes: ['BF*'], noms: ['systemes d information', 'systeme d information', 'informatique'] },
-    { nom: 'Direction de la Communication', sigles: ['DCOM', 'DIRCOM', 'DCO'], codes: ['BP*'], noms: ['communication'] },
-    { nom: 'Direction des Ressources Humaines', sigles: ['DRH', 'DIRRH'], codes: ['BC*'], noms: ['ressources humaines', 'rh', 'personnel'] },
-    { nom: 'Direction des Services Financiers', sigles: ['DSF', 'DF', 'DFIN', 'DIRFIN'], codes: ['BE1', 'BE2', 'BE3'], noms: ['services financiers', 'finances', 'financiere'] },
-    { nom: 'Direction Générale des Services', sigles: ['DGS'], codes: ['BB1*', 'BB5', 'BB6', 'DGS'], noms: ['generale des services', 'generale'] },
-    { nom: 'Direction Générale des Services Techniques', sigles: ['DGST'], codes: ['BB1DGST', 'DGA_ST'], noms: ['generale des services techniques'] },
-    { nom: 'Direction de la Scolarité, des Accueils de Loisirs et de l’Éducation', sigles: ['DSALE', 'DSAL', 'DSCO', 'DASCO', 'DSE'], codes: ['BG*'], noms: ['scolarite', 'scolaire', 'education', 'accueils de loisirs', 'enseignement'] },
-    { nom: 'Direction de la Culture', sigles: ['DCULT', 'DCUL', 'DC', 'DAC'], codes: ['BH*'], noms: ['culture', 'affaires culturelles', 'culturelle'] },
-    { nom: 'Direction de la Santé', sigles: ['DSAN', 'DSANTE'], codes: ['BJ2', 'BJ4', 'BJ5', 'BJ7', 'BJ8'], noms: ['sante'] },
-    { nom: 'Direction du CCAS', sigles: ['CCAS', 'DCCAS'], codes: ['BJ1', 'BJ12', 'BJ14', 'BJ3', 'J*'], noms: ['ccas', 'action sociale'] },
-    { nom: 'Direction du Développement Urbain', sigles: ['DDU', 'DIRDU'], codes: ['BL*'], noms: ['developpement urbain', 'urbanisme'] },
-    { nom: 'Direction des Bâtiments Communaux', sigles: ['DBC', 'DBAT', 'DIRBAT'], codes: ['BM*'], noms: ['batiments communaux', 'batiments', 'batiment'] },
-    { nom: 'Direction des Espaces Publics', sigles: ['DEP', 'DESP'], codes: ['BN*', 'BB4'], noms: ['espaces publics', 'espace public'] },
-    { nom: 'Direction Démocratie et Action Citoyenne', sigles: ['DDAC', 'DDEMOC'], codes: ['BR*'], noms: ['democratie', 'action citoyenne', 'citoyennete'] },
-    { nom: 'Direction des Actions et Prestations aux Familles', sigles: ['DAPF', 'DPF', 'DFAM'], codes: ['BS*'], noms: ['actions et prestations familles', 'prestations familles', 'familles', 'famille'] },
-    { nom: 'Direction des Sports', sigles: ['DS', 'DSPORT', 'DSPORTS', 'DIRSPORT'], codes: ['BT*'], noms: ['sports', 'sport'] },
-    { nom: 'Direction de la Jeunesse', sigles: ['DJ', 'DJEUN', 'DJEUNESSE'], codes: ['BU*'], noms: ['jeunesse'] },
-    { nom: 'Direction des Affaires Juridiques et de la Commande Publique', sigles: ['DAJCP', 'DAJ', 'DAJC', 'DCP', 'DJUR'], codes: ['DAJCP', 'AFFJUR', 'BB2', 'BB3', 'BE4', 'BE5'], noms: ['affaires juridiques', 'juridique', 'commande publique'] },
-];
+const { DIRECTIONS } = require('../../shared/direction-sigles');
 
 const SERVICES = [
     // DSI

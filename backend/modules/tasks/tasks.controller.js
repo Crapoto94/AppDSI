@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('crypto');
 const storage = require('../../shared/storage');
+const onboardingTaskLabel = require('../tickets/services/onboarding-task-label.service');
 
 let sendMailFn = null;
 const setSendMail = (fn) => { sendMailFn = fn; };
@@ -775,6 +776,11 @@ module.exports = {
             const teamGroupName = groupRows[0].group_name;
             const isTeamTask = targets.length > 1;
             const teamGroupId = isTeamTask ? randomUUID() : null;
+            // Tâche d'onboarding : on habille la description avec la direction
+            // (sigle) et le nom de l'arrivant, comme pour les tâches créées à la
+            // soumission du formulaire « Arrivée d'agent ».
+            const taskSuffix = await onboardingTaskLabel.suffixForTicket(ticket_id);
+            const taskDescription = onboardingTaskLabel.appendSuffix(description, taskSuffix);
 
             const createdIds = [];
             for (const uname of targets) {
@@ -785,7 +791,7 @@ module.exports = {
                         context_source, context_id, context_title,
                         rh_studio_task_id, priority, is_public)
                      VALUES (?, ?, ?, 'a_faire', ?, ?, ?, 'rhstudio', 'ticket', ?, ?, ?, 'normale', false)`,
-                    [uname, description.trim(), echeance || null, isTeamTask, teamGroupId, teamGroupName,
+                    [uname, taskDescription, echeance || null, isTeamTask, teamGroupId, teamGroupName,
                      ticket_id, ticket.title || null, rh_studio_task_id]
                 );
                 createdIds.push(result.lastID);
@@ -793,7 +799,7 @@ module.exports = {
 
             notifyTaskAssignment({
                 targets, creatorUsername: 'RH Studio',
-                description: description.trim(), echeance: echeance || null,
+                description: taskDescription, echeance: echeance || null,
                 isTeamTask, contextTitle: ticket.title || null,
                 contextSource: 'ticket', contextId: ticket_id,
             }).catch((e) => console.error('[tasks] notify assignment (rhstudio) error:', e.message));

@@ -16,6 +16,8 @@ const encadrantsController = require('../rh/encadrants.controller');
 const studioOnboarding = require('../infra/studio-onboarding');
 const mailboxesService = require('../mailboxes/mailboxes.service');
 const tasksController = require('../tasks/tasks.controller');
+const onboardingTaskLabel = require('./services/onboarding-task-label.service');
+const { oneBusinessDayBefore, answerDate } = require('../../shared/business-days');
 const { randomUUID } = require('crypto');
 
 const TICKET_ADMIN_ROLES = ['supervisor', 'admin', 'superadmin'];
@@ -428,8 +430,10 @@ async function triggerOnboardingRhStudio(answers, ticketId, user) {
  * paramétrage (jamais les deux — cf. arbitrage_type). Best-effort, comme
  * triggerOnboardingRhStudio ci-dessus : un échec ne remet jamais en cause le
  * ticket déjà créé, juste journalisé dans son historique.
+ * `suffix` : éventuel « - SIGLE - NOM Prénom » ; `echeance` : date explicite
+ * issue des réponses, sinon aucune échéance (jamais de date inventée).
  */
-async function createArbitrageTask(form, ticketId, ticketTitle) {
+async function createArbitrageTask(form, ticketId, ticketTitle, suffix = '', echeance = null) {
     if (!form.arbitrage_enabled) return null;
     const logHistory = async (action, comment) => {
         try {
@@ -459,17 +463,17 @@ async function createArbitrageTask(form, ticketId, ticketTitle) {
             throw new Error('Arbitrage activé mais aucune personne/groupe configuré');
         }
 
-        const description = `Arbitrage : ${form.name}`;
+        const description = onboardingTaskLabel.appendSuffix(`Arbitrage : ${form.name}`, suffix);
         const isTeamTask = targets.length > 1;
         const teamGroupId = isTeamTask ? randomUUID() : null;
         const createdIds = [];
         for (const uname of targets) {
             const result = await pgDb.run(
                 `INSERT INTO hub.user_tasks
-                   (username, description, statut, is_team_task, team_group_id, team_group_name, created_by,
+                   (username, description, echeance, statut, is_team_task, team_group_id, team_group_name, created_by,
                     context_source, context_id, context_title, priority, is_public, is_arbitrage)
-                 VALUES (?, ?, 'a_faire', ?, ?, ?, 'request_form', 'ticket', ?, ?, 'normale', false, true)`,
-                [uname, description, isTeamTask, teamGroupId, teamGroupName, ticketId, ticketTitle || null]
+                 VALUES (?, ?, ?, 'a_faire', ?, ?, ?, 'request_form', 'ticket', ?, ?, 'normale', false, true)`,
+                [uname, description, echeance || null, isTeamTask, teamGroupId, teamGroupName, ticketId, ticketTitle || null]
             );
             createdIds.push(result.lastID);
         }
@@ -480,7 +484,7 @@ async function createArbitrageTask(form, ticketId, ticketTitle) {
                 targets,
                 creatorUsername: 'request_form',
                 description,
-                echeance: null,
+                echeance: echeance || null,
                 isTeamTask,
                 contextTitle: ticketTitle || null,
                 contextSource: 'ticket',
@@ -497,6 +501,41 @@ async function createArbitrageTask(form, ticketId, ticketTitle) {
 }
 
 /**
+ * Échéance « naturelle » d'une tâche de formulaire quand une date explicite
+ * d'échéance/de besoin a été renseignée. Aucune date ⇒ aucune échéance (on ne
+ * fabrique pas de date arbitraire). `datefin` est exclu volontairement : c'est
+ * la date de fin de validité d'une boîte provisoire, pas une date de création.
+ */
+function formTaskEcheance(answers) {
+    for (const key of ['echeance', 'date_echeance', 'date_limite', 'date_besoin', 'date_debut']) {
+        const date = answerDate(answers && answers[key]);
+        if (date) return date;
+    }
+    return null;
+}
+
+/**
+ * Date d'arrivée de l'agent pour un formulaire "Arrivée d'agent" (onboarding).
+ * - agent pas encore arrivé + futur arrivant existant : date_arrivee_prevue du picker
+ * - agent pas encore arrivé + saisie manuelle : date_arrivee_prevue si fournie
+ * - agent déjà arrivé : pas de date de prévision connue -> null
+ * Repli : champ date direct dans les réponses (ex. date_arrivee_prevue / date_arrivee).
+ */
+function getOnboardingArrivalDate(answers) {
+    const pickDate = (raw) => (typeof raw === 'string' && raw.trim()) ? raw.trim().slice(0, 10) : null;
+    const dejaArrive = answers.deja_arrive === true || answers.deja_arrive === 'true';
+    if (!dejaArrive) {
+        const futurs = answers.futurs_agent;
+        if (futurs) {
+            const fromFuturs = pickDate(futurs.date_arrivee_prevue || futurs.date_arrivee);
+            if (fromFuturs) return fromFuturs;
+        }
+    }
+    // Repli : champ date explicite du formulaire (configurable côté form-builder)
+    return pickDate(answers.date_arrivee_prevue) || pickDate(answers.date_arrivee) || pickDate(answers.date_d_arrivee);
+}
+
+/**
  * "Tâches à réaliser" : contrairement à l'arbitrage (une tâche unique liée à
  * un workflow de décision favorable/défavorable, cf. Mes Tâches), le
  * form-builder peut définir ici une liste libre de tâches à créer à la
@@ -507,8 +546,13 @@ async function createArbitrageTask(form, ticketId, ticketTitle) {
  * cf. isFieldVisible) : une tâche conditionnée à un champ dont la réponse ne
  * correspond pas n'est simplement pas créée (pas une erreur, pas de ligne
  * dans les résultats — elle n'a jamais été "due").
+ * `options.defaultEcheance` (YYYY-MM-DD) : échéance appliquée par défaut aux
+ * tâches créées (ex. 1 jour ouvré avant l'arrivée de l'agent pour un
+ * onboarding "Arrivée d'agent" comportant une demande de matériel).
+ * `options.suffix` : suffixe « - SIGLE - NOM Prénom » ajouté aux descriptions
+ * de toutes les tâches de formulaire (cf. onboarding-task-label.service.js).
  */
-async function createFormTasks(form, ticketId, ticketTitle, answers) {
+async function createFormTasks(form, ticketId, ticketTitle, answers, options = {}) {
     const allTasks = Array.isArray(form.tasks_config) ? form.tasks_config : [];
     const tasks = allTasks.filter((t) => !t.conditional_on || answers[t.conditional_on.field] === t.conditional_on.equals);
     if (tasks.length === 0) return null;
@@ -535,14 +579,16 @@ async function createFormTasks(form, ticketId, ticketTitle, answers) {
 
             const isTeamTask = members.length > 1;
             const teamGroupId = isTeamTask ? randomUUID() : null;
+            const echeance = options.defaultEcheance || null;
+            const description = onboardingTaskLabel.appendSuffix(task.name, options.suffix);
             const createdIds = [];
             for (const m of members) {
                 const result = await pgDb.run(
                     `INSERT INTO hub.user_tasks
-                       (username, description, statut, is_team_task, team_group_id, team_group_name, created_by,
+                       (username, description, echeance, statut, is_team_task, team_group_id, team_group_name, created_by,
                         context_source, context_id, context_title, priority, is_public, is_arbitrage)
-                     VALUES (?, ?, 'a_faire', ?, ?, ?, 'request_form', 'ticket', ?, ?, 'normale', false, false)`,
-                    [m.username, task.name, isTeamTask, teamGroupId, task.group_name || null, ticketId, ticketTitle || null]
+                     VALUES (?, ?, ?, 'a_faire', ?, ?, ?, 'request_form', 'ticket', ?, ?, 'normale', false, false)`,
+                    [m.username, description, echeance, isTeamTask, teamGroupId, task.group_name || null, ticketId, ticketTitle || null]
                 );
                 createdIds.push(result.lastID);
             }
@@ -551,15 +597,15 @@ async function createFormTasks(form, ticketId, ticketTitle, answers) {
                 await tasksController.notifyTaskAssignment({
                     targets: members.map((m) => m.username),
                     creatorUsername: 'request_form',
-                    description: task.name,
-                    echeance: null,
+                    description,
+                    echeance,
                     isTeamTask,
                     contextTitle: ticketTitle || null,
                     contextSource: 'ticket',
                     contextId: ticketId,
                 });
             } catch (e) { console.error('[request-forms] form task notify failed:', e.message); }
-            await logHistory('form_task_created', `Tâche "${task.name}" créée pour le groupe "${task.group_name || task.group_id}"`);
+            await logHistory('form_task_created', `Tâche "${description}" créée pour le groupe "${task.group_name || task.group_id}"`);
             results.push({ ok: true, name: task.name, ids: createdIds });
         } catch (e) {
             console.error('[request-forms] createFormTasks failed:', e.message);
@@ -819,8 +865,18 @@ module.exports = {
                 try { await mailboxesService.createRecord(answers, ticketId, form.id, user); }
                 catch (e) { console.error('[request-forms] createRecord (boite_partagee) failed:', e.message); }
             }
-            const arbitrage = await createArbitrageTask(form, ticketId, ticketTitle);
-            const formTasks = await createFormTasks(form, ticketId, ticketTitle, answers);
+            // Tâches automatiques : direction (sigle) + nom de l'agent concerné.
+            // Arrivée d'agent : échéance = J-1 ouvré avant l'arrivée.
+            // Autres formulaires : échéance uniquement si une date explicite est
+            // renseignée dans les réponses (sinon aucune).
+            const taskSuffix = await onboardingTaskLabel.suffixForAnswers(answers);
+            const arrivalDate = isOnboardingForm ? getOnboardingArrivalDate(answers) : null;
+            const defaultTaskEcheance = arrivalDate ? oneBusinessDayBefore(arrivalDate) : formTaskEcheance(answers);
+            const arbitrage = await createArbitrageTask(form, ticketId, ticketTitle, taskSuffix, defaultTaskEcheance);
+            const formTasks = await createFormTasks(form, ticketId, ticketTitle, answers, {
+                defaultEcheance: defaultTaskEcheance,
+                suffix: taskSuffix,
+            });
 
             res.status(201).json({
                 message: 'Demande envoyée',
