@@ -43,6 +43,18 @@ function formatSize(bytes?: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
 }
 
+/**
+ * Échéance détectée par l'IA : l'IA rend « AAAA-MM-JJ » quand la date est
+ * explicite, sinon un texte libre (« vendredi prochain »). Seule la forme ISO
+ * est convertie en JJ/MM/AAAA ; tout le reste est affiché tel quel
+ * (même contrat que backend/shared/dates-fr.js : ne jamais perdre une valeur).
+ */
+function fmtDeadline(value?: string | null): string {
+  const raw = String(value ?? '').trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : raw;
+}
+
 /** Encadre les mentions d'un <span> stylé dans le HTML rendu. */
 function decorateMentions(html: string, mentions: Mention[]): string {
   let out = html || '';
@@ -1228,7 +1240,7 @@ function AiPanel({ note, aiTab, setAiTab, onApply, onUseVersion, onRetry, onRest
                   {proposed.slice(0, 5).map((t: any) => (
                     <div key={t.id} style={{ fontSize: 12.5, color: '#334155', display: 'flex', gap: 6 }}>
                       <span style={{ color: '#94a3b8' }}>•</span>
-                      <span style={{ flex: 1 }}>{t.description}{t.assignee ? <span style={{ color: '#94a3b8' }}> — {t.assignee}</span> : null}{t.deadline ? <span style={{ color: '#94a3b8' }}> ({t.deadline})</span> : null}</span>
+                      <span style={{ flex: 1 }}>{t.description}{t.assignee ? <span style={{ color: '#94a3b8' }}> — {t.assignee}</span> : null}{t.deadline ? <span style={{ color: '#94a3b8' }}> ({fmtDeadline(t.deadline)})</span> : null}</span>
                     </div>
                   ))}
                   {proposed.length > 5 && <div style={{ fontSize: 11.5, color: '#94a3b8' }}>+ {proposed.length - 5} autre(s)…</div>}

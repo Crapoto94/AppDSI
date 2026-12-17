@@ -493,8 +493,8 @@ searchMatricule: async (req, res) => {
         SELECT
           COUNT(*) as total,
           COUNT(DISTINCT matricule) as agents_count,
-          MIN(date_debut) as date_min,
-          MAX(date_fin) as date_max
+          to_char(MIN(date_debut), 'YYYY-MM-DD') as date_min,
+          to_char(MAX(date_fin), 'YYYY-MM-DD') as date_max
         FROM hub_calendrier.demabs
       `);
 

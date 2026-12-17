@@ -2322,7 +2322,7 @@ const MagappAdmin: React.FC = () => {
                           {v.version_number}
                           {v.is_active && <CheckCircle size={14} color="#10b981" />}
                         </h4>
-                        <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{new Date(v.release_date).toLocaleDateString()}</span>
+                        <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{new Date(v.release_date).toLocaleDateString('fr-FR')}</span>
                         <div style={{ marginTop: '8px', fontSize: '0.85rem', color: '#64748b', maxHeight: '40px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }} dangerouslySetInnerHTML={{ __html: v.release_notes_html }}></div>
                         {(v.document_name || v.notified_at) && (
                           <div style={{ marginTop: '6px', fontSize: '0.72rem', color: '#94a3b8', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
@@ -2363,7 +2363,7 @@ const MagappAdmin: React.FC = () => {
                     <tr key={s.id}>
                       <td><strong>{s.app_name}</strong></td>
                       <td>{s.email || 'Utilisateur'}</td>
-                      <td>{new Date(s.subscribed_at).toLocaleDateString()}</td>
+                      <td>{new Date(s.subscribed_at).toLocaleDateString('fr-FR')}</td>
                       <td><button onClick={() => handleDeleteSubscription(s.id)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444' }}><Trash2 size={16} /></button></td>
                     </tr>
                   ))}

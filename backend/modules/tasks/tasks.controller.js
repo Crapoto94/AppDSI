@@ -239,7 +239,7 @@ async function notifyTaskAssignment({ targets, creatorUsername, description, ech
 
     const creatorName = await getUserDisplayName(creatorUsername);
     const esc = (s) => String(s || '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
-    const echStr = echeance ? `<p><strong>Échéance :</strong> ${esc(String(echeance).slice(0, 10))}</p>` : '';
+    const echStr = echeance ? `<p><strong>Échéance :</strong> ${esc(formatDateFr(echeance))}</p>` : '';
     const ctxStr = (contextTitle && contextTitle !== 'Tâche personnelle')
         ? `<p style="color:#64748b;font-size:13px;">Contexte : ${esc(contextTitle)}</p>` : '';
     const baseUrl = await getAppBaseUrl();
