@@ -196,12 +196,25 @@ async function resolveAgentDirectionService(username) {
     }
 }
 
+/** Date ISO (YYYY-MM-DD) → "JJ/MM/AAAA (lundi)". Laisse la valeur brute si invalide. */
+function formatDateFr(value) {
+    const raw = typeof value === 'string' ? value.trim().slice(0, 10) : '';
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return raw || String(value ?? '');
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (Number.isNaN(d.getTime())) return raw;
+    const weekday = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', timeZone: 'UTC' }).format(d);
+    return `${m[3]}/${m[2]}/${m[1]} (${weekday})`;
+}
+
 /** Rend une réponse de champ lisible pour l'insertion dans le contenu du ticket. */
 function formatAnswer(field, value) {
     if (value === null || value === undefined || value === '') return '—';
     switch (field.type) {
         case 'boolean':
             return value === true || value === 'true' ? 'Oui' : 'Non';
+        case 'date':
+            return formatDateFr(value);
         case 'agent':
             return typeof value === 'object' ? `${value.displayName || value.name || ''} (${value.email || ''})` : String(value);
         case 'agent_multi':
@@ -221,7 +234,8 @@ function formatAnswer(field, value) {
         case 'studio_futurs_agent_picker':
             if (typeof value === 'object') {
                 const label = `${value.prenom || ''} ${value.nom || ''}`.trim() || '—';
-                return value.mode === 'manual' ? `${label} (nouvel agent, pas encore dans RH Studio)` : label;
+                const arrival = value.date_arrivee_prevue ? ` — arrivée prévue le ${formatDateFr(value.date_arrivee_prevue)}` : '';
+                return value.mode === 'manual' ? `${label}${arrival} (nouvel agent, pas encore dans RH Studio)` : `${label}${arrival}`;
             }
             return String(value);
         case 'attachment':
