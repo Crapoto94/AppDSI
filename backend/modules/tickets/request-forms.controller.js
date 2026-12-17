@@ -17,6 +17,7 @@ const studioOnboarding = require('../infra/studio-onboarding');
 const mailboxesService = require('../mailboxes/mailboxes.service');
 const tasksController = require('../tasks/tasks.controller');
 const onboardingTaskLabel = require('./services/onboarding-task-label.service');
+const specialFormTasks = require('./services/form-special-tasks.service');
 const { oneBusinessDayBefore, answerDate } = require('../../shared/business-days');
 const { randomUUID } = require('crypto');
 
@@ -861,16 +862,16 @@ module.exports = {
                 try { await notificationService.trigger('ticket.created', { ticket_id: ticketId, user }); }
                 catch (e) { console.error('[request-forms] deferred ticket.created notification failed:', e.message); }
             }
-            if (form.special_action === 'boite_partagee') {
+            const isBoiteForm = form.special_action === 'boite_partagee';
+            if (isBoiteForm) {
                 try { await mailboxesService.createRecord(answers, ticketId, form.id, user); }
                 catch (e) { console.error('[request-forms] createRecord (boite_partagee) failed:', e.message); }
             }
-            // Tâches automatiques : direction (sigle) + nom de l'agent concerné.
-            // Arrivée d'agent : échéance = J-1 ouvré avant l'arrivée.
-            // Autres formulaires : échéance uniquement si une date explicite est
-            // renseignée dans les réponses (sinon aucune).
-            const taskSuffix = await onboardingTaskLabel.suffixForAnswers(answers);
+            // Toutes les tâches automatiques de formulaire portent la direction
+            // (sigle) et le nom de l'agent concerné — pas seulement l'onboarding.
+            const taskSuffix = await onboardingTaskLabel.suffixForAnswers(answers, isBoiteForm ? ['admi'] : []);
             const arrivalDate = isOnboardingForm ? getOnboardingArrivalDate(answers) : null;
+            // Aucune date explicite = aucune échéance (on n'invente rien).
             const defaultTaskEcheance = arrivalDate ? oneBusinessDayBefore(arrivalDate) : formTaskEcheance(answers);
             const arbitrage = await createArbitrageTask(form, ticketId, ticketTitle, taskSuffix, defaultTaskEcheance);
             const formTasks = await createFormTasks(form, ticketId, ticketTitle, answers, {
@@ -878,12 +879,21 @@ module.exports = {
                 suffix: taskSuffix,
             });
 
+            // Tâches dédiées : boîte mail partagée (création + archivage à `datefin`).
+            let specialTasks = null;
+            if (isBoiteForm) {
+                specialTasks = await specialFormTasks.boitePartagee({
+                    answers, ticketId, ticketTitle, suffix: taskSuffix, fallbackGroupId: form.arbitrage_group_id,
+                });
+            }
+
             res.status(201).json({
                 message: 'Demande envoyée',
                 ticket_id: ticketId,
                 ...(onboarding ? { onboarding } : {}),
                 ...(arbitrage ? { arbitrage } : {}),
                 ...(formTasks ? { form_tasks: formTasks } : {}),
+                ...(specialTasks ? { special_tasks: specialTasks } : {}),
             });
         } catch (error) {
             res.status(500).json({ message: 'Erreur lors de l\'envoi de la demande', error: error.message });

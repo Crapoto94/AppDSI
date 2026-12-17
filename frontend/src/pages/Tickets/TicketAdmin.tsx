@@ -4781,7 +4781,7 @@ interface TicketGroup { id: number; name: string; description: string; members: 
 // Cf. backend/modules/tickets/request-forms.controller.js.
 const SPECIAL_ACTION_LABELS: Record<string, string> = {
   onboarding_rhstudio: 'Déclenche un onboarding RH Studio',
-  boite_partagee: 'Alimente le module Boîtes mail partagées',
+  boite_partagee: 'Alimente le module Boîtes mail partagées + tâches création/archivage',
 };
 
 interface CustomGroup {

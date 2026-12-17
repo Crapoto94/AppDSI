@@ -345,7 +345,7 @@ Source : « DOCTRINE GENERALE DOTATIONS.docx » (SharePoint DSI, modifié le 04/
 | **Déclarer un incident** | Ticket incident. « Je suis bloqué » : urgence et priorité 4. « Tout le monde » : impact 4, mention *[INCIDENT GENERAL]* | Vérifier la gravité, catégoriser, fiche 16 si besoin |
 | **Faire une demande — autre** | Ticket demande, texte libre | Qualifier ; renvoyer vers un formulaire s'il en existe un |
 | **Arrivée d'agent** | Ticket, groupe Support et Déploiement, formulaire envoyé au manager | Fiche 1 |
-| **Boîte mail partagée** | Ticket, arbitrage RS et Direction, entrée au référentiel | Fiche 7 |
+| **Boîte mail partagée** | Ticket, arbitrage RS et Direction, entrée au référentiel, tâche de création (+ tâche d'archivage à la `datefin` si renseignée) | Fiche 7 |
 | **Certificat électronique** | Ticket et deux tâches Administratif | Suivre les tâches |
 | **Ligne ou téléphone portable** | Ticket seul | Vérifier le demandeur, arbitrage si haut de gamme, commande (fiche 9) |
 | **Consommables / Prêt** | Module dédié | Suivre dans le module |
