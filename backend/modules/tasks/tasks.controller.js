@@ -4,6 +4,7 @@ const fs = require('fs');
 const { randomUUID } = require('crypto');
 const storage = require('../../shared/storage');
 const onboardingTaskLabel = require('../tickets/services/onboarding-task-label.service');
+const { formatDateFr } = require('../../shared/dates-fr');
 
 let sendMailFn = null;
 const setSendMail = (fn) => { sendMailFn = fn; };
@@ -25,14 +26,18 @@ function onbEscape(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** form : [{ title, items: [{ label, value }] }] — valeurs déjà formatées en texte. */
+/**
+ * form : [{ title, items: [{ label, value }] }] — valeurs déjà formatées en texte.
+ * Les dates poussées par RH Studio arrivent en ISO : elles sont rendues en
+ * « JJ/MM/AAAA (lundi) » pour n'afficher aucune date à la norme ISO à un agent.
+ */
 function renderOnboardingFormBlock(form) {
     const td1 = 'padding:4px 14px 4px 0;font-weight:600;white-space:nowrap;vertical-align:top;';
     const sections = form
         .filter((g) => Array.isArray(g.items) && g.items.length > 0)
         .map((g) => {
             const rows = g.items.map((it) =>
-                `<tr><td style="${td1}">${onbEscape(it.label)}</td><td style="padding:4px 0;white-space:pre-wrap;">${onbEscape(it.value)}</td></tr>`
+                `<tr><td style="${td1}">${onbEscape(it.label)}</td><td style="padding:4px 0;white-space:pre-wrap;">${onbEscape(formatDateFr(it.value))}</td></tr>`
             ).join('');
             const title = g.title ? `<div style="margin:10px 0 2px;font-weight:700;color:#4f46e5;">${onbEscape(g.title)}</div>` : '';
             return `${title}<table style="border-collapse:collapse;">${rows}</table>`;

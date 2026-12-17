@@ -19,6 +19,7 @@ const tasksController = require('../tasks/tasks.controller');
 const onboardingTaskLabel = require('./services/onboarding-task-label.service');
 const specialFormTasks = require('./services/form-special-tasks.service');
 const { oneBusinessDayBefore, answerDate } = require('../../shared/business-days');
+const { formatDateFr, isIsoDate } = require('../../shared/dates-fr');
 const { randomUUID } = require('crypto');
 
 const TICKET_ADMIN_ROLES = ['supervisor', 'admin', 'superadmin'];
@@ -196,17 +197,6 @@ async function resolveAgentDirectionService(username) {
     }
 }
 
-/** Date ISO (YYYY-MM-DD) → "JJ/MM/AAAA (lundi)". Laisse la valeur brute si invalide. */
-function formatDateFr(value) {
-    const raw = typeof value === 'string' ? value.trim().slice(0, 10) : '';
-    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return raw || String(value ?? '');
-    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    if (Number.isNaN(d.getTime())) return raw;
-    const weekday = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', timeZone: 'UTC' }).format(d);
-    return `${m[3]}/${m[2]}/${m[1]} (${weekday})`;
-}
-
 /** Rend une réponse de champ lisible pour l'insertion dans le contenu du ticket. */
 function formatAnswer(field, value) {
     if (value === null || value === undefined || value === '') return '—';
@@ -247,6 +237,10 @@ function formatAnswer(field, value) {
             }
             return String(value);
         default:
+            // Un champ texte/liste peut porter une date (ex. « Date d'arrivée
+            // prévue » paramétrée en texte libre côté form-builder, ou valeur
+            // reprise de RH Studio) : on ne l'affiche jamais en AAAA-MM-JJ.
+            if (typeof value === 'string' && isIsoDate(value)) return formatDateFr(value);
             return String(value);
     }
 }
