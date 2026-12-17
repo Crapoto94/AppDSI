@@ -40,7 +40,10 @@ const ENCADRANT_ROLES = ['dg', 'directeur', 'responsable_service'];
 // alimente hub.shared_mailboxes (module /boites-partagees) — un enregistrement
 // par soumission, mis à jour à la décision d'arbitrage (cf.
 // tasks.controller.js#submitArbitrageDecision).
-const ALLOWED_SPECIAL_ACTIONS = ['onboarding_rhstudio', 'boite_partagee'];
+// 'ligne_mobile' (formulaire "Demande de ligne et/ou téléphone portable") crée
+// une tâche de préparation de la ligne ; détecté aussi par le nom du formulaire
+// pour les formulaires déjà paramétrés sans cette action spéciale.
+const ALLOWED_SPECIAL_ACTIONS = ['onboarding_rhstudio', 'boite_partagee', 'ligne_mobile'];
 
 // Cache en mémoire (15 min) de l'email -> rôle d'encadrant (dg/directeur/
 // responsable_service), pour ne pas relancer la recherche AD/LDAP de
@@ -863,6 +866,11 @@ module.exports = {
                 catch (e) { console.error('[request-forms] deferred ticket.created notification failed:', e.message); }
             }
             const isBoiteForm = form.special_action === 'boite_partagee';
+            // Les formulaires déjà paramétrés sans special_action dédiée sont
+            // reconnus par leur nom (« Demande de ligne et/ou téléphone portable »).
+            const formName = String(form.name || '');
+            const isLigneForm = form.special_action === 'ligne_mobile'
+                || (/ligne/i.test(formName) && /portable/i.test(formName));
             if (isBoiteForm) {
                 try { await mailboxesService.createRecord(answers, ticketId, form.id, user); }
                 catch (e) { console.error('[request-forms] createRecord (boite_partagee) failed:', e.message); }
@@ -879,11 +887,17 @@ module.exports = {
                 suffix: taskSuffix,
             });
 
-            // Tâches dédiées : boîte mail partagée (création + archivage à `datefin`).
+            // Tâches dédiées : boîte mail partagée (création + archivage à
+            // `datefin`) et ligne / téléphone portable (préparation).
             let specialTasks = null;
             if (isBoiteForm) {
                 specialTasks = await specialFormTasks.boitePartagee({
                     answers, ticketId, ticketTitle, suffix: taskSuffix, fallbackGroupId: form.arbitrage_group_id,
+                });
+            } else if (isLigneForm) {
+                specialTasks = await specialFormTasks.ligneMobile({
+                    ticketId, ticketTitle, suffix: taskSuffix,
+                    fallbackGroupId: form.arbitrage_group_id, echeance: defaultTaskEcheance,
                 });
             }
 

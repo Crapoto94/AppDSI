@@ -283,7 +283,7 @@ Source : « DOCTRINE GENERALE DOTATIONS.docx » (SharePoint DSI, modifié le 04/
 
 **Ensuite**
 - Après accord : commande par la procédure des demandes de commandes (devis obligatoire), puis tâche de préparation à Support et Déploiement.
-- Smartphone ou ligne : le formulaire « Demande de ligne et/ou téléphone portable » ne crée **ni arbitrage ni tâche** [A] : à ajouter à la main si nécessaire. [?] (voir A9)
+- Smartphone ou ligne : le formulaire « Demande de ligne et/ou téléphone portable » crée désormais automatiquement une tâche « Préparer la ligne / le téléphone portable - SIGLE - NOM Prénom » [A] (affected au groupe Téléphonie, ou au groupe d'arbitrage du formulaire). L'arbitrage reste à ajouter à la main si nécessaire. [?] (voir A9)
 - Tout achat de solution numérique par un service doit d'abord être validé techniquement par la DSI. [R]
 
 ### Fiche 10 — Consommables et prêt de matériel
@@ -347,7 +347,7 @@ Source : « DOCTRINE GENERALE DOTATIONS.docx » (SharePoint DSI, modifié le 04/
 | **Arrivée d'agent** | Ticket, groupe Support et Déploiement, formulaire envoyé au manager | Fiche 1 |
 | **Boîte mail partagée** | Ticket, arbitrage RS et Direction, entrée au référentiel, tâche de création (+ tâche d'archivage à la `datefin` si renseignée) | Fiche 7 |
 | **Certificat électronique** | Ticket et deux tâches Administratif | Suivre les tâches |
-| **Ligne ou téléphone portable** | Ticket seul | Vérifier le demandeur, arbitrage si haut de gamme, commande (fiche 9) |
+| **Ligne ou téléphone portable** | Ticket + tâche de préparation de la ligne | Vérifier le demandeur, arbitrage si haut de gamme, commande (fiche 9) |
 | **Consommables / Prêt** | Module dédié | Suivre dans le module |
 
 La visibilité de ces entrées et de certains formulaires dépend du paramétrage et du profil de l'utilisateur. Le demandeur peut suivre son ticket, le commenter et le clore depuis le Magasin d'applications. [A]

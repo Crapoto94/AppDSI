@@ -118,4 +118,15 @@ async function boitePartagee({ answers = {}, ticketId, ticketTitle, suffix = '',
     return results;
 }
 
-module.exports = { createAutomaticTask, boitePartagee };
+/** « Demande de ligne et/ou téléphone portable » : préparation de la ligne. */
+async function ligneMobile({ ticketId, ticketTitle, suffix = '', fallbackGroupId = null, echeance = null }) {
+    return [await createAutomaticTask({
+        groupPatterns: ['T_l phone', 'T_l phonie', 'Support et D_ploiement'],
+        fallbackGroupId,
+        description: `Préparer la ligne / le téléphone portable${suffix}`,
+        echeance,
+        ticketId, ticketTitle,
+    })];
+}
+
+module.exports = { createAutomaticTask, boitePartagee, ligneMobile };
