@@ -5,7 +5,12 @@ open-source en WebAssembly. MagApp l'héberge en **statique** et l'ouvre dans un
 
 **Principe : on ne modifie JAMAIS les fichiers de PdfCraft.** Tout est dans le code MagApp (ci-dessous) et pilote
 PdfCraft de l'extérieur. Mettre à jour PdfCraft = remplacer le dossier statique, puis vérifier 4 points de contrôle.
-Version intégrée à ce jour : **0.23.2** (build web `pdfcraft-web-0.23.2.zip`, mise à jour du 18/12/2026 ; 0.20.0 auparavant).
+Version intégrée à ce jour : **0.22.0** (build web `pdfcraft-web-0.22.0.zip`, retour en arrière du 18/12/2026).
+
+> **Ne pas repasser en 0.23.x** tant que le bug amont n'est pas corrigé : depuis la 0.23.0, la version Web
+> n'enregistre plus les exports (Word, Excel, PowerPoint, images…) — message « Couldn't show the file picker:
+> the browser saves through Files::save ». Suivi : storytold/pdfcraft#9345 (bug), #9370 (correctif proposé),
+> #10172. Avant de monter de version, ouvrir un PDF et faire Exporter ▸ Microsoft Word (.docx) (checklist §4).
 
 **Langue : dans MagApp, PdfCraft doit toujours être en français**, quelle que soit la langue du navigateur de l'agent
 (cf. automatisation 2b du §3).
@@ -13,7 +18,7 @@ Version intégrée à ce jour : **0.23.2** (build web `pdfcraft-web-0.23.2.zip`,
 ## 1. Mettre à jour PdfCraft
 
 ```bash
-bash magapp-frontend/scripts/update-pdfcraft.sh 0.23.2     # ou sans argument : dernière version
+bash magapp-frontend/scripts/update-pdfcraft.sh 0.22.0     # ou sans argument : dernière version
 ```
 
 Le script télécharge l'archive officielle, vérifie son SHA256 (`SHA256SUMS.txt`) puis remplace
