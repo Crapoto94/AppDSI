@@ -73,6 +73,7 @@ export default function MailCollector() {
   const [categories, setCategories] = useState<{id: number; name: string}[]>([]);
   const [apps, setApps] = useState<{id: number; name: string}[]>([]);
   const [rulesError, setRulesError] = useState<string | null>(null);
+  const [collectorsError, setCollectorsError] = useState<string | null>(null);
   const [catsError, setCatsError] = useState<string | null>(null);
   const [logs, setLogs] = useState<CollectorLog[]>([]);
   const [selectedTab, setSelectedTab] = useState<'collectors' | 'rules' | 'logs'>('collectors');
@@ -102,11 +103,17 @@ export default function MailCollector() {
 
   const loadCollectors = async () => {
     setLoading(true);
+    setCollectorsError(null);
     try {
       const res = await axios.get('/api/mail-collector', { headers: getHeaders() });
       setCollectors(res.data);
       if (!selectedCollectorId && res.data.length > 0) setSelectedCollectorId(res.data[0].id);
-    } catch (error) { console.error(error); }
+    } catch (error: any) {
+      console.error(error);
+      // Ne pas afficher « Aucune boîte » quand c'est le chargement qui a échoué
+      const d = error?.response?.data;
+      setCollectorsError(`${d?.message || 'Erreur de chargement des collecteurs'}${d?.error ? ` : ${d.error}` : (!d && error?.message ? ` : ${error.message}` : '')}`);
+    }
     finally { setLoading(false); }
   };
 
@@ -475,7 +482,9 @@ export default function MailCollector() {
                 </tr>
               ))}
               {collectors.length === 0 && (
-                <tr><td colSpan={6} style={{ ...s.td, textAlign: 'center', color: '#9ca3af', padding: '40px' }}>Aucune boîte mail configurée</td></tr>
+                collectorsError
+                  ? <tr><td colSpan={6} style={{ ...s.td, textAlign: 'center', color: '#b91c1c', padding: '40px' }}>{collectorsError}</td></tr>
+                  : <tr><td colSpan={6} style={{ ...s.td, textAlign: 'center', color: '#9ca3af', padding: '40px' }}>Aucune boîte mail configurée</td></tr>
               )}
             </tbody>
           </table>

@@ -81,6 +81,14 @@ class MailScheduler {
         const isEnabledLocally = await this.isEnabledLocally(getSqlite(), col.id);
         if (!isEnabledLocally) return;
 
+        // Instance sans O365 configuré (ex. poste de dev branché sur la base de prod) :
+        // ne rien faire, ni log ni mise à jour de last_run. Sinon chaque run « failed » partagé
+        // en base perturbe la collecte de l'instance de prod (incident Hot-Line, déc. 2026).
+        if (col.module !== 'copieurs') {
+          const o365 = await getSqlite().get('SELECT is_enabled, client_id, client_secret, tenant_id FROM o365_settings WHERE id = 1').catch(() => null);
+          if (!o365 || !o365.is_enabled || !o365.client_id || !o365.client_secret || !o365.tenant_id) return;
+        }
+
         console.log(`[MailScheduler] Collecte démarrée: collecteur ${collectorId}`);
         const log = await this.runCollector(col);
         if (log) console.log(`[MailScheduler] Collecte terminée: ${log.emails_imported}/${log.emails_received} importés`);
