@@ -1430,9 +1430,20 @@ function App() {
     // d'emails import\u00E9s tels quels (Outlook/Word ajoutent souvent <base href="...">).
     // Inject\u00E9 via dangerouslySetInnerHTML, un <base> prend effet sur TOUTE la page
     // (pas seulement le fragment) et d\u00E9tourne la r\u00E9solution des liens/appels relatifs.
+    // Les images collées dans un ticket (pièces jointes) sont servies par une route
+    // authentifiée : comme dans le DSI Hub, on ajoute le jeton de l'agent à leur adresse,
+    // sinon le navigateur affiche une image cassée (ex. logo d'une signature de mail).
+    const token = localStorage.getItem('token') || '';
     return decoded
       .replace(/<base\b[^>]*>/gi, '')
-      .replace(/<meta\b(?=[^>]*http-equiv\s*=\s*["']?refresh)[^>]*>/gi, '');
+      .replace(/<meta\b(?=[^>]*http-equiv\s*=\s*["']?refresh)[^>]*>/gi, '')
+      .replace(/(src\s*=\s*["'])((?:https?:\/\/[^"'\/]+)?\/api\/tickets\/\d+\/attachments\/\d+)((?:\?[^"']*)?)(["'])/gi,
+        (m, p1, url, qs, p4) => (/[?&]token=/.test(qs) || !token) ? m
+          : `${p1}${url.replace(/^https?:\/\/[^/]+/, '')}${qs}${qs ? '&' : '?'}token=${encodeURIComponent(token)}${p4}`)
+      .replace(/(?:https?:\/\/[^"'\s)]*?)?\/glpi\/front\/document\.send\.php\?([^"'\s)]*)/gi, (m, qs) => {
+        const docid = new URLSearchParams(String(qs).replace(/&amp;/g, '&')).get('docid');
+        return docid ? `/api/glpi/document/${docid}?token=${encodeURIComponent(token)}` : m;
+      });
   };
 
   const handleToggleSubAlert = async (appId: number, emailAlerts: boolean) => {
@@ -2965,11 +2976,13 @@ function App() {
           background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)',
           zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px'
         }}>
-          <div style={{
-            background: 'white', maxWidth: '1000px', width: '100%', borderRadius: '24px',
+          <div className="magapp-ticket-modal" style={{
+            background: 'white', maxWidth: '1280px', width: '100%', borderRadius: '24px',
             boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', position: 'relative',
             maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden'
           }}>
+            {/* Images des mails (logos, captures) : jamais plus larges que leur colonne */}
+            <style>{'.magapp-ticket-modal img{max-width:100%;height:auto}'}</style>
             <button
               onClick={() => { setShowTicketDetail(false); setSelectedTicketData(null); }}
               style={{ position: 'absolute', top: '20px', right: '20px', background: '#f1f5f9', border: 'none', cursor: 'pointer', color: '#64748b', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}
