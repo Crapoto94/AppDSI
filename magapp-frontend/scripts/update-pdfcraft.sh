@@ -25,4 +25,10 @@ SRC=$(find "$TMP/x" -name index.html -maxdepth 2 -exec dirname {} \; | head -1)
 rm -rf public/pdfcraft && mkdir -p public/pdfcraft
 cp -r "$SRC"/. public/pdfcraft/
 rm -f public/pdfcraft/README.md public/pdfcraft/HOSTING.md public/pdfcraft/.htaccess public/pdfcraft/_headers
+# GitHub refuse les fichiers de plus de 100 Mo (le moteur .wasm de la 0.23.2 fait ~117 Mo) : les gros
+# fichiers sont stockés compressés (.gz, octets identiques une fois décompressés : empreintes SRI intactes)
+# et décompressés par le Dockerfile au moment du build.
+find public/pdfcraft -type f -size +90M | while read -r f; do
+  gzip -9 -n -f "$f" && echo "Compressé pour git : $f.gz"
+done
 echo "public/pdfcraft/ mis à jour en $VER. Étape suivante : checklist du §4 de docs/PDFCRAFT-INTEGRATION.md"

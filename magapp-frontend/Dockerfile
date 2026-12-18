@@ -7,6 +7,8 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+# PdfCraft : gros fichiers stockés compressés dans git (> 100 Mo refusés par GitHub), cf. scripts/update-pdfcraft.sh
+RUN find public/pdfcraft -name '*.gz' -exec gunzip -f {} +
 RUN npm run build
 
 FROM nginx:alpine

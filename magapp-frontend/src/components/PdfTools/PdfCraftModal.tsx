@@ -20,12 +20,22 @@ interface PdfCraftModalProps {
 function dismissCommunityBanner(frame: HTMLIFrameElement | null, author?: string) {
   let tries = 0;
   let authorSet = !author;
+  let languageSet = false;
   const timer = window.setInterval(async () => {
     tries += 1;
     if (tries > 60) { window.clearInterval(timer); return; }
     try {
       const api = (frame?.contentWindow as any)?.pdfcraft;
       if (!api || typeof api.request !== 'function') return;
+      // Interface toujours en français dans MagApp (sans cela PdfCraft suit la langue du navigateur).
+      // Réglage « language » des Préférences ; le format de valeur attendu n'étant pas documenté,
+      // on essaie les écritures usuelles et on s'arrête à la première acceptée.
+      if (!languageSet) {
+        languageSet = true;
+        for (const value of ['fr', 'fr-FR', 'French', 'Français']) {
+          try { await api.request('ui.set', { key: 'language', value }); break; } catch { /* valeur suivante */ }
+        }
+      }
       // Nom porté par les nouveaux commentaires = agent connecté à MagApp.
       if (!authorSet) {
         await api.request('ui.set', { key: 'author', value: author });

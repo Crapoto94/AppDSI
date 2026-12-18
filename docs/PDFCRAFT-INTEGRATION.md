@@ -5,17 +5,26 @@ open-source en WebAssembly. MagApp l'héberge en **statique** et l'ouvre dans un
 
 **Principe : on ne modifie JAMAIS les fichiers de PdfCraft.** Tout est dans le code MagApp (ci-dessous) et pilote
 PdfCraft de l'extérieur. Mettre à jour PdfCraft = remplacer le dossier statique, puis vérifier 4 points de contrôle.
-Version intégrée à ce jour : **0.20.0** (build web `pdfcraft-web-0.20.0.zip`).
+Version intégrée à ce jour : **0.23.2** (build web `pdfcraft-web-0.23.2.zip`, mise à jour du 18/12/2026 ; 0.20.0 auparavant).
+
+**Langue : dans MagApp, PdfCraft doit toujours être en français**, quelle que soit la langue du navigateur de l'agent
+(cf. automatisation 2b du §3).
 
 ## 1. Mettre à jour PdfCraft
 
 ```bash
-bash magapp-frontend/scripts/update-pdfcraft.sh 0.21.0     # ou sans argument : dernière version
+bash magapp-frontend/scripts/update-pdfcraft.sh 0.23.2     # ou sans argument : dernière version
 ```
 
 Le script télécharge l'archive officielle, vérifie son SHA256 (`SHA256SUMS.txt`) puis remplace
 `magapp-frontend/public/pdfcraft/`. Ensuite : `cd magapp-frontend && npm run build`, ouvrir « Modifier un PDF »
-et dérouler la **checklist du §4**. (Le dossier fait ~72 Mo dont un .wasm de ~59 Mo.)
+et dérouler la **checklist du §4**. (En 0.23.2 le dossier fait ~130 Mo, dont un .wasm de ~117 Mo.)
+
+**Fichiers de plus de 100 Mo** : GitHub les refuse. Le script compresse donc tout fichier de plus de 90 Mo en `.gz`
+(`gzip -9 -n`). Une fois décompressés, les octets sont identiques, donc les empreintes SRI de `index.html` restent valides.
+Le `Dockerfile` de MagApp les décompresse avant `npm run build`. En 0.23.2, seul
+`pdfcraft-web-4f567adfec4b02d7_bg.wasm` est concerné (117 Mo, soit 37 Mo compressé). En dev local (`npm run dev`), il faut le
+décompresser à la main (`gunzip -k`) pour utiliser « Modifier un PDF ».
 
 ## 2. Ce que MagApp ajoute (tout est à refaire si le code MagApp est perdu)
 
@@ -47,6 +56,9 @@ de `PdfCraftModal.tsx`, exécutée par polling (500 ms, 30 s max) après le `onL
 2. **Nom des nouveaux commentaires = agent MagApp** : `pdfcraft.request('ui.set', {key:'author', value:<displayName>})`.
    (`?author=` dans l'URL n'a aucun effet hors mode `?host=parent`, qui change la gestion des fichiers : ne pas l'utiliser.)
    Le nom « bel.le inconnu.e » (utilisateur non identifié) n'est pas transmis.
+2b. **Interface en français** : `pdfcraft.request('ui.set', {key:'language', value})`. On essaie `fr`, `fr-FR`, `French`
+   puis `Français`, et on s'arrête à la première valeur acceptée. La clé `language` figure parmi les Préférences
+   enregistrées de la 0.23.2, mais le format de sa valeur n'est pas documenté : à vérifier (checklist §4, point 3b).
 3. **« Mon assistant IA »** : l'« Assistant IA » de PdfCraft (commandes `ai.summary`, `ai.ask`, `ai.translate`) affiche
    « nécessite un fournisseur d'IA (désactivé par défaut) » et n'expose aucun réglage de fournisseur dans la 0.20.0.
    MagApp fournit donc son propre panneau (§2 lignes 3 et 6) : l'agent choisit un PDF, le backend extrait le texte
@@ -73,6 +85,9 @@ de `PdfCraftModal.tsx`, exécutée par polling (500 ms, 30 s max) après le `onL
 2. Ouvrir « Modifier un PDF » : **le bandeau communauté disparaît** seul. Sinon, ouvrir la console de l'iframe et
    inspecter `await pdfcraft.uiInspect({})` : si le libellé/rect du bouton Discord ou l'ordre « croix puis boutons »
    ont changé, adapter `dismissCommunityBanner()`.
+3b. Avec un navigateur réglé en anglais, l'interface de PdfCraft doit s'afficher **en français**. Sinon, regarder la valeur
+   de `language` dans `JSON.parse(localStorage.pdfcraft)` après avoir choisi Français à la main dans les Préférences, et
+   l'utiliser dans `dismissCommunityBanner()`.
 3. Préférences ▸ Commentaire ▸ « Nom sur les nouveaux commentaires » = nom de l'agent. Si `ui.set` refuse la clé
    `author`, regarder `Object.keys(JSON.parse(localStorage.pdfcraft))` (réglages persistés) pour le nouveau nom.
 4. Vérifier si l'« Assistant IA » interne gère maintenant un fournisseur (Préférences, panneau Assistant IA) ; sinon
