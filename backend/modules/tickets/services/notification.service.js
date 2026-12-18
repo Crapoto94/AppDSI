@@ -1,5 +1,13 @@
 const { pgDb, getSqlite } = require('../../../shared/database');
-const { getAppBaseUrl, getAppBaseUrlSync } = require('../../../shared/app_url');
+const { getAppBaseUrl, getAppBaseUrlSync, getMagappBaseUrl } = require('../../../shared/app_url');
+
+// Les demandeurs suivent leurs tickets dans MagApp (le DSI Hub est réservé à la DSI).
+async function magappBase() {
+    let base = '';
+    try { base = await getMagappBaseUrl(); } catch (e) { /* repli */ }
+    if (!base || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(base)) base = 'https://magapp.ivry.local';
+    return String(base).replace(/\/+$/, '');
+}
 
 module.exports = {
     async trigger(event, context) {
@@ -66,6 +74,8 @@ module.exports = {
                 // URL publique résolue une seule fois par lot : `{{app_url}}` doit
                 // pointer sur le domaine de prod, jamais sur localhost.
                 const app_url = await getAppBaseUrl();
+                const magapp_url = await magappBase();
+                const recipient_type = trigger.recipient_type;
                 for (const recipient of recipients) {
                     if (!recipient.email) continue;
                     if (skipRequester && requesterEmails.has(String(recipient.email).toLowerCase())) continue;
@@ -73,9 +83,9 @@ module.exports = {
                     // Tickets ouverts depuis le DSI Hub, MagApp ou le chat : le demandeur a déjà
                     // vu sa demande à l'écran, on lui envoie un accusé simple (pas de rappel du contenu).
                     let bodyHtml = (event === 'ticket.created' && trigger.recipient_type === 'requester' && this.isAppSource(ticket.source))
-                        ? this.simpleCreatedBody({ ticket, recipient, app_url })
-                        : this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
-                    const subject = this.fillTemplate(trigger.subject, { ...context, ticket, recipient, app_url });
+                        ? this.simpleCreatedBody({ ticket, recipient, magapp_url })
+                        : this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url, magapp_url, recipient_type });
+                    const subject = this.fillTemplate(trigger.subject, { ...context, ticket, recipient, app_url, magapp_url, recipient_type });
 
                     const dup = await pgDb.get(`
                         SELECT id FROM hub_tickets.notification_queue
@@ -183,13 +193,20 @@ module.exports = {
         return ['hub', 'magapp', 'live'].includes(String(source || '').trim().toLowerCase());
     },
 
-    simpleCreatedBody({ ticket, recipient, app_url }) {
+    simpleCreatedBody({ ticket, recipient, magapp_url }) {
         const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const id = ticket?.glpi_id;
-        return `<h2 style="margin:0 0 16px 0;font-size:20px;line-height:1.35;color:#1e293b">Ticket #${id} — ${esc(ticket?.title)}</h2>
+        const isIncident = String(ticket?.type) === '1';
+        const kind = isIncident ? 'incident' : 'demande';
+        const badge = isIncident
+            ? '<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:700">Incident</span>'
+            : '<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px;font-weight:700">Demande</span>';
+        return `<p style="margin:0 0 8px 0">${badge}</p>
+<h2 style="margin:0 0 16px 0;font-size:20px;line-height:1.35;color:#1e293b">${esc(ticket?.title)}</h2>
 <p style="margin:0 0 12px 0">Bonjour ${esc(recipient?.name || 'Utilisateur')},</p>
-<p style="margin:0 0 20px 0">Votre demande a bien été enregistrée sous le numéro <strong>#${id}</strong>.</p>
-<p style="margin:0"><a href="${app_url}/tickets/${id}" style="display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600">Suivre ma demande</a></p>`;
+<p style="margin:0 0 12px 0">Votre ${kind} a bien été ${isIncident ? 'enregistré' : 'enregistrée'} sous le numéro <strong>#${id}</strong>.</p>
+<p style="margin:0 0 20px 0">Nos équipes en ont pris connaissance et reviennent vers vous rapidement.</p>
+<p style="margin:0"><a href="${magapp_url}/?ticket=${id}" style="display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600">${isIncident ? 'Suivre mon incident' : 'Suivre ma demande'}</a></p>`;
     },
 
     fillTemplate(template, context) {
@@ -217,6 +234,11 @@ module.exports = {
             comment_content: comment?.content || '',
             reopened_by: user?.displayName || user?.username || '',
             reply_url: context.reply_url || '',
+            magapp_url: context.magapp_url || '',
+            // Lien « voir le ticket » : MagApp pour le demandeur, DSI Hub pour la DSI.
+            ticket_url: (context.recipient_type === 'requester' && context.magapp_url)
+                ? `${context.magapp_url}/?ticket=${ticket?.glpi_id || context.ticket_id}`
+                : `${context.app_url || getAppBaseUrlSync()}/tickets/${ticket?.glpi_id || context.ticket_id}`,
         };
 
         let result = template;

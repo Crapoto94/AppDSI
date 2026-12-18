@@ -1311,6 +1311,27 @@ function App() {
     }
   };
 
+  // Lien des mails de tickets : `/?ticket=<n°>` ouvre directement la fiche du ticket. On mémorise
+  // le numéro (la connexion peut recharger la page ou passer par le SSO) et on l'ouvre une fois identifié.
+  const [ticketDeepLink, setTicketDeepLink] = useState<number | null>(() => {
+    try {
+      const fromUrl = parseInt(new URLSearchParams(window.location.search).get('ticket') || '', 10);
+      if (Number.isFinite(fromUrl) && fromUrl > 0) { sessionStorage.setItem('magapp_pending_ticket', String(fromUrl)); return fromUrl; }
+      const stored = parseInt(sessionStorage.getItem('magapp_pending_ticket') || '', 10);
+      return Number.isFinite(stored) && stored > 0 ? stored : null;
+    } catch { return null; }
+  });
+  useEffect(() => {
+    if (!ticketDeepLink || !windowLogin) return;
+    try { sessionStorage.removeItem('magapp_pending_ticket'); } catch { /* ignore */ }
+    if (window.location.search.includes('ticket=')) {
+      try { window.history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ }
+    }
+    const id = ticketDeepLink;
+    setTicketDeepLink(null);
+    openTicketFromDemande(id);
+  }, [ticketDeepLink, windowLogin]);
+
   const handleCloseTicketFromDetail = async () => {
     const ticketId = selectedTicketData?.id || selectedTicketData?.glpi_id;
     if (!ticketId) return;
