@@ -399,6 +399,7 @@ class MailCollectorService {
       comments_added: 0,
       attachments_processed: 0,
       errors: [],
+      failed_received_at: [],
       status: 'success'
     };
 
@@ -406,8 +407,10 @@ class MailCollectorService {
       let allEmails = [];
       // Filtre côté API : ne récupère que les emails depuis le dernier run (ou tout si premier run).
       // $orderby garanti + $filter délégué à Graph → plus aucun risque d'arrêt prématuré de pagination.
-      const filterDate = collector.last_run
-        ? new Date(collector.last_run).toISOString()
+      // collector.since_override : reprise manuelle depuis une date (POST /:id/run { since }).
+      const sinceRef = collector.since_override || collector.last_run;
+      const filterDate = sinceRef
+        ? new Date(sinceRef).toISOString()
         : '1970-01-01T00:00:00Z';
 
       const baseParams = {
@@ -568,7 +571,12 @@ class MailCollectorService {
                   [ticketId, msgId, null, this.extractFromEmail(email).email, email.receivedDateTime]
                 );
                 mappingInserted = mappingResult.changes > 0;
-              } else { throw e; }
+              } else {
+                // Mapping impossible : supprimer le ticket créé pour qu'une nouvelle tentative
+                // (l'email est réessayé au run suivant) ne produise pas de doublon.
+                await pgDb.run('DELETE FROM hub_tickets.tickets WHERE glpi_id = ?', [ticketId]).catch(() => {});
+                throw e;
+              }
             }
             if (!mappingInserted) {
               // Un autre collecteur a déjà traité cet email → supprimer le ticket orphelin
@@ -601,6 +609,7 @@ class MailCollectorService {
           console.error('Erreur traitement email:', e.message);
           log.emails_failed++;
           log.errors.push(`Email ${email.subject}: ${e.message}`);
+          if (email.receivedDateTime) log.failed_received_at.push(email.receivedDateTime);
           if (log.status === 'success') log.status = 'partial_error';
         }
       }
@@ -788,9 +797,15 @@ class MailCollectorService {
     }
   }
 
-  static async performCollection(collectorId) {
+  static async performCollection(collectorId, options = {}) {
     const collector = await pgDb.get('SELECT * FROM hub_tickets.mail_collectors WHERE id = ?', [collectorId]);
     if (!collector) return null;
+    // Reprise manuelle : rescanner depuis une date donnée au lieu de last_run
+    if (options.since) {
+      const d = new Date(options.since);
+      if (isNaN(d.getTime())) throw new Error(`Date de reprise invalide : ${options.since}`);
+      collector.since_override = d.toISOString();
+    }
     if (!(await localEnabled.isEnabledLocally(getSqlite(), collectorId))) {
       return null;
     }
@@ -863,13 +878,35 @@ class MailCollectorService {
     // constatée en prod le 16/09/2026 — cf. ticket 45115 ressaisi manuellement).
     // Cette marge est sans risque : les emails déjà importés sont ignorés via la
     // déduplication par internetMessageId (ticket_email_mapping) juste au-dessus.
+    //
+    // Ne jamais faire sortir de la fenêtre un email non traité :
+    //  - run en échec (token, réseau, throttling Graph…) → last_run inchangé, le prochain run
+    //    reprend depuis le même point ;
+    //  - emails en échec dans collectMailbox → last_run reculé au plus ancien d'entre eux pour
+    //    qu'ils soient réessayés (sinon perte silencieuse : mails restés en boîte sans ticket,
+    //    constaté sur Hot-Line semaine du 14/12/2026).
     const LAST_RUN_SAFETY_BUFFER_MS = 5 * 60 * 1000;
     const now = new Date();
     const nextRun = this.getNextRunTime(collector.frequency, now);
-    const safeLastRun = new Date(now.getTime() - LAST_RUN_SAFETY_BUFFER_MS);
+    const prevLastRun = collector.last_run ? new Date(collector.last_run) : null;
+    let newLastRun = new Date(now.getTime() - LAST_RUN_SAFETY_BUFFER_MS);
+    // Un email en échec depuis plus de 7 jours n'empêche plus le curseur d'avancer
+    // (évite de bloquer la fenêtre indéfiniment sur un email définitivement illisible).
+    const RETRY_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+    const failedTimes = (log.failed_received_at || [])
+      .map(d => new Date(d).getTime())
+      .filter(t => !isNaN(t) && now.getTime() - t < RETRY_MAX_AGE_MS);
+    if (failedTimes.length) {
+      const oldestFailed = new Date(Math.min(...failedTimes) - 1000);
+      if (oldestFailed < newLastRun) newLastRun = oldestFailed;
+    }
+    // Reprise manuelle : ne jamais faire avancer le curseur au-delà de l'ancien last_run
+    // (une date « since » plus récente que last_run sauterait sinon des mails).
+    if (options.since && prevLastRun && prevLastRun < newLastRun) newLastRun = prevLastRun;
+    if (log.status === 'failed') newLastRun = prevLastRun; // ne pas avancer
     await pgDb.run(
       'UPDATE hub_tickets.mail_collectors SET last_run = ?, next_run = ?, updated_at = NOW() WHERE id = ?',
-      [safeLastRun.toISOString(), nextRun.toISOString(), collectorId]
+      [newLastRun ? newLastRun.toISOString() : null, nextRun.toISOString(), collectorId]
     );
 
     return log;

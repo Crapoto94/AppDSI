@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import axios from 'axios';
-import { ChevronLeft, ChevronRight, Play, Edit2, Trash2, ToggleLeft, ToggleRight, Plus, AlertCircle, CheckCircle, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Play, Edit2, Trash2, ToggleLeft, ToggleRight, Plus, AlertCircle, CheckCircle, Clock, RotateCcw } from 'lucide-react';
 
 interface MailCollector {
   id: number;
@@ -188,10 +188,10 @@ export default function MailCollector() {
     }
   };
 
-  const runCollector = async (id: number) => {
+  const runCollector = async (id: number, since?: string) => {
     try {
-      const res = await axios.post(`/api/mail-collector/${id}/run`, {}, { headers: getHeaders() });
-      alert(`Collecte exécutée: ${res.data.log.emails_imported}/${res.data.log.emails_received} importés`);
+      const res = await axios.post(`/api/mail-collector/${id}/run`, since ? { since } : {}, { headers: getHeaders() });
+      alert(`Collecte exécutée${since ? ` depuis le ${new Date(since).toLocaleString('fr-FR')}` : ''}: ${res.data.log.emails_imported}/${res.data.log.emails_received} importés`);
       loadCollectors();
       if (selectedTab === 'logs' && selectedCollectorId === id) loadLogs(id);
     } catch (error: any) {
@@ -201,6 +201,17 @@ export default function MailCollector() {
       if (errorData?.error) msg += '\n\nErreur: ' + errorData.error;
       alert('Erreur collecte:\n' + msg);
     }
+  };
+
+  // Reprise : rescanne la boîte depuis une date (mails restés sans ticket après un incident).
+  const rescanCollector = (id: number) => {
+    const d = new Date(); d.setDate(d.getDate() - 7);
+    const def = d.toISOString().slice(0, 10);
+    const input = prompt('Reprendre la collecte depuis le (AAAA-MM-JJ) :\nLes mails déjà importés sont ignorés.', def);
+    if (!input) return;
+    const since = new Date(`${input.trim()}T00:00:00`);
+    if (isNaN(since.getTime())) { alert('Date invalide'); return; }
+    runCollector(id, since.toISOString());
   };
 
   const toggleCollector = async (id: number, enabled: boolean) => {
@@ -450,6 +461,9 @@ export default function MailCollector() {
                     </button>
                     <button style={{ ...s.btn('primary'), padding: '6px 10px', fontSize: '12px' }} onClick={() => runCollector(c.id)} title="Lancer la collecte">
                       <Play size={16} />
+                    </button>
+                    <button style={{ ...s.btn('secondary'), padding: '6px 10px', fontSize: '12px' }} onClick={() => rescanCollector(c.id)} title="Reprendre la collecte depuis une date (mails non importés)">
+                      <RotateCcw size={16} />
                     </button>
                     <button style={{ ...s.btn('secondary'), padding: '6px 10px', fontSize: '12px' }} onClick={() => { setSelectedCollectorId(c.id); setSelectedTab('logs'); }} title="Voir les logs">
                       📊

@@ -138,7 +138,19 @@ module.exports = {
       if (!isEnabledLocally) return res.status(400).json({ message: 'Collecteur désactivé' });
 
       const module = collector.module || 'tickets';
-      const log = await MailCollectorService.performCollection(collectorId);
+      // Reprise manuelle depuis une date (admin) : rescanne la boîte depuis `since` ;
+      // les mails déjà importés sont ignorés (déduplication par internetMessageId).
+      const since = req.body?.since || null;
+      if (since) {
+        const role = req.user?.role;
+        if (role !== 'admin' && role !== 'superadmin') {
+          return res.status(403).json({ message: 'Reprise depuis une date réservée aux administrateurs' });
+        }
+        if (isNaN(new Date(since).getTime())) {
+          return res.status(400).json({ message: `Date de reprise invalide : ${since}` });
+        }
+      }
+      const log = await MailCollectorService.performCollection(collectorId, { since });
 
       if (log && log.status === 'failed') {
         logMouchard(`Collecte manuelle échouée: collecteur ${collectorId} (module ${module})`);
@@ -149,7 +161,7 @@ module.exports = {
         });
       }
 
-      logMouchard(`Collecte manuelle exécutée: collecteur ${collectorId} (module ${module}), ${log.emails_imported || 0}/${log.emails_received || 0} importés`);
+      logMouchard(`Collecte manuelle exécutée: collecteur ${collectorId} (module ${module})${since ? ` depuis ${since}` : ''}, ${log.emails_imported || 0}/${log.emails_received || 0} importés`);
       res.json({ message: 'Collecte exécutée', log });
     } catch (error) {
       console.error('[MAIL COLLECTOR] runNow error:', error);
