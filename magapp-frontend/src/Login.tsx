@@ -7,7 +7,7 @@ interface LoginProps {
   isAutoLogging: boolean;
 }
 
-const Login: React.FC<LoginProps> = () => {
+const Login: React.FC<LoginProps> = ({ isAutoLogging }) => {
   const [username, setUsername] = useState(() => {
     try {
       const saved = localStorage.getItem('magapp_user');
@@ -63,6 +63,9 @@ const Login: React.FC<LoginProps> = () => {
         localStorage.setItem('user', JSON.stringify(user));
       }
 
+      // Connexion réussie depuis la mire : la connexion Windows automatique reprend aux prochaines visites
+      localStorage.removeItem('magapp_sso_off');
+
       // Recharger l'application pour passer à l'écran principal
       window.location.reload();
     } catch (err: any) {
@@ -73,6 +76,30 @@ const Login: React.FC<LoginProps> = () => {
     }
   };
 
+  // Connexion Windows (NTLM) : relance volontaire depuis la mire (après une déconnexion, par exemple).
+  const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
+  const retryWindowsLogin = () => {
+    localStorage.removeItem('magapp_sso_off');
+    sessionStorage.removeItem('magapp_sso_tried');
+    window.location.replace(window.location.origin + '/');
+  };
+
+  if (isAutoLogging) {
+    return (
+      <div className="login-screen">
+        <div className="login-card" style={{ textAlign: 'center' }}>
+          <div className="login-header">
+            <img src={logoDsiHub} alt="Logo DSI Hub" className="login-logo" />
+            <h1>Magasin d'Applications</h1>
+            <p className="login-subtitle" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Loader2 size={18} className="spinner-small" /> Connexion avec votre session Windows…
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="login-screen">
       <div className="login-card">
@@ -80,6 +107,12 @@ const Login: React.FC<LoginProps> = () => {
           <img src={logoDsiHub} alt="Logo DSI Hub" className="login-logo" />
           <h1>Magasin d'Applications</h1>
           <p className="login-subtitle">Connectez-vous avec vos identifiants de session Windows (AD)</p>
+          {isWindows && (
+            <button type="button" onClick={retryWindowsLogin}
+              style={{ marginTop: 10, padding: '8px 14px', border: '1px solid #cbd5e1', borderRadius: 10, background: '#f8fafc', color: '#1e3a8a', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer' }}>
+              Me connecter avec ma session Windows
+            </button>
+          )}
         </div>
 
         <form onSubmit={handleLogin} className="login-form">

@@ -4792,6 +4792,165 @@ app.post('/api/auth/magapp-reunions-access', authenticateJWT, async (req, res) =
     }
 });
 
+// ─── Connexion Windows automatique au MagApp (NTLM) ─────────────────────────
+// Sur un poste Windows, MagApp envoie l'agent sur GET /api/auth/magapp-ntlm, joint EN DIRECT sur le backend
+// (http://docker-apps.ivry.local:3001) : NTLM identifie la connexion TCP, il ne traverse pas les relais
+// (proxy openresty de magapp.ivry.local, nginx du MagApp) qui ne gardent pas la même connexion — cause de
+// l'abandon d'avril 2026. Le contrôleur de domaine valide l'échange (express-ntlm, relais LDAP). En cas de
+// succès, l'agent revient sur le MagApp avec un code à usage unique (60 s), échangé contre une session par
+// POST /api/auth/magapp-sso. Sans NTLM (poste Linux, navigateur qui refuse, agent inconnu de l'AD), retour
+// sur le MagApp avec ?sso=echec : la mire de connexion s'affiche. Kerberos viendra plus tard.
+const MAGAPP_SSO_CODES = new Map(); // code → { username, adUser, exp }
+const MAGAPP_SSO_DEFAULT_URL = 'http://docker-apps.ivry.local:3001';
+
+async function magappSsoSetting(key) {
+    try {
+        const row = await db.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', [key]);
+        return row && row.setting_value != null ? String(row.setting_value).trim() : '';
+    } catch { return ''; }
+}
+
+// Adresse de retour : uniquement le MagApp (adresse publique) ou un MagApp de développement local.
+async function magappSsoReturnUrl(raw) {
+    const { getMagappBaseUrl } = require('./shared/app_url');
+    const base = await getMagappBaseUrl();
+    try {
+        const u = new URL(String(raw || ''));
+        const allowed = new Set([new URL(base).origin, 'http://localhost:5174', 'http://127.0.0.1:5174']);
+        if (allowed.has(u.origin)) return `${u.origin}/`;
+    } catch { /* repli */ }
+    return `${base.replace(/\/+$/, '')}/`;
+}
+
+function magappSsoBounce(res, url) {
+    const safe = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${safe}"><title>Magasin d'applications</title><p>Redirection vers le <a href="${safe}">magasin d'applications</a>…</p><script>location.replace(${JSON.stringify(url)})</script>`);
+}
+
+let magappNtlmMiddleware = null;
+async function getMagappNtlmMiddleware() {
+    if (magappNtlmMiddleware) return magappNtlmMiddleware;
+    const ntlm = require('express-ntlm');
+    const adSettings = await db.get('SELECT * FROM ad_settings WHERE id = 1');
+    if (!adSettings || !adSettings.is_enabled || !adSettings.host) return null;
+    const dc = (await magappSsoSetting('magapp_sso_domaincontroller')) || `ldap://${adSettings.host}:${adSettings.port || 389}`;
+    const echec = (raison) => async (req, res) => {
+        console.warn(`[MagApp NTLM] échec (${raison}) depuis ${req.ip}`);
+        const retour = await magappSsoReturnUrl(req.query.retour);
+        res.setHeader('Connection', 'close');
+        magappSsoBounce(res, `${retour}?sso=echec`);
+    };
+    magappNtlmMiddleware = ntlm({
+        domain: (await magappSsoSetting('magapp_sso_domain')) || 'IVRY',
+        domaincontroller: dc,
+        // Pas d'en-tête NTLM : 401 + « WWW-Authenticate: NTLM ». Un navigateur Windows répond seul ; les autres
+        // affichent le corps de la réponse, qui renvoie au MagApp (mire de connexion).
+        unauthorized: async (req, res) => {
+            const retour = await magappSsoReturnUrl(req.query.retour);
+            res.statusCode = 401;
+            res.setHeader('WWW-Authenticate', 'NTLM');
+            magappSsoBounce(res, `${retour}?sso=echec`);
+        },
+        forbidden: echec('refusé par le contrôleur de domaine'),
+        badrequest: echec('requête NTLM invalide'),
+        internalservererror: echec('contrôleur de domaine injoignable'),
+    });
+    return magappNtlmMiddleware;
+}
+
+app.get('/api/auth/magapp-sso-config', async (req, res) => {
+    const off = (await magappSsoSetting('magapp_sso_enabled')) === '0';
+    const host = String(req.get('x-forwarded-host') || req.get('host') || '');
+    const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
+    const url = (await magappSsoSetting('magapp_sso_url')) || (local ? 'http://localhost:3001' : MAGAPP_SSO_DEFAULT_URL);
+    res.json({ enabled: !off, url: url.replace(/\/+$/, '') });
+});
+
+app.get('/api/auth/magapp-ntlm', async (req, res, next) => {
+    try {
+        const mw = await getMagappNtlmMiddleware();
+        if (!mw) return magappSsoBounce(res, `${await magappSsoReturnUrl(req.query.retour)}?sso=echec`);
+        mw(req, res, next);
+    } catch (e) {
+        console.error('[MagApp NTLM]', e.message);
+        magappSsoBounce(res, `${await magappSsoReturnUrl(req.query.retour)}?sso=echec`);
+    }
+}, async (req, res) => {
+    const retour = await magappSsoReturnUrl(req.query.retour);
+    try {
+        const login = String(req.ntlm?.UserName || '').trim().toLowerCase();
+        if (!login || !req.ntlm?.Authenticated) return magappSsoBounce(res, `${retour}?sso=echec`);
+        const adSettings = await db.get('SELECT * FROM ad_settings WHERE id = 1');
+        const info = adSettings ? await getADUserInfo(login, adSettings) : null;
+        if (!info) {
+            console.warn(`[MagApp NTLM] ${login} authentifié mais introuvable dans l'AD`);
+            return magappSsoBounce(res, `${retour}?sso=echec`);
+        }
+        const adUser = { displayName: info.displayName, email: info.mail || '', company: info.company || '', department: info.department || '' };
+        const code = require('crypto').randomBytes(32).toString('base64url');
+        const now = Date.now();
+        for (const [k, v] of MAGAPP_SSO_CODES) if (v.exp < now) MAGAPP_SSO_CODES.delete(k);
+        MAGAPP_SSO_CODES.set(code, { username: login, adUser, exp: now + 60000 });
+        console.log(`[MagApp NTLM] ${login} reconnu (${req.ntlm.DomainName || '?'} / ${req.ntlm.Workstation || '?'})`);
+        magappSsoBounce(res, `${retour}?sso=${encodeURIComponent(code)}`);
+    } catch (e) {
+        console.error('[MagApp NTLM] après identification :', e.message);
+        magappSsoBounce(res, `${retour}?sso=echec`);
+    }
+});
+
+// Échange du code à usage unique contre une session MagApp (mêmes règles que la connexion AD du MagApp).
+app.post('/api/auth/magapp-sso', async (req, res) => {
+    const code = String(req.body?.code || '');
+    const entry = MAGAPP_SSO_CODES.get(code);
+    MAGAPP_SSO_CODES.delete(code);
+    if (!entry || entry.exp < Date.now()) return res.status(401).json({ message: 'Connexion Windows expirée : reconnectez-vous.' });
+    const { username, adUser } = entry;
+    try {
+        const user = await db.get('SELECT * FROM users WHERE username = ?', [username]);
+        let magappUser = null;
+        if (user) {
+            try {
+                await pool.query(
+                    'INSERT INTO magapp.users (username, role, is_approved, email, service_code, service_complement) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (username) DO UPDATE SET service_code = EXCLUDED.service_code, service_complement = EXCLUDED.service_complement',
+                    [username, user.role || 'user', user.is_approved || 0, user.email || null, user.service_code || adUser.company || null, user.service_complement || adUser.department || null]
+                );
+            } catch (pgErr) { console.error('[MagApp SSO sync]', pgErr.message); }
+        } else {
+            const r = await pool.query(
+                `INSERT INTO magapp.users (username, role, is_approved, displayName, email, service_code, service_complement)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (username) DO UPDATE SET
+                   service_code = COALESCE(EXCLUDED.service_code, magapp.users.service_code),
+                   service_complement = COALESCE(EXCLUDED.service_complement, magapp.users.service_complement)
+                 RETURNING *`,
+                [username, 'user', 1, adUser.displayName || null, adUser.email || null, adUser.company || null, adUser.department || null]
+            );
+            magappUser = r.rows[0] || { username, role: 'user', is_approved: 1, email: adUser.email || null, service_code: adUser.company || null, service_complement: adUser.department || null };
+        }
+        const u = user || magappUser;
+        const source = user ? 'hub' : 'magapp';
+        if (!u.role || u.role === 'user' || u.role === 'magapp') {
+            try {
+                const hubR = await pool.query('SELECT role FROM hub.users WHERE LOWER(username) = LOWER($1)', [u.username]);
+                if (hubR.rows[0] && !['user', 'magapp'].includes(hubR.rows[0].role)) u.role = hubR.rows[0].role;
+            } catch { /* non bloquant */ }
+        }
+        const email = adUser.email || u.email || `${username}@ivry94.fr`;
+        const displayName = u.displayName || adUser.displayName || (await resolveAgentIdentity(u.username, email)).displayName || null;
+        const payload = {
+            id: u.id || 0, username: u.username, displayName, role: u.role, is_approved: u.is_approved,
+            service_code: u.service_code || null, service_complement: u.service_complement || null, email, source,
+        };
+        res.json({ accessToken: jwt.sign(payload, SECRET_KEY), user: payload });
+    } catch (e) {
+        console.error('[MagApp SSO]', e.message);
+        res.status(500).json({ message: 'Erreur lors de la connexion Windows.' });
+    }
+});
+
 app.post(['/api/login', '/api/auth/magapp-login'], async (req, res) => {
     console.log(`[DEBUG LOGIN] Received request on ${req.path}`);
     let { username, password, redirect } = req.body;

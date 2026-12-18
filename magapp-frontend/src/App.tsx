@@ -168,6 +168,17 @@ const lastSuivi = (suivi?: string | null): { header: string; text: string } | nu
   return m ? { header: m[1].trim(), text: m[2].trim() } : { header: '', text: e };
 };
 
+
+/** Connexion Windows (NTLM) à tenter ? Poste Windows, pas encore tentée dans cet onglet, pas de déconnexion volontaire. */
+function shouldTryWindowsLogin(): boolean {
+  try {
+    if (!/Windows/i.test(navigator.userAgent)) return false;
+    if (sessionStorage.getItem('magapp_sso_tried')) return false;
+    if (localStorage.getItem('magapp_sso_off')) return false;
+    return true;
+  } catch { return false; }
+}
+
 function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [apps, setApps] = useState<AppItem[]>([]);
@@ -533,6 +544,38 @@ function App() {
           return;
         }
 
+        // Connexion Windows automatique (NTLM) : retour du backend avec ?sso=<code> ou ?sso=echec,
+        // sinon première tentative de la session sur un poste Windows (pas après « Se déconnecter »).
+        const ssoParam = new URLSearchParams(window.location.search).get('sso');
+        if (ssoParam) {
+          const params = new URLSearchParams(window.location.search);
+          params.delete('sso');
+          const rest = params.toString();
+          window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+        }
+        if (ssoParam && ssoParam !== 'echec') {
+          try {
+            const r = await axios.post('/api/auth/magapp-sso', { code: ssoParam });
+            const { user, accessToken } = r.data;
+            const resolvedEmail = user.email && user.email.trim() !== '' ? user.email : `${user.username}@ivry94.fr`;
+            sessionStorage.setItem('magapp_user', JSON.stringify({ username: user.username, displayName: user.displayName || user.username, email: resolvedEmail, sso: true }));
+            localStorage.setItem('token', accessToken);
+            localStorage.setItem('user', JSON.stringify(user));
+            window.location.reload();
+            return;
+          } catch { /* code expiré ou refusé : mire de connexion */ }
+        }
+        if (!ssoParam && shouldTryWindowsLogin()) {
+          try {
+            const cfg = await axios.get('/api/auth/magapp-sso-config');
+            if (cfg.data?.enabled && cfg.data?.url) {
+              sessionStorage.setItem('magapp_sso_tried', '1');
+              window.location.href = `${cfg.data.url}/api/auth/magapp-ntlm?retour=${encodeURIComponent(window.location.origin + '/')}`;
+              return;
+            }
+          } catch { /* pas de connexion Windows : mire de connexion */ }
+        }
+
         // Sinon, on demande la connexion (Login.tsx)
         setIsAutoLogging(false);
         setIsLoggedIn(false);
@@ -847,6 +890,9 @@ function App() {
     localStorage.removeItem('magapp_user');
     sessionStorage.removeItem('magapp_user');
     sessionStorage.removeItem('sso_attempted');
+    // Après une déconnexion volontaire : mire de connexion, plus de connexion Windows automatique
+    // (jusqu'à la prochaine connexion réussie depuis la mire).
+    localStorage.setItem('magapp_sso_off', '1');
     setIsLoggedIn(false);
     setWindowLogin('');
     setDisplayName('bel.le inconnu.e');
