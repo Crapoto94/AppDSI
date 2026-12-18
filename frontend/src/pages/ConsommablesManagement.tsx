@@ -110,6 +110,9 @@ interface CartItem {
 
 const CART_STORAGE_KEY = 'consommables_cart';
 
+/** Date de saisie du formulaire (« AAAA-MM-JJ », valeur d'un <input type="date">) rendue en JJ/MM/AAAA. */
+const frDate = (d?: string | null) => (d ? d.split('-').reverse().join('/') : '');
+
 const ConsommablesManagement: React.FC = () => {
   const { user, token } = useAuth();
 
@@ -1559,7 +1562,7 @@ const [selectedDesignation, setSelectedDesignation] = useState<string>(() => {
                         Informations de commande
                       </h3>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 13 }}>
-                        <div><span style={{ color: '#94a3b8' }}>Date :</span> <strong>{formData.date_commande}</strong></div>
+                        <div><span style={{ color: '#94a3b8' }}>Date :</span> <strong>{frDate(formData.date_commande)}</strong></div>
                         <div><span style={{ color: '#94a3b8' }}>Direction :</span> <strong>{formatOrgName(formData.direction)}</strong></div>
                         <div><span style={{ color: '#94a3b8' }}>Service :</span> <strong>{formatOrgName(formData.service)}</strong></div>
                         <div><span style={{ color: '#94a3b8' }}>Référent :</span> <strong>{formData.nom_referent}</strong></div>

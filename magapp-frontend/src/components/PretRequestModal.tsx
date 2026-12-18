@@ -19,6 +19,9 @@ interface PretRequestModalProps {
   username: string;
 }
 
+/** Période du prêt (« AAAA-MM-JJ », valeur d'un <input type="date">) rendue en JJ/MM/AAAA. */
+const frDate = (d: string) => d.split('-').reverse().join('/');
+
 const PretRequestModal: React.FC<PretRequestModalProps> = ({ isOpen, onClose, token, displayName }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -172,7 +175,7 @@ const PretRequestModal: React.FC<PretRequestModalProps> = ({ isOpen, onClose, to
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: '16px', flexWrap: 'wrap' }}>
                 <button onClick={() => setStep(1)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0891b2', display: 'flex', alignItems: 'center', fontSize: '0.9rem', fontWeight: 600 }}>
-                  <ChevronLeft size={18} /> {startDate} → {endDate}
+                  <ChevronLeft size={18} /> {frDate(startDate)} → {frDate(endDate)}
                 </button>
                 <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value ? Number(e.target.value) : '')} style={{ ...inputStyle, width: 200 }}>
                   <option value="">Toutes catégories</option>
@@ -233,7 +236,7 @@ const PretRequestModal: React.FC<PretRequestModalProps> = ({ isOpen, onClose, to
                     <span style={{ fontWeight: 600, color: '#1e293b' }}>{i.name}</span><span style={{ color: '#0891b2', fontWeight: 700 }}>× {i.quantity}</span>
                   </div>
                 ))}
-                <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontSize: '0.82rem', color: '#64748b' }}>Du <strong>{startDate}</strong> au <strong>{endDate}</strong></div>
+                <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontSize: '0.82rem', color: '#64748b' }}>Du <strong>{frDate(startDate)}</strong> au <strong>{frDate(endDate)}</strong></div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>

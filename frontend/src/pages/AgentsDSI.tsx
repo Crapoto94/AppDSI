@@ -543,7 +543,7 @@ export default function AgentsDSI() {
           <div className="sync-info">
             <span><strong>Absences RH :</strong> {demabsInfo.stats.total} enregistrements</span>
             <span><strong>Agents liés :</strong> {demabsInfo.linkedAgents.length}</span>
-            <span><strong>Période :</strong> {demabsInfo.stats.date_min || '?'} → {demabsInfo.stats.date_max || '?'}</span>
+            <span><strong>Période :</strong> {frDate(demabsInfo.stats.date_min) || '?'} → {frDate(demabsInfo.stats.date_max) || '?'}</span>
             {demabsInfo.lastSync && <span className="sync-badge">Dernière sync : {new Date(demabsInfo.lastSync).toLocaleString('fr-FR')}</span>}
           </div>
         )}

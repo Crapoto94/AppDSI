@@ -1394,7 +1394,7 @@ const Copieurs: React.FC = () => {
                             <div><strong>Modèle PaperCut:</strong> {c.modele_papercut || '-'}</div>
                             <div><strong>Nom réseau:</strong> {c.nom_reseau || '-'}</div>
                             <div><strong>IP:</strong> {c.ip || '-'}</div>
-                            <div><strong>Date acquisition:</strong> {c.date_acquisition || '-'}</div>
+                            <div><strong>Date acquisition:</strong> {formatDate(c.date_acquisition) || '-'}</div>
                             <div><strong>Nb pages:</strong> {c.nb_pages ?? '-'}</div>
                             <div><strong>Source:</strong> {c.source === 'ecoles' ? 'Écoles' : 'Administration'}</div>
                             <div><strong>Divers:</strong> {c.divers || '-'}</div>

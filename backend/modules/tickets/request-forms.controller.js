@@ -19,6 +19,7 @@ const tasksController = require('../tasks/tasks.controller');
 const onboardingTaskLabel = require('./services/onboarding-task-label.service');
 const specialFormTasks = require('./services/form-special-tasks.service');
 const { oneBusinessDayBefore, answerDate } = require('../../shared/business-days');
+const { formatDateFr, isIsoDate } = require('../../shared/dates-fr');
 const { randomUUID } = require('crypto');
 
 const TICKET_ADMIN_ROLES = ['supervisor', 'admin', 'superadmin'];
@@ -202,6 +203,8 @@ function formatAnswer(field, value) {
     switch (field.type) {
         case 'boolean':
             return value === true || value === 'true' ? 'Oui' : 'Non';
+        case 'date':
+            return formatDateFr(value);
         case 'agent':
             return typeof value === 'object' ? `${value.displayName || value.name || ''} (${value.email || ''})` : String(value);
         case 'agent_multi':
@@ -221,7 +224,8 @@ function formatAnswer(field, value) {
         case 'studio_futurs_agent_picker':
             if (typeof value === 'object') {
                 const label = `${value.prenom || ''} ${value.nom || ''}`.trim() || '—';
-                return value.mode === 'manual' ? `${label} (nouvel agent, pas encore dans RH Studio)` : label;
+                const arrival = value.date_arrivee_prevue ? ` — arrivée prévue le ${formatDateFr(value.date_arrivee_prevue)}` : '';
+                return value.mode === 'manual' ? `${label}${arrival} (nouvel agent, pas encore dans RH Studio)` : `${label}${arrival}`;
             }
             return String(value);
         case 'attachment':
@@ -233,6 +237,10 @@ function formatAnswer(field, value) {
             }
             return String(value);
         default:
+            // Un champ texte/liste peut porter une date (ex. « Date d'arrivée
+            // prévue » paramétrée en texte libre côté form-builder, ou valeur
+            // reprise de RH Studio) : on ne l'affiche jamais en AAAA-MM-JJ.
+            if (typeof value === 'string' && isIsoDate(value)) return formatDateFr(value);
             return String(value);
     }
 }

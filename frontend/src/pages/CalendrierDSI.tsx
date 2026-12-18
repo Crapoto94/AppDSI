@@ -73,6 +73,11 @@ function formatDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Date calendaire stockée (« AAAA-MM-JJ », cf. date_debut::text côté API) rendue en JJ/MM/AAAA. */
+function frDate(d?: string | null): string {
+  return d ? d.split('-').reverse().join('/') : '';
+}
+
 function getMonthDays(year: number, month: number): Date[] {
   const last = new Date(year, month + 1, 0);
   const days: Date[] = [];
@@ -2723,7 +2728,7 @@ const renderDot = (evt: Evenement) => {
                 <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: '#f8fafc', borderRadius: 8, marginBottom: 4, border: '1px solid #e2e8f0', fontSize: '0.85rem' }}>
                   <div>
                     <span style={{ fontWeight: 600 }}>{v.label}</span>
-                    <span style={{ color: '#64748b', marginLeft: 8 }}>{v.date_debut}{v.date_fin !== v.date_debut ? ` → ${v.date_fin}` : ''}</span>
+                    <span style={{ color: '#64748b', marginLeft: 8 }}>{frDate(v.date_debut)}{v.date_fin !== v.date_debut ? ` → ${frDate(v.date_fin)}` : ''}</span>
                     <span style={{ marginLeft: 8, padding: '1px 6px', borderRadius: 4, fontSize: '0.7rem', background: v.type === 'ferie' ? '#fef2f2' : '#eff6ff', color: v.type === 'ferie' ? '#dc2626' : '#2563eb' }}>{v.type === 'ferie' ? 'Férié' : 'Vacances'}</span>
                   </div>
                   <button style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: '0.85rem' }} onClick={async () => { await fetch(`/api/calendrier-dsi/vacances/${v.id}`, { method: 'DELETE', headers }); fetchVacances(); }}>✕</button>

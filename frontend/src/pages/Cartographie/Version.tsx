@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { X } from 'lucide-react';
+import { fmtDate } from './shared';
 
 interface Release { version: string; date: string; groups: { nouveautes: string[]; ameliorations: string[]; corrections: string[] } }
 interface Info { version: string; admin: boolean; releases: Release[] }
@@ -33,7 +34,7 @@ export default function Version({ token }: { token: string | null }) {
             </div>
             {info.releases.map(r => (
               <div key={r.version} style={{ marginTop: 14 }}>
-                <strong>v{r.version}</strong> <span style={{ color: '#94a3b8' }}>{r.date}</span>
+                <strong>v{r.version}</strong> <span style={{ color: '#94a3b8' }}>{fmtDate(r.date)}</span>
                 {([['nouveautes', 'Nouveautés'], ['ameliorations', 'Améliorations'], ['corrections', 'Corrections']] as const).map(([k, label]) =>
                   r.groups[k].length ? (
                     <div key={k} style={{ marginTop: 6 }}>
