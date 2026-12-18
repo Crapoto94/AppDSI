@@ -643,6 +643,7 @@ const authenticateAdminOrApiKey = (scope) => (req, res, next) => {
 const SEG_TO_SCOPE = {
   tickets: 'tickets', 'auto-resolution': 'tickets',
   tasks: 'tasks',
+  'backlog-apps': 'backlog-apps',   // dépôt des demandes des applications (directement ou relayé par l'APM)
   ville: 'ville',
   projets: 'projets', revues: 'projets',
   copieurs: 'copieurs',
