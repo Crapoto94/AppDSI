@@ -119,6 +119,9 @@ async function searchADUsersByQuery(query, config) {
 
                 searchRes.on('searchEntry', (entry) => {
                     const user = flattenLDAPEntry(entry);
+                    // Comptes de test (identifiant terminé par « TEST » en majuscules, ex. le compte de test élu
+                    // « mchevalierTEST ») : jamais proposés comme agent, demandeur ou bénéficiaire.
+                    if (user && user.sAMAccountName && /TEST$/.test(String(user.sAMAccountName))) return;
                     if (user && user.sAMAccountName && !foundUsernames.has(user.sAMAccountName)) {
                         foundUsernames.add(user.sAMAccountName);
                         results.push({
