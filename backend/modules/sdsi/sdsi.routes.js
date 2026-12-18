@@ -113,7 +113,11 @@ router.get('/session', async (req, res) => {
         );
         // Ouvert dans la fenêtre du MagApp, sous son propre domaine (/sdsi/ relayé par le MagApp)
         const publique = (process.env.SDSI_PUBLIC_URL || '/sdsi').replace(/\/+$/, '');
-        res.json({ url: `${publique}/?magapp=${encodeURIComponent(jeton)}` });
+        // Page demandée (lien direct vers SDSI, ex. /sdsi/campagnes/2 → MagApp /?sdsi=…) : SDSI lit le jeton
+        // `magapp` sur n'importe quelle route. Seuls les chemins simples sont acceptés (pas d'adresse externe).
+        let chemin = String(req.query.chemin || '').trim().replace(/^\/sdsi(?=\/|$)/, '');
+        if (!/^\/[A-Za-z0-9\/_-]*$/.test(chemin) || chemin.includes('//')) chemin = '/';
+        res.json({ url: `${publique}${chemin}?magapp=${encodeURIComponent(jeton)}` });
     } catch (e) {
         console.error('[SDSI] session :', e.message);
         res.status(500).json({ message: 'Impossible d’ouvrir SDSI pour le moment. Réessayez dans quelques instants.' });

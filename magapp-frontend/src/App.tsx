@@ -322,6 +322,8 @@ function App() {
   const [newComment, setNewComment] = useState('');
   const [isAddingComment, setIsAddingComment] = useState(false);
   const [isClosingTicket, setIsClosingTicket] = useState(false);
+  // Clôture par le demandeur : commentaire de clôture facultatif, saisi avant de confirmer.
+  const [closeForm, setCloseForm] = useState<{ open: boolean; text: string }>({ open: false, text: '' });
 
   const { isDark, toggleTheme } = useTheme();
   const apiBase = `/api`; // Utiliser le proxy Vite pour les données
@@ -363,12 +365,12 @@ function App() {
 
   // Ouvre SDSI dans une fenêtre du MagApp, avec un jeton court (2 minutes) : SDSI est servi sous /sdsi/
   // du domaine du MagApp, donc en HTTPS et sans nouvelle connexion.
-  const ouvrirSdsi = async () => {
+  const ouvrirSdsi = async (chemin?: string) => {
     if (sdsiOuverture) return;
     setSdsiOuverture(true);
     try {
       const token = localStorage.getItem('token') || '';
-      const r = await axios.get('/api/sdsi/session', { headers: { Authorization: `Bearer ${token}` } });
+      const r = await axios.get('/api/sdsi/session', { headers: { Authorization: `Bearer ${token}` }, params: chemin ? { chemin } : {} });
       setSdsiUrl(r.data.url);
     } catch (e) {
       const message = axios.isAxiosError(e) ? (e.response?.data as { message?: string } | undefined)?.message : undefined;
@@ -377,6 +379,27 @@ function App() {
       setSdsiOuverture(false);
     }
   };
+
+  // Lien direct vers une page SDSI (`/?sdsi=/sdsi/campagnes/2`, renvoyé par le nginx du MagApp) : la fenêtre
+  // SDSI s'ouvre sur cette page dès que l'agent est connecté et autorisé. Numéro mémorisé pendant la connexion.
+  const [sdsiDeepLink, setSdsiDeepLink] = useState<string | null>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('sdsi');
+      if (fromUrl && fromUrl.startsWith('/')) {
+        sessionStorage.setItem('magapp_pending_sdsi', fromUrl);
+        window.history.replaceState(null, '', window.location.pathname);
+        return fromUrl;
+      }
+      return sessionStorage.getItem('magapp_pending_sdsi');
+    } catch { return null; }
+  });
+  useEffect(() => {
+    if (!sdsiDeepLink || !windowLogin || !sdsiAllowed) return;
+    try { sessionStorage.removeItem('magapp_pending_sdsi'); } catch { /* ignore */ }
+    const chemin = sdsiDeepLink;
+    setSdsiDeepLink(null);
+    ouvrirSdsi(chemin);
+  }, [sdsiDeepLink, windowLogin, sdsiAllowed]);
 
   // Échap ferme la fenêtre SDSI
   useEffect(() => {
@@ -1288,6 +1311,7 @@ function App() {
   };
 
   const openTicketDetail = async (ticket: any) => {
+    setCloseForm({ open: false, text: '' });
     setSelectedTicketData(ticket);
     setShowTicketDetail(true);
     setNewComment('');
@@ -1345,11 +1369,20 @@ function App() {
     setIsClosingTicket(true);
     try {
       const token = localStorage.getItem('token');
+      // Commentaire de clôture du demandeur (facultatif), ajouté avant le changement de statut.
+      const closingText = closeForm.text.trim();
+      if (closingText) {
+        const esc = closingText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+        await axios.post(`/api/tickets/${ticketId}/comments`, {
+          content: `<p><strong>Commentaire de clôture :</strong><br>${esc}</p>`, is_private: 0
+        }, { headers: { Authorization: `Bearer ${token}` } });
+      }
       await axios.post(`/api/tickets/${ticketId}/status`, { status: 6 }, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setShowTicketDetail(false);
       setSelectedTicketData(null);
+      setCloseForm({ open: false, text: '' });
       setModalConfig({
         isOpen: true,
         type: 'success',
@@ -2091,7 +2124,7 @@ function App() {
                   title="SDSI"
                   beta={settings.show_sdsi && !settings.show_sdsi_original}
                   description="Schéma Directeur des SI : réservez l'atelier de votre direction et retrouvez votre équipe et ses documents"
-                  onClick={ouvrirSdsi}
+                  onClick={() => ouvrirSdsi()}
                 />
               )}
 
@@ -3120,20 +3153,40 @@ function App() {
               </div>
             </div>
 
+            {/* Commentaire de clôture (facultatif) — affiché après « Clore le ticket » */}
+            {closeForm.open && (
+              <div style={{ padding: '14px 30px 0', borderTop: '1px solid #e2e8f0' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                  Un commentaire de clôture ? <span style={{ fontWeight: 400, color: '#94a3b8' }}>(facultatif — visible par le technicien)</span>
+                </label>
+                <textarea
+                  autoFocus
+                  value={closeForm.text}
+                  onChange={e => setCloseForm(f => ({ ...f, text: e.target.value }))}
+                  rows={3}
+                  maxLength={4000}
+                  placeholder="Ex. : problème résolu, merci ! / Je n'en ai plus besoin…"
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 10, fontSize: '0.9rem', fontFamily: 'inherit', resize: 'vertical' }}
+                />
+              </div>
+            )}
             {/* Boutons d'action */}
-            <div style={{ padding: '15px 30px', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+            <div style={{ padding: '15px 30px', borderTop: closeForm.open ? 'none' : '1px solid #e2e8f0', display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => { setShowTicketDetail(false); setSelectedTicketData(null); }}
+                onClick={() => {
+                  if (closeForm.open) { setCloseForm({ open: false, text: '' }); return; }
+                  setShowTicketDetail(false); setSelectedTicketData(null);
+                }}
                 style={{ padding: '10px 20px', background: '#f1f5f9', border: 'none', borderRadius: '10px', fontSize: '0.9rem', fontWeight: 600, color: '#475569', cursor: 'pointer' }}
               >
-                Fermer
+                {closeForm.open ? 'Annuler' : 'Fermer'}
               </button>
               {selectedTicketData.id !== undefined && (selectedTicketData.status?.id !== undefined
                 ? !['6','7','8'].includes(String(selectedTicketData.status.id))
                 : !['6','7','8'].includes(String(selectedTicketData.status))
               ) && (
                 <button
-                  onClick={handleCloseTicketFromDetail}
+                  onClick={() => { if (!closeForm.open) setCloseForm({ open: true, text: '' }); else handleCloseTicketFromDetail(); }}
                   disabled={isClosingTicket}
                   style={{
                     padding: '10px 24px', background: isClosingTicket ? '#fca5a5' : '#dc2626',
@@ -3144,7 +3197,7 @@ function App() {
                   }}
                 >
                   {isClosingTicket ? <Loader2 size={16} className="loading-spinner" /> : <CheckCircle2 size={16} />}
-                  {isClosingTicket ? 'Fermeture...' : 'Clore le ticket'}
+                  {isClosingTicket ? 'Fermeture...' : closeForm.open ? 'Confirmer la clôture' : 'Clore le ticket'}
                 </button>
               )}
             </div>

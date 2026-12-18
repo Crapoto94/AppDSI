@@ -54,6 +54,15 @@ server {
     # Relayée sous le domaine du MagApp (même origine, donc HTTPS du MagApp et fenêtre autorisée).
     # ^~ : prioritaire sur les blocs regex ; variable + resolver : MagApp démarre même si SDSI est arrêté.
     location ^~ /sdsi/ {
+        # Lien direct vers une page SDSI ouvert dans un onglet (mail, favori) : SDSI ne s'ouvre qu'avec la connexion
+        # du MagApp, on renvoie donc vers le MagApp, qui ouvre sa fenêtre SDSI sur cette page (/?sdsi=<chemin>).
+        # Sec-Fetch-Dest vaut « iframe » pour la fenêtre du MagApp : seule la navigation d'onglet est concernée.
+        # Exclus : jeton de connexion présent, API, fichiers (documents ouverts dans un onglet).
+        set $sdsi_vers_magapp "";
+        if ($http_sec_fetch_dest = "document") { set $sdsi_vers_magapp "1"; }
+        if ($arg_magapp != "") { set $sdsi_vers_magapp ""; }
+        if ($uri ~ "^/sdsi/(api|uploads|assets|storage)/|\.[A-Za-z0-9]+$") { set $sdsi_vers_magapp ""; }
+        if ($sdsi_vers_magapp = "1") { return 302 /?sdsi=$uri; }
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $sdsi_front ${SDSI_FRONTEND_URL};
         proxy_pass $sdsi_front;
