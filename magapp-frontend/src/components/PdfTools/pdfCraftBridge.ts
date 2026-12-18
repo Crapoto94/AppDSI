@@ -9,23 +9,31 @@
  * 2. Menu « Assistant IA » natif — ses entrées Résumer / Interroger / Traduire (descriptions « … — ai.summary /
  *    ai.ask / ai.translate ») sont inertes dans PdfCraft 0.20.0. On repère leur rectangle (uiInspect, en pixels CSS
  *    du viewport de l'iframe) et on intercepte le clic (phase de capture) pour ouvrir « Mon assistant IA ».
+ *
+ * 3. « Reconnaître le texte » (commande `ocr.recognize`) — dans la version Web, PdfCraft n'a qu'un moteur d'OCR
+ *    anglais (le français exige l'application de bureau + Tesseract). Le clic est intercepté de la même façon et
+ *    MagApp fait l'OCR en français côté serveur (POST /api/pdf-tools/ocr, Tesseract « fra »).
  */
 export type AiMode = 'summary' | 'ask' | 'translate';
 
 export interface PdfCraftBridge {
-  /** PDF actuellement ouvert (null si aucun document). */
+  /** PDF actuellement ouvert (null si aucun document) ; porte le nom du fichier ouvert. */
   getPdf: () => Promise<File | null>;
   dispose: () => void;
 }
 
 const AI_COMMANDS: Record<string, AiMode> = { 'ai.summary': 'summary', 'ai.ask': 'ask', 'ai.translate': 'translate' };
 
-export function installPdfCraftBridge(frame: HTMLIFrameElement | null, onAiRequest: (mode: AiMode) => void): PdfCraftBridge | null {
+export function installPdfCraftBridge(
+  frame: HTMLIFrameElement | null,
+  onAiRequest: (mode: AiMode) => void,
+  onOcrRequest?: () => void,
+): PdfCraftBridge | null {
   const win = frame?.contentWindow as any;
   if (!win) return null;
 
   // --- 1. Capture du PDF produit par « file.save » -------------------------------------------------
-  const capture: { active: boolean; blob: Blob | null } = { active: false, blob: null };
+  const capture: { active: boolean; blob: Blob | null; name: string } = { active: false, blob: null, name: '' };
   const origCreate = win.URL.createObjectURL.bind(win.URL);
   win.URL.createObjectURL = (obj: any) => {
     if (capture.active && obj instanceof win.Blob) capture.blob = obj;
@@ -33,7 +41,7 @@ export function installPdfCraftBridge(frame: HTMLIFrameElement | null, onAiReque
   };
   const origAnchorClick = win.HTMLAnchorElement.prototype.click;
   win.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
-    if (capture.active && this.download) return; // pas de téléchargement réel pendant la capture
+    if (capture.active && this.download) { capture.name = this.download; return; } // pas de téléchargement réel pendant la capture
     return origAnchorClick.call(this);
   };
 
@@ -44,6 +52,7 @@ export function installPdfCraftBridge(frame: HTMLIFrameElement | null, onAiReque
     const save = (cmds?.commands || cmds || []).find((c: any) => c.id === 'file.save');
     if (!save || save.enabled === false) return null; // aucun document ouvert
     capture.blob = null;
+    capture.name = '';
     capture.active = true;
     try {
       await api.execute('file.save', {});
@@ -53,11 +62,12 @@ export function installPdfCraftBridge(frame: HTMLIFrameElement | null, onAiReque
     }
     const blob = capture.blob as Blob | null;
     if (!blob) return null;
-    return new File([blob], 'document.pdf', { type: 'application/pdf' });
+    return new File([blob], capture.name || 'document.pdf', { type: 'application/pdf' });
   };
 
-  // --- 2. Interception des clics sur le menu natif « Assistant IA » -------------------------------
-  let aiItems: { mode: AiMode; rect: number[] }[] = [];
+  // --- 2 et 3. Interception des clics : menu « Assistant IA » et « Reconnaître le texte » -----------
+  type Item = { kind: 'ai'; mode: AiMode; rect: number[] } | { kind: 'ocr'; rect: number[] };
+  let items: Item[] = [];
   let polling = false;
   const refresh = async () => {
     if (polling) return;
@@ -66,24 +76,28 @@ export function installPdfCraftBridge(frame: HTMLIFrameElement | null, onAiReque
       const api = win.pdfcraft;
       if (!api || typeof api.uiInspect !== 'function') return;
       const insp = await api.uiInspect({});
-      const next: { mode: AiMode; rect: number[] }[] = [];
+      const next: Item[] = [];
       for (const w of insp?.widgets || []) {
+        if (!w.rect) continue;
         const m = /—\s*(ai\.(?:summary|ask|translate))\s*$/.exec(w.description || '');
-        if (m && w.rect) next.push({ mode: AI_COMMANDS[m[1]], rect: w.rect });
+        if (m) next.push({ kind: 'ai', mode: AI_COMMANDS[m[1]], rect: w.rect });
+        else if (onOcrRequest && /—\s*ocr\.recognize\s*$/.test(w.description || '')) next.push({ kind: 'ocr', rect: w.rect });
       }
-      aiItems = next;
+      items = next;
     } catch { /* PdfCraft pas encore prêt */ } finally { polling = false; }
   };
   const timer = window.setInterval(refresh, 400);
 
   const hit = (e: MouseEvent | PointerEvent) =>
-    aiItems.find(({ rect }) => e.clientX >= rect[0] && e.clientX <= rect[2] && e.clientY >= rect[1] && e.clientY <= rect[3]);
+    items.find(({ rect }) => e.clientX >= rect[0] && e.clientX <= rect[2] && e.clientY >= rect[1] && e.clientY <= rect[3]);
   const handler = (e: Event) => {
     const item = hit(e as MouseEvent);
     if (!item) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    if (e.type === 'click') onAiRequest(item.mode); // un seul déclenchement par clic
+    if (e.type !== 'click') return; // un seul déclenchement par clic
+    if (item.kind === 'ai') onAiRequest(item.mode);
+    else onOcrRequest?.();
   };
   const events = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'];
   events.forEach((t) => win.addEventListener(t, handler, true));

@@ -79,6 +79,16 @@ de `PdfCraftModal.tsx`, exécutée par polling (500 ms, 30 s max) après le `onL
      bloque le clic natif (donc pas le message « nécessite un fournisseur ») et ouvre Mon assistant IA dans le mode
      choisi ; « Résumer » se lance directement sur le document ouvert.
 
+5. **OCR en français** (`pdfCraftBridge.ts` partie 3 + `runFrenchOcr()` de `PdfCraftModal.tsx`) : dans la version
+   Web, PdfCraft n'a que son moteur intégré (ocrs), dont le modèle ne connaît que l'anglais ; les autres langues
+   « nécessitent l'application de bureau avec Tesseract 5 ». Le clic sur une entrée dont la description finit par
+   `— ocr.recognize` (« Reconnaître le texte ») est intercepté comme pour l'Assistant IA. MagApp récupère le document
+   ouvert (`file.save`, cf. 4), l'envoie à `POST /api/pdf-tools/ocr` (Tesseract `fra`, 30 pages au plus, texte invisible
+   superposé), puis **recharge l'iframe sur le résultat** avec `?control&file=<URL blob>`. Le paramètre `file` (avec
+   `author`, `host` et `control`) est lu par PdfCraft au chargement ; il n'est pas documenté en 0.23.2. Les autres onglets
+   ouverts dans PdfCraft sont fermés par ce rechargement. « Reconnaître le texte » sur plusieurs fichiers
+   (`ocr.recognize_batch`) n'est pas intercepté : il reste en anglais.
+
 ## 4. Checklist après mise à jour de PdfCraft
 
 1. `public/pdfcraft/index.html` référence bien les nouveaux fichiers hashés (rien à modifier à la main).
@@ -93,6 +103,9 @@ de `PdfCraftModal.tsx`, exécutée par polling (500 ms, 30 s max) après le `onL
 4. Vérifier si l'« Assistant IA » interne gère maintenant un fournisseur (Préférences, panneau Assistant IA) ; sinon
    « Mon assistant IA » (bouton violet du bandeau) reste la voie à utiliser. Si PdfCraft en gère un, retirer
    l'interception des clics (`pdfCraftBridge.ts`, partie 2) pour ne pas court-circuiter la fonction native.
+4c. Ouvrir un PDF scanné, « Reconnaître le texte » : MagApp affiche « Reconnaissance du texte (OCR en français) » puis
+   rouvre le document, dont le texte est sélectionnable. Sinon : la description de l'entrée finit-elle encore par
+   `— ocr.recognize` ? `?file=` ouvre-t-il encore un PDF (message « PdfCraft: could not fetch » dans la console) ?
 4b. Ouvrir un PDF, Assistant IA ▸ Résumer : le panneau « Mon assistant IA » doit s'ouvrir et résumer le document
    ouvert. Sinon : (a) `await pdfcraft.commands()` contient-il encore `file.save` ? (b) `file.save` produit-il encore
    un Blob via `URL.createObjectURL` + `<a download>` ? (c) les descriptions des entrées IA finissent-elles encore par

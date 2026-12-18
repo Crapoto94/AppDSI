@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, ArrowLeft, Sparkles } from 'lucide-react';
+import { X, ArrowLeft, Sparkles, Loader2, ScanText } from 'lucide-react';
 import PdfAiAssistant from './PdfAiAssistant';
 import { installPdfCraftBridge, type AiMode, type PdfCraftBridge } from './pdfCraftBridge';
+import { postFormForBlob } from './pdfToolsApi';
+
+const PDFCRAFT_URL = '/pdfcraft/index.html?control';
+/** Nombre de pages traitées au plus par l'OCR serveur (cf. makeSearchable, backend). */
+const OCR_MAX_PAGES = 30;
 
 interface PdfCraftModalProps {
   /** Ferme l'éditeur (retour à l'écran précédent). */
@@ -68,6 +73,55 @@ export default function PdfCraftModal({ onClose, onHome, author }: PdfCraftModal
   const bridgeRef = useRef<PdfCraftBridge | null>(null);
   useEffect(() => () => bridgeRef.current?.dispose(), []);
 
+  // OCR en français (le moteur intégré de PdfCraft Web ne connaît que l'anglais) : le document ouvert
+  // est envoyé à l'OCR du serveur (Tesseract « fra »), puis PdfCraft est rouvert sur le résultat
+  // via son paramètre `?file=<adresse>` (URL blob de même origine).
+  const [frameSrc, setFrameSrc] = useState(PDFCRAFT_URL);
+  const [ocrBusy, setOcrBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
+  useEffect(() => () => { if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current); }, []);
+
+  const runFrenchOcr = async () => {
+    if (ocrBusy) return;
+    setNotice(null);
+    setOcrBusy('Préparation du document…');
+    try {
+      const file = await bridgeRef.current?.getPdf();
+      if (!file) {
+        setNotice({ type: 'error', text: "Ouvrez d'abord un PDF dans l'éditeur, puis relancez « Reconnaître le texte »." });
+        return;
+      }
+      setOcrBusy('Reconnaissance du texte en français… (environ quelques secondes par page)');
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('lang', 'fra');
+      const { blob, headers } = await postFormForBlob('/ocr', fd, 'Échec de la reconnaissance de texte.');
+      const total = parseInt(headers.get('x-total-pages') || '0', 10);
+      const done = parseInt(headers.get('x-pages-processed') || '0', 10);
+      const name = `${file.name.replace(/\.pdf$/i, '')}_ocr.pdf`;
+      const url = URL.createObjectURL(new File([blob], name, { type: 'application/pdf' }));
+      if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+      resultUrlRef.current = url;
+      setFrameSrc(`${PDFCRAFT_URL}&file=${encodeURIComponent(url)}`);
+      setNotice({
+        type: 'ok',
+        text: total > done
+          ? `Texte reconnu en français sur les ${done} premières pages (sur ${total}). Le document rouvert est cherchable ; pensez à l'enregistrer.`
+          : `Texte reconnu en français${done ? ` sur ${done} page${done > 1 ? 's' : ''}` : ''}. Le document rouvert est cherchable ; pensez à l'enregistrer.`,
+      });
+    } catch (e: any) {
+      setNotice({ type: 'error', text: e?.message || 'Échec de la reconnaissance de texte.' });
+    } finally {
+      setOcrBusy(null);
+    }
+  };
+
+  // Le pont est installé une fois par chargement de l'iframe : on passe par une ref pour qu'il
+  // appelle toujours la dernière version de runFrenchOcr (état ocrBusy à jour).
+  const runFrenchOcrRef = useRef(runFrenchOcr);
+  runFrenchOcrRef.current = runFrenchOcr;
+
   const handleFrameLoad = () => {
     dismissCommunityBanner(frameRef.current, author);
     bridgeRef.current?.dispose();
@@ -75,7 +129,7 @@ export default function PdfCraftModal({ onClose, onHome, author }: PdfCraftModal
     bridgeRef.current = installPdfCraftBridge(frameRef.current, (mode) => {
       setAiRequest((r) => ({ mode, nonce: r.nonce + 1 }));
       setShowAi(true);
-    });
+    }, () => { runFrenchOcrRef.current(); });
   };
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', zIndex: 2100, display: 'flex' }}>
@@ -110,15 +164,37 @@ export default function PdfCraftModal({ onClose, onHome, author }: PdfCraftModal
             </button>
           </div>
         </div>
+        {notice && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', fontSize: '0.85rem',
+            background: notice.type === 'ok' ? '#ecfdf5' : '#fef2f2', color: notice.type === 'ok' ? '#065f46' : '#991b1b',
+            borderBottom: `1px solid ${notice.type === 'ok' ? '#a7f3d0' : '#fecaca'}` }}>
+            <ScanText size={16} />
+            <span style={{ flex: 1 }}>{notice.text}</span>
+            <button onClick={() => setNotice(null)} title="Masquer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex' }}><X size={16} /></button>
+          </div>
+        )}
         {showAi && <PdfAiAssistant onClose={() => setShowAi(false)} getPdf={() => bridgeRef.current?.getPdf() ?? Promise.resolve(null)} request={aiRequest} />}
         <iframe
           ref={frameRef}
           title="Modifier un PDF (PdfCraft)"
-          src="/pdfcraft/index.html?control"
+          src={frameSrc}
           onLoad={handleFrameLoad}
           allow="clipboard-read; clipboard-write; fullscreen"
           style={{ flex: 1, width: '100%', border: 'none' }}
         />
+        {ocrBusy && (
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(15, 23, 42, 0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 5 }}>
+            <div style={{ background: 'white', borderRadius: 14, padding: '22px 28px', display: 'flex', alignItems: 'center', gap: 14, boxShadow: '0 20px 40px rgba(0,0,0,.2)', maxWidth: 460 }}>
+              <Loader2 size={28} color="#0e7490" style={{ animation: 'spin 1s linear infinite', flexShrink: 0 }} />
+              <div>
+                <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>Reconnaissance du texte (OCR en français)</div>
+                <div style={{ fontSize: '0.85rem', color: '#475569' }}>{ocrBusy}</div>
+                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 4 }}>{OCR_MAX_PAGES} pages au plus par document.</div>
+              </div>
+            </div>
+            <style>{'@keyframes spin{to{transform:rotate(360deg)}}'}</style>
+          </div>
+        )}
       </div>
     </div>
   );
