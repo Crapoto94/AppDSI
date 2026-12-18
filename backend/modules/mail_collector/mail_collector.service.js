@@ -195,6 +195,29 @@ class MailCollectorService {
     return row?.ticket_id || null;
   }
 
+  // Fil Outlook (conversationId Graph) : une réponse garde le fil du mail d'origine,
+  // même quand les en-têtes In-Reply-To / References manquent.
+  static async findExistingTicketByConversation(email) {
+    if (!email.conversationId) return null;
+    const row = await pgDb.get(
+      `SELECT m.ticket_id FROM hub_tickets.ticket_email_mapping m
+         JOIN hub_tickets.tickets t ON t.glpi_id = m.ticket_id
+        WHERE m.conversation_id = $1
+        ORDER BY m.is_initial_email DESC, m.imported_at ASC LIMIT 1`,
+      [email.conversationId]
+    );
+    return row?.ticket_id || null;
+  }
+
+  // Réponse à un mail envoyé par le DSI Hub (« DSI Hub - Ticket #45733 résolu »,
+  // « [Ticket #45733] Réponse à votre demande ») : le numéro est dans l'objet.
+  static async findExistingTicketBySubjectNumber(subject) {
+    const m = String(subject || '').match(/ticket\s*(?:n\s*[°o]\s*)?#\s*(\d{3,})/i);
+    if (!m) return null;
+    const row = await pgDb.get('SELECT glpi_id FROM hub_tickets.tickets WHERE glpi_id = $1', [parseInt(m[1], 10)]);
+    return row?.glpi_id || null;
+  }
+
   static async findExistingTicketBySubject(subject) {
     if (!subject) return null;
     const baseSubject = subject.replace(SUBJECT_PREFIX, '').trim();
@@ -415,7 +438,7 @@ class MailCollectorService {
 
       const baseParams = {
         $top: 100,
-        $select: 'id,subject,receivedDateTime,from,toRecipients,ccRecipients,body,bodyPreview,internetMessageId,hasAttachments,internetMessageHeaders',
+        $select: 'id,subject,receivedDateTime,from,toRecipients,ccRecipients,body,bodyPreview,internetMessageId,hasAttachments,internetMessageHeaders,conversationId',
         $orderby: 'receivedDateTime desc',
         $filter: `receivedDateTime ge ${filterDate}`,
       };
@@ -466,9 +489,15 @@ class MailCollectorService {
 
           // Detect reply emails by subject line (RE: or FW:) or inReplyTo
           // 1) en-têtes In-Reply-To / References, 2) objet préfixé RE/TR/FW/Fwd...
+          // Une réponse à un mail qui a créé un ticket ne doit JAMAIS ouvrir un nouveau ticket :
+          // 1) en-têtes In-Reply-To / References, 2) fil Outlook (conversationId),
+          // 3) objet préfixé RE/TR/FW… portant « Ticket #n » (réponse à un mail du DSI Hub),
+          // 4) objet préfixé dont le reste correspond au titre d'un ticket créé par mail.
           let existingTicket = await this.findExistingTicketByHeaders(email);
+          if (!existingTicket) existingTicket = await this.findExistingTicketByConversation(email);
           if (!existingTicket && SUBJECT_PREFIX.test(email.subject || '')) {
-            existingTicket = await this.findExistingTicketBySubject(email.subject);
+            existingTicket = await this.findExistingTicketBySubjectNumber(email.subject)
+              || await this.findExistingTicketBySubject(email.subject);
           }
 
           if (existingTicket) {
@@ -478,10 +507,10 @@ class MailCollectorService {
             //  quand deux collectes tournent en même temps)
             // ═══════════════════════════════════════════════════════════
             const mappingResult = await pgDb.run(
-              `INSERT INTO hub_tickets.ticket_email_mapping (ticket_id, email_message_id, email_in_reply_to, is_initial_email, email_from, email_received_at)
-               VALUES (?, ?, ?, false, ?, ?)
+              `INSERT INTO hub_tickets.ticket_email_mapping (ticket_id, email_message_id, email_in_reply_to, is_initial_email, email_from, email_received_at, conversation_id)
+               VALUES (?, ?, ?, false, ?, ?, ?)
                ON CONFLICT (email_message_id) DO NOTHING`,
-              [existingTicket, msgId, null, this.extractFromEmail(email).email, email.receivedDateTime]
+              [existingTicket, msgId, null, this.extractFromEmail(email).email, email.receivedDateTime, email.conversationId || null]
             );
             if (mappingResult.changes === 0) {
               log.emails_skipped++;
@@ -555,14 +584,14 @@ class MailCollectorService {
             let mappingInserted = false;
             try {
               const mappingResult = await pgDb.run(
-                `INSERT INTO hub_tickets.ticket_email_mapping (ticket_id, email_message_id, email_in_reply_to, is_initial_email, email_from, email_received_at, mail_rule_id)
-                 VALUES (?, ?, ?, true, ?, ?, ?)
+                `INSERT INTO hub_tickets.ticket_email_mapping (ticket_id, email_message_id, email_in_reply_to, is_initial_email, email_from, email_received_at, mail_rule_id, conversation_id)
+                 VALUES (?, ?, ?, true, ?, ?, ?, ?)
                  ON CONFLICT (email_message_id) DO NOTHING`,
-                [ticketId, msgId, null, this.extractFromEmail(email).email, email.receivedDateTime, classif.ruleId || null]
+                [ticketId, msgId, null, this.extractFromEmail(email).email, email.receivedDateTime, classif.ruleId || null, email.conversationId || null]
               );
               mappingInserted = mappingResult.changes > 0;
             } catch (e) {
-              if (e.message && e.message.includes('mail_rule_id')) {
+              if (e.message && (e.message.includes('mail_rule_id') || e.message.includes('conversation_id'))) {
                 // Colonne pas encore migrée : fallback sans mail_rule_id
                 const mappingResult = await pgDb.run(
                   `INSERT INTO hub_tickets.ticket_email_mapping (ticket_id, email_message_id, email_in_reply_to, is_initial_email, email_from, email_received_at)
@@ -630,7 +659,7 @@ class MailCollectorService {
 
     const baseParams = {
       $top: 100,
-      $select: 'id,subject,receivedDateTime,from,toRecipients,ccRecipients,body,bodyPreview,internetMessageId,hasAttachments,internetMessageHeaders',
+      $select: 'id,subject,receivedDateTime,from,toRecipients,ccRecipients,body,bodyPreview,internetMessageId,hasAttachments,internetMessageHeaders,conversationId',
       $orderby: 'receivedDateTime desc',
       $filter: `receivedDateTime ge ${filterDate}`,
     };

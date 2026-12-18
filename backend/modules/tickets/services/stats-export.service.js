@@ -557,14 +557,16 @@ async function buildMarkdown({ generatedBy } = {}) {
                                    COUNT(*) FILTER (WHERE s.responded_at IS NOT NULL)::int AS answered,
                                    COUNT(*) FILTER (WHERE s.satisfied)::int AS yes,
                                    COUNT(*) FILTER (WHERE s.satisfied = false)::int AS no,
-                                   COUNT(*) FILTER (WHERE NULLIF(TRIM(s.comment), '') IS NOT NULL)::int AS comments
+                                   COUNT(*) FILTER (WHERE NULLIF(TRIM(s.comment), '') IS NOT NULL)::int AS comments,
+                                   COUNT(s.rating)::int AS rated,
+                                   COALESCE(SUM(s.rating), 0)::int AS rating_sum
                               FROM hub_tickets.ticket_satisfaction s
                              WHERE (s.sent_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $1::date AND $6::date
                              GROUP BY 1`);
             since = (await pool.query(`SELECT to_char(MIN(sent_at AT TIME ZONE 'Europe/Paris'), 'YYYY-MM-DD') AS d FROM hub_tickets.ticket_satisfaction`)).rows[0]?.d;
         } catch (e) { rows = []; }
         if (!since) {
-            md.push('**Non mesurée.** Aucune enquête de satisfaction n\'a encore été envoyée après la résolution d\'un ticket. L\'enquête jointe au mail de résolution (satisfait oui / non + commentaire) alimentera cette section dès les premiers envois.', '');
+            md.push('**Non mesurée.** Aucune enquête de satisfaction n\'a encore été envoyée après la résolution d\'un ticket. L\'enquête jointe au mail de résolution (note de 1 à 5 étoiles) alimentera cette section dès les premiers envois.', '');
         } else {
             const r3 = byP(rows);
             const T = (k) => r3.reduce((x, r) => x + (r?.[k] || 0), 0);
@@ -572,8 +574,10 @@ async function buildMarkdown({ generatedBy } = {}) {
             md.push(`| Indicateur | ${periods.map((p) => p.label).join(' | ')} | Sur 3 ans |`, `| --- |${periods.map(() => ' ---: ').join('|')}| ---: |`);
             md.push(`| Enquêtes envoyées | ${r3.map((r) => nf(r?.sent || 0)).join(' | ')} | ${nf(T('sent'))} |`);
             md.push(`| Réponses | ${r3.map((r) => `${nf(r?.answered || 0)} (${pct(r?.answered || 0, r?.sent || 0)})`).join(' | ')} | ${nf(T('answered'))} (${pct(T('answered'), T('sent'))}) |`);
-            md.push(`| Satisfaits | ${r3.map((r) => `${nf(r?.yes || 0)} (${pct(r?.yes || 0, r?.answered || 0)})`).join(' | ')} | ${nf(T('yes'))} (${pct(T('yes'), T('answered'))}) |`);
-            md.push(`| Pas satisfaits | ${r3.map((r) => `${nf(r?.no || 0)} (${pct(r?.no || 0, r?.answered || 0)})`).join(' | ')} | ${nf(T('no'))} (${pct(T('no'), T('answered'))}) |`);
+            md.push(`| Satisfaits (4-5 étoiles) | ${r3.map((r) => `${nf(r?.yes || 0)} (${pct(r?.yes || 0, r?.answered || 0)})`).join(' | ')} | ${nf(T('yes'))} (${pct(T('yes'), T('answered'))}) |`);
+            md.push(`| Pas satisfaits (1-3 étoiles) | ${r3.map((r) => `${nf(r?.no || 0)} (${pct(r?.no || 0, r?.answered || 0)})`).join(' | ')} | ${nf(T('no'))} (${pct(T('no'), T('answered'))}) |`);
+            const avg = (sum, n) => (n ? `${(sum / n).toFixed(1).replace('.', ',')} / 5` : '—');
+            md.push(`| Note moyenne (étoiles) | ${r3.map((r) => avg(r?.rating_sum || 0, r?.rated || 0)).join(' | ')} | ${avg(T('rating_sum'), T('rated'))} |`);
             md.push(`| Réponses avec commentaire | ${r3.map((r) => nf(r?.comments || 0)).join(' | ')} | ${nf(T('comments'))} |`, '');
         }
     }

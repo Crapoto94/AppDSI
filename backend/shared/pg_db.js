@@ -809,6 +809,8 @@ async function setupPgDbFull() {
       );
     `);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_ticket_satisfaction_ticket ON hub_tickets.ticket_satisfaction(ticket_id)`);
+    // Note de 1 à 5 étoiles (remplace le oui / non ; satisfied = note >= 4 pour les statistiques existantes)
+    await client.query(`ALTER TABLE hub_tickets.ticket_satisfaction ADD COLUMN IF NOT EXISTS rating SMALLINT`);
     // Concordance des directions (cf. modules/tickets/services/direction-concordance.service.js)
     await client.query(`
       CREATE TABLE IF NOT EXISTS hub_tickets.direction_concordance (
@@ -5856,6 +5858,14 @@ async function setupPgDbFull() {
     }
 
     try {
+        // Mail de résolution : nouvelle mise en forme, appliquée seulement si le modèle
+        // n'a pas été personnalisé (identique à l'ancien modèle par défaut).
+        await client.query(`UPDATE hub_tickets.notification_templates SET body_html = $1 WHERE slug = 'ticket_resolved' AND body_html = $2`,
+            ['<h2 style="margin:0 0 16px 0;font-size:20px;line-height:1.35;color:#1e293b">Ticket #{{ticket_id}} — {{ticket_title}}</h2><p style="margin:0 0 12px 0">Bonjour {{recipient_name}},</p><p style="margin:0 0 12px 0">Votre demande a été résolue par <strong>{{technician_name}}</strong>. Voici la réponse apportée :</p><div style="margin:0 0 20px 0;padding:12px 16px;background:#f0fdf4;border-left:4px solid #22c55e;border-radius:6px;color:#334155">{{solution_text}}</div><p style="margin:0"><a href="{{app_url}}/tickets/{{ticket_id}}" style="display:inline-block;background:#22c55e;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600">Voir le ticket</a></p>',
+             '<h2>Ticket #{{ticket_id}} - {{ticket_title}}</h2><p>Bonjour {{recipient_name}},</p><p>Votre ticket a été résolu par <strong>{{technician_name}}</strong>.</p><blockquote style="border-left:4px solid #22c55e;padding:8px 16px;margin:8px 0;">{{solution_text}}</blockquote><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#22c55e;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Voir la solution</a></p>']);
+    } catch (e) { console.log('[PG DB] mise à jour modèle ticket_resolved :', e.message); }
+
+    try {
         // Seed sequence
         await client.query(`INSERT INTO hub_tickets.ticket_sequence (last_id) SELECT COALESCE(MAX(glpi_id), 10000000) FROM hub_tickets.tickets`);
 
@@ -5869,7 +5879,7 @@ async function setupPgDbFull() {
             ('ticket_comment_reply', 'Réponse à un ticket', '[Ticket #{{ticket_id}}] Réponse à votre demande', '<p>Bonjour {{recipient_name}},</p><p>Vous avez reçu une réponse concernant votre ticket <strong>#{{ticket_id}} – {{ticket_title}}</strong> :</p><blockquote style="border-left:4px solid #6366f1;padding-left:12px;margin:12px 0;color:#374151;">{{comment_content}}</blockquote><p style="margin-top:16px;"><a href="{{reply_url}}" style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;text-decoration:none;border-radius:6px;font-weight:600;">↩ Répondre à ce message</a></p><p style="font-size:12px;color:#94a3b8;">Ou copiez ce lien : {{reply_url}}</p><p>Cordialement,<br>{{author_name}}</p>'),
             ('sla_warning', 'Alerte SLA - Limite proche', '{{app_name}} - ALERTE SLA : Ticket #{{ticket_id}} approche de la limite', '<h2>⚠️ Alerte SLA</h2><p>Le ticket <strong>#{{ticket_id}} - {{ticket_title}}</strong> approche de sa deadline.</p><p><strong>{{sla_type}} :</strong> {{sla_deadline}}</p><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#ef4444;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Agir maintenant</a></p>'),
             ('sla_breached', 'Dépassement SLA', '{{app_name}} - DÉPASSEMENT SLA : Ticket #{{ticket_id}}', '<h2>🚨 Dépassement SLA</h2><p>Le ticket <strong>#{{ticket_id}} - {{ticket_title}}</strong> a dépassé sa deadline.</p><p><strong>{{sla_type}} :</strong> {{sla_deadline}}</p><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#dc2626;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Voir le ticket</a></p>'),
-            ('ticket_resolved', 'Ticket résolu', '{{app_name}} - Ticket #{{ticket_id}} résolu', '<h2>Ticket #{{ticket_id}} - {{ticket_title}}</h2><p>Bonjour {{recipient_name}},</p><p>Votre ticket a été résolu par <strong>{{technician_name}}</strong>.</p><blockquote style="border-left:4px solid #22c55e;padding:8px 16px;margin:8px 0;">{{solution_text}}</blockquote><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#22c55e;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Voir la solution</a></p>'),
+            ('ticket_resolved', 'Ticket résolu', '{{app_name}} - Ticket #{{ticket_id}} résolu', '<h2 style="margin:0 0 16px 0;font-size:20px;line-height:1.35;color:#1e293b">Ticket #{{ticket_id}} — {{ticket_title}}</h2><p style="margin:0 0 12px 0">Bonjour {{recipient_name}},</p><p style="margin:0 0 12px 0">Votre demande a été résolue par <strong>{{technician_name}}</strong>. Voici la réponse apportée :</p><div style="margin:0 0 20px 0;padding:12px 16px;background:#f0fdf4;border-left:4px solid #22c55e;border-radius:6px;color:#334155">{{solution_text}}</div><p style="margin:0"><a href="{{app_url}}/tickets/{{ticket_id}}" style="display:inline-block;background:#22c55e;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600">Voir le ticket</a></p>'),
             ('ticket_closed', 'Ticket fermé', '{{app_name}} - Ticket #{{ticket_id}} fermé', '<h2>Ticket #{{ticket_id}} - {{ticket_title}}</h2><p>Le ticket est maintenant fermé.</p><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Voir le ticket</a></p>'),
             ('ticket_reopened', 'Ticket réouvert', '{{app_name}} - Ticket #{{ticket_id}} réouvert', '<h2>Ticket #{{ticket_id}} - {{ticket_title}}</h2><p>Le ticket a été réouvert par <strong>{{reopened_by}}</strong>.</p><p><a href="{{app_url}}/tickets/{{ticket_id}}" style="background:#f59e0b;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;">Voir le ticket</a></p>'),
             ('live_summary', 'Résumé échange live', '[DSI Support] Résumé de votre échange live — Ticket #{{ticket_id}}', '<div style="font-family:ui-sans-serif,system-ui,sans-serif;max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0"><div style="background:linear-gradient(135deg,#6366f1,#818cf8);padding:20px 24px;color:#fff"><div style="font-size:18px;font-weight:700">💬 Résumé de votre échange DSI</div><div style="font-size:13px;opacity:0.85;margin-top:4px">{{ticket_title}}</div></div><div style="padding:20px 24px"><p style="font-size:14px;color:#374151">Bonjour <strong>{{recipient_name}}</strong>,</p><p style="font-size:14px;color:#374151">Voici le résumé de votre échange avec le support DSI :</p></div><div style="padding:16px 24px;background:#f8fafc;border-top:1px solid #e2e8f0"><a href="{{app_url}}/tickets/{{ticket_id}}" style="color:#6366f1;font-size:13px">→ Voir le ticket #{{ticket_id}}</a></div></div>')
@@ -6064,6 +6074,9 @@ async function setupPgDbFull() {
     try { await client.query("ALTER TABLE hub_tickets.mail_rules ADD COLUMN IF NOT EXISTS category_id INTEGER DEFAULT NULL REFERENCES hub_tickets.ticket_categories(id) ON DELETE SET NULL"); } catch (e) {}
     try { await client.query("ALTER TABLE hub_tickets.mail_rules ADD COLUMN IF NOT EXISTS software_id INTEGER DEFAULT NULL REFERENCES magapp.apps(id) ON DELETE SET NULL"); } catch (e) {}
     try { await client.query("ALTER TABLE hub_tickets.ticket_email_mapping ADD COLUMN IF NOT EXISTS mail_rule_id INTEGER DEFAULT NULL"); } catch (e) {}
+    // Fil Outlook (Graph conversationId) : rattache une réponse au ticket créé par le mail d'origine
+    try { await client.query("ALTER TABLE hub_tickets.ticket_email_mapping ADD COLUMN IF NOT EXISTS conversation_id VARCHAR(255)"); } catch (e) {}
+    try { await client.query("CREATE INDEX IF NOT EXISTS idx_ticket_email_mapping_conv ON hub_tickets.ticket_email_mapping(conversation_id)"); } catch (e) {}
     // Supprimer la contrainte FK sur mail_rule_id si elle existe (migration corrective)
     try { await client.query("ALTER TABLE hub_tickets.ticket_email_mapping DROP CONSTRAINT IF EXISTS ticket_email_mapping_mail_rule_id_fkey"); } catch (e) {}
 

@@ -6264,7 +6264,9 @@ async function sendMail(to, subject, content, extraAttachments = [], source = 's
         // HTML fourni tel quel (pas de gabarit DSI Hub) — utilisé par la PDFothèque.
         html = content;
     } else {
-        let htmlTemplate = (s.template_html || '{{content}}');
+        // « word-break: break-all » dans le gabarit coupait les mots n'importe où
+        // (« périod e », « r ésolu ») : on ne coupe que les mots trop longs (URL…).
+        let htmlTemplate = (s.template_html || '{{content}}').replace(/word-break\s*:\s*break-all/gi, 'word-break: normal');
         html = htmlTemplate
             .replaceAll('{{content}}', content)
             .replaceAll('{{footerColor}}', s.footer_color || '#2563eb')

@@ -23,13 +23,13 @@ router.get('/:token', async (req, res) => {
     try {
         const s = await svc.getByToken(req.params.token);
         if (!s) return res.status(404).json({ message: 'Lien invalide ou expiré.' });
-        res.json({ ticket_id: s.ticket_id, title: s.title, satisfied: s.satisfied, comment: s.comment, responded: !!s.responded_at });
+        res.json({ ticket_id: s.ticket_id, title: s.title, rating: s.rating, responded: !!s.responded_at });
     } catch (e) { res.status(500).json({ message: 'Erreur' }); }
 });
 
 router.post('/:token', async (req, res) => {
     try {
-        const ok = await svc.respond(req.params.token, { satisfied: req.body?.satisfied, comment: req.body?.comment });
+        const ok = await svc.respond(req.params.token, { rating: req.body?.rating });
         if (!ok) return res.status(400).json({ message: 'Réponse invalide ou lien expiré.' });
         res.json({ message: 'Merci pour votre réponse.' });
     } catch (e) { res.status(500).json({ message: 'Erreur' }); }

@@ -70,7 +70,11 @@ module.exports = {
                     if (!recipient.email) continue;
                     if (skipRequester && requesterEmails.has(String(recipient.email).toLowerCase())) continue;
 
-                    let bodyHtml = this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
+                    // Tickets ouverts depuis le DSI Hub, MagApp ou le chat : le demandeur a déjà
+                    // vu sa demande à l'écran, on lui envoie un accusé simple (pas de rappel du contenu).
+                    let bodyHtml = (event === 'ticket.created' && trigger.recipient_type === 'requester' && this.isAppSource(ticket.source))
+                        ? this.simpleCreatedBody({ ticket, recipient, app_url })
+                        : this.fillTemplate(trigger.body_html, { ...context, ticket, recipient, app_url });
                     const subject = this.fillTemplate(trigger.subject, { ...context, ticket, recipient, app_url });
 
                     const dup = await pgDb.get(`
@@ -78,7 +82,7 @@ module.exports = {
                         WHERE ticket_id = $1 AND recipient_email = $2 AND subject = $3 AND status IN ('pending', 'sent') AND created_at > NOW() - INTERVAL '1 hour'
                     `, [context.ticket_id, recipient.email, subject]);
                     if (dup) continue;
-                    // Mail de résolution au demandeur : enquête de satisfaction (oui / non + commentaire).
+                    // Mail de résolution au demandeur : enquête de satisfaction (note de 1 à 5 étoiles).
                     if (event === 'ticket.resolved' && trigger.recipient_type === 'requester') {
                         try {
                             const block = await require('./satisfaction.service').createSurveyBlock(context.ticket_id, recipient.email, app_url);
@@ -172,6 +176,20 @@ module.exports = {
             seen.add(key);
             return true;
         });
+    },
+
+    /** Ticket ouvert depuis une application (DSI Hub, MagApp, chat) plutôt que par mail, téléphone… */
+    isAppSource(source) {
+        return ['hub', 'magapp', 'live'].includes(String(source || '').trim().toLowerCase());
+    },
+
+    simpleCreatedBody({ ticket, recipient, app_url }) {
+        const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const id = ticket?.glpi_id;
+        return `<h2 style="margin:0 0 16px 0;font-size:20px;line-height:1.35;color:#1e293b">Ticket #${id} — ${esc(ticket?.title)}</h2>
+<p style="margin:0 0 12px 0">Bonjour ${esc(recipient?.name || 'Utilisateur')},</p>
+<p style="margin:0 0 20px 0">Votre demande a bien été enregistrée sous le numéro <strong>#${id}</strong>.</p>
+<p style="margin:0"><a href="${app_url}/tickets/${id}" style="display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600">Suivre ma demande</a></p>`;
     },
 
     fillTemplate(template, context) {
