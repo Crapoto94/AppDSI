@@ -169,6 +169,9 @@ const lastSuivi = (suivi?: string | null): { header: string; text: string } | nu
 };
 
 
+/** Durée pendant laquelle une connexion Windows est gardée sur le poste avant d'être revérifiée. */
+const SSO_KEEP_MS = 7 * 24 * 3600 * 1000;
+
 /** Connexion Windows (NTLM) à tenter ? Poste Windows, pas encore tentée dans cet onglet, pas de déconnexion volontaire. */
 function shouldTryWindowsLogin(): boolean {
   try {
@@ -506,6 +509,36 @@ function App() {
   useEffect(() => {
     const checkAuth = async () => {
       try {
+        // Retour de la connexion Windows (NTLM) : ?sso=<code à usage unique> ou ?sso=echec.
+        const ssoParam = new URLSearchParams(window.location.search).get('sso');
+        if (ssoParam) {
+          const params = new URLSearchParams(window.location.search);
+          params.delete('sso');
+          const rest = params.toString();
+          window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+        }
+        if (ssoParam && ssoParam !== 'echec') {
+          try {
+            const r = await axios.post('/api/auth/magapp-sso', { code: ssoParam });
+            const { user, accessToken } = r.data;
+            const resolvedEmail = user.email && user.email.trim() !== '' ? user.email : `${user.username}@ivry94.fr`;
+            const stored = JSON.stringify({ username: user.username, displayName: user.displayName || user.username, email: resolvedEmail, sso: true, sso_at: Date.now() });
+            // Session gardée sur le poste (le stockage du navigateur est propre à chaque session Windows) :
+            // les visites suivantes ne repassent pas par NTLM pendant SSO_KEEP_MS. Pas de rechargement de page.
+            sessionStorage.setItem('magapp_user', stored);
+            localStorage.setItem('magapp_user', stored);
+            localStorage.setItem('token', accessToken);
+            localStorage.setItem('user', JSON.stringify(user));
+          } catch { /* code expiré ou refusé : mire de connexion */ }
+        }
+        // Session Windows gardée trop ancienne : on revérifie auprès de l'AD (NTLM, sans rien demander).
+        try {
+          const kept = JSON.parse(localStorage.getItem('magapp_user') || 'null');
+          if (kept?.sso && (!kept.sso_at || Date.now() - kept.sso_at > SSO_KEEP_MS) && !sessionStorage.getItem('magapp_user')) {
+            localStorage.removeItem('magapp_user');
+          }
+        } catch { /* ignore */ }
+
         // Vérifier la session temporaire
         let sessionUser = sessionStorage.getItem('magapp_user');
         // Session mémorisée ("Se souvenir de moi") : user conservé dans
@@ -544,31 +577,12 @@ function App() {
           return;
         }
 
-        // Connexion Windows automatique (NTLM) : retour du backend avec ?sso=<code> ou ?sso=echec,
-        // sinon première tentative de la session sur un poste Windows (pas après « Se déconnecter »).
-        const ssoParam = new URLSearchParams(window.location.search).get('sso');
-        if (ssoParam) {
-          const params = new URLSearchParams(window.location.search);
-          params.delete('sso');
-          const rest = params.toString();
-          window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
-        }
-        if (ssoParam && ssoParam !== 'echec') {
-          try {
-            const r = await axios.post('/api/auth/magapp-sso', { code: ssoParam });
-            const { user, accessToken } = r.data;
-            const resolvedEmail = user.email && user.email.trim() !== '' ? user.email : `${user.username}@ivry94.fr`;
-            sessionStorage.setItem('magapp_user', JSON.stringify({ username: user.username, displayName: user.displayName || user.username, email: resolvedEmail, sso: true }));
-            localStorage.setItem('token', accessToken);
-            localStorage.setItem('user', JSON.stringify(user));
-            window.location.reload();
-            return;
-          } catch { /* code expiré ou refusé : mire de connexion */ }
-        }
+        // Pas de session : connexion Windows automatique (NTLM), sauf retour d'échec ou après « Se déconnecter ».
         if (!ssoParam && shouldTryWindowsLogin()) {
           try {
             const cfg = await axios.get('/api/auth/magapp-sso-config');
             if (cfg.data?.enabled && cfg.data?.url) {
+              localStorage.setItem('magapp_sso_url', cfg.data.url); // lu par index.html aux visites suivantes
               sessionStorage.setItem('magapp_sso_tried', '1');
               window.location.href = `${cfg.data.url}/api/auth/magapp-ntlm?retour=${encodeURIComponent(window.location.origin + '/')}`;
               return;

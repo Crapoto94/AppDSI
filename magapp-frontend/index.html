@@ -17,6 +17,24 @@
         } catch (e) { /* ignore */ }
       })();
     </script>
+    <script>
+      // Connexion Windows (NTLM) le plus tôt possible : sans session, sur un poste Windows, on part vers le backend
+      // AVANT de télécharger l'application (même règles que shouldTryWindowsLogin dans App.tsx). Les liens directs
+      // (?ticket=, ?sdsi=…) passent par l'application, qui mémorise la page demandée.
+      (function () {
+        try {
+          if (location.search || !/Windows/i.test(navigator.userAgent)) return;
+          if (sessionStorage.getItem('magapp_user') || sessionStorage.getItem('magapp_sso_tried')) return;
+          if (localStorage.getItem('magapp_sso_off')) return;
+          var kept = JSON.parse(localStorage.getItem('magapp_user') || 'null');
+          if (kept && !(kept.sso && (!kept.sso_at || Date.now() - kept.sso_at > 7 * 24 * 3600 * 1000))) return;
+          var url = localStorage.getItem('magapp_sso_url') || (location.hostname === 'magapp.ivry.local' ? 'http://docker-apps.ivry.local:3001' : '');
+          if (!url) return;
+          sessionStorage.setItem('magapp_sso_tried', '1');
+          location.replace(url + '/api/auth/magapp-ntlm?retour=' + encodeURIComponent(location.origin + '/'));
+        } catch (e) { /* l'application prend le relais */ }
+      })();
+    </script>
     <style>
       /* ───────────────────────────────────────────────────────────
          Fond posé dans le <head> et pas seulement dans index.css : le

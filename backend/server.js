@@ -4894,7 +4894,9 @@ app.get('/api/auth/magapp-ntlm', async (req, res, next) => {
         for (const [k, v] of MAGAPP_SSO_CODES) if (v.exp < now) MAGAPP_SSO_CODES.delete(k);
         MAGAPP_SSO_CODES.set(code, { username: login, adUser, exp: now + 60000 });
         console.log(`[MagApp NTLM] ${login} reconnu (${req.ntlm.DomainName || '?'} / ${req.ntlm.Workstation || '?'})`);
-        magappSsoBounce(res, `${retour}?sso=${encodeURIComponent(code)}`);
+        // Redirection HTTP directe (plus rapide qu'une page intermédiaire).
+        res.setHeader('Cache-Control', 'no-store');
+        res.redirect(302, `${retour}?sso=${encodeURIComponent(code)}`);
     } catch (e) {
         console.error('[MagApp NTLM] après identification :', e.message);
         magappSsoBounce(res, `${retour}?sso=echec`);
