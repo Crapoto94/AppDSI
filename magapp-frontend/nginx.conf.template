@@ -1,3 +1,10 @@
+# Pages HTML de SDSI jamais gardées en cache par le navigateur : sinon Edge/Chrome ressortent une page
+# /sdsi/… de leur cache (cache « heuristique », faute d'en-tête) sans repasser par la redirection vers le MagApp.
+map $upstream_http_content_type $sdsi_cache_control {
+    ~*text/html "no-cache";
+    default     $upstream_http_cache_control;
+}
+
 server {
     listen 5174;
     server_name localhost;
@@ -65,6 +72,8 @@ server {
         # Redirection relative : sinon nginx écrit son adresse interne (http://…:5174) derrière le proxy HTTPS.
         absolute_redirect off;
         if ($sdsi_vers_magapp = "1") { return 302 /?sdsi=$uri; }
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control $sdsi_cache_control always;
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $sdsi_front ${SDSI_FRONTEND_URL};
         proxy_pass $sdsi_front;
