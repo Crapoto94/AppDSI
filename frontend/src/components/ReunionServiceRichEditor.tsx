@@ -344,8 +344,57 @@ export function ReunionServiceRichEditor({
     );
 }
 
+// Rend cliquables les URL (http(s)://… ou www.…) écrites en texte dans le contenu,
+// et ouvre tous les liens dans un nouvel onglet. Les liens déjà présents ne sont pas retouchés.
+const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+const TRAILING_PUNCT = /[.,;:!?)\]}»]+$/;
+
+function linkifyHtml(html: string): string {
+    if (!html || typeof DOMParser === 'undefined') return html || '';
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+    const root = doc.body.firstElementChild;
+    if (!root) return html;
+
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodes: Text[] = [];
+    while (walker.nextNode()) {
+        const n = walker.currentNode as Text;
+        if (n.parentElement?.closest('a, code, pre')) continue;
+        URL_RE.lastIndex = 0;
+        if (URL_RE.test(n.data)) textNodes.push(n);
+    }
+
+    for (const node of textNodes) {
+        const text = node.data;
+        const frag = doc.createDocumentFragment();
+        let last = 0;
+        URL_RE.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = URL_RE.exec(text))) {
+            let url = m[1];
+            const trail = url.match(TRAILING_PUNCT)?.[0] || '';
+            if (trail) url = url.slice(0, -trail.length);
+            if (m.index > last) frag.appendChild(doc.createTextNode(text.slice(last, m.index)));
+            const a = doc.createElement('a');
+            a.href = /^www\./i.test(url) ? `https://${url}` : url;
+            a.textContent = url;
+            frag.appendChild(a);
+            last = m.index + url.length;
+        }
+        if (last < text.length) frag.appendChild(doc.createTextNode(text.slice(last)));
+        node.replaceWith(frag);
+    }
+
+    root.querySelectorAll('a[href]').forEach(a => {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+    });
+    return root.innerHTML;
+}
+
 /** Affichage en lecture seule du contenu HTML d'un item (images incluses). */
 export function ReunionRichContent({ html, className }: { html: string; className?: string }) {
+    const linked = useMemo(() => linkifyHtml(html), [html]);
     return (
         <div className={`rs-rich-content ${className || ''}`}>
             <style>{`
@@ -365,7 +414,7 @@ export function ReunionRichContent({ html, className }: { html: string; classNam
                 .rs-rich-content blockquote { border-left: 3px solid #cbd5e1; margin: 0 0 1em; padding-left: 1em; color: #64748b; }
                 .rs-rich-content > :last-child { margin-bottom: 0; }
             `}</style>
-            <div dangerouslySetInnerHTML={{ __html: html || '' }} />
+            <div dangerouslySetInnerHTML={{ __html: linked }} />
         </div>
     );
 }
