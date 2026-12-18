@@ -509,6 +509,9 @@ export default function TicketDetail() {
   const [taskNoteLoading, setTaskNoteLoading] = useState<Record<number, boolean>>({});
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [editingTaskDesc, setEditingTaskDesc] = useState('');
+  // Édition de l'échéance d'une tâche (réservée à son créateur)
+  const [editingDueTaskId, setEditingDueTaskId] = useState<number | null>(null);
+  const [editingDueValue, setEditingDueValue] = useState('');
   // Abandon d'une tâche de ticket : motif obligatoire, affiché dans la liste.
   const [abandonTaskId, setAbandonTaskId] = useState<number | null>(null);
   const [abandonReason, setAbandonReason] = useState('');
@@ -1291,6 +1294,33 @@ export default function TicketDetail() {
       setEditingTaskDesc('');
     } catch (e: any) {
       alert(e.response?.data?.message || 'Erreur lors de la modification de la tâche');
+    }
+  }
+
+  // echeance est une colonne DATE : pg la renvoie en timestamp UTC (minuit Paris =
+  // 23h00Z la veille). On repasse par le fuseau de Paris pour obtenir le bon
+  // AAAA-MM-JJ attendu par <input type="date"> (un simple slice décalerait d'un jour).
+  function toDateInputValue(value: string | null | undefined): string {
+    if (!value) return '';
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return String(value).slice(0, 10);
+    return d.toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+  }
+
+  async function handleEditTaskEcheance(task: any, value: string) {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.patch(`/api/tasks/edit/${task.id}`, { echeance: value || null }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      // Tâche d'équipe : le backend modifie toutes les lignes du groupe, on fait de même.
+      setTicketTasks(prev => prev.map(t =>
+        (t.id === task.id || (task.team_group_id && t.team_group_id === task.team_group_id))
+          ? { ...t, echeance: value || null } : t));
+      setEditingDueTaskId(null);
+      setEditingDueValue('');
+    } catch (e: any) {
+      alert(e.response?.data?.error || 'Erreur lors de la modification de l\'échéance');
     }
   }
 
@@ -2856,11 +2886,53 @@ export default function TicketDetail() {
                             ✓ {task.taken_by}
                           </span>
                         )}
-                        {task.echeance && (
-                          <span style={{ fontSize: 11, color: new Date(task.echeance) < new Date() && !closed ? '#ef4444' : '#a1a1aa', flexShrink: 0 }}>
-                            📅 {formatDateParis(task.echeance)}
-                          </span>
-                        )}
+                        {(() => {
+                          // Échéance : modifiable par le créateur de la tâche tant qu'elle est ouverte.
+                          const canEditDue = !closed && !isArbitrage && !!task.created_by
+                            && String(task.created_by).toLowerCase().trim() === myUsername;
+                          const cancelDue = () => { setEditingDueTaskId(null); setEditingDueValue(''); };
+                          if (canEditDue && editingDueTaskId === task.id) {
+                            return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                <input
+                                  type="date" autoFocus
+                                  value={editingDueValue}
+                                  onChange={e => setEditingDueValue(e.target.value)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') handleEditTaskEcheance(task, editingDueValue);
+                                    if (e.key === 'Escape') { e.stopPropagation(); cancelDue(); }
+                                  }}
+                                  style={{ padding: '2px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12 }}
+                                />
+                                <button onClick={() => handleEditTaskEcheance(task, editingDueValue)}
+                                  style={{ padding: '3px 8px', background: '#6366f1', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 600, fontSize: 10 }}>
+                                  OK
+                                </button>
+                                <button onClick={cancelDue} title="Annuler"
+                                  style={{ padding: '3px 6px', background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0', borderRadius: 4, cursor: 'pointer', fontSize: 10 }}>
+                                  ✕
+                                </button>
+                              </span>
+                            );
+                          }
+                          const overdue = !!task.echeance && new Date(task.echeance) < new Date() && !closed;
+                          if (canEditDue) {
+                            return (
+                              <button
+                                onClick={() => { setEditingDueTaskId(task.id); setEditingDueValue(toDateInputValue(task.echeance)); }}
+                                title={task.echeance ? "Modifier l'échéance" : 'Ajouter une échéance'}
+                                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px', fontSize: 11, flexShrink: 0, color: overdue ? '#ef4444' : '#a1a1aa', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                📅 {task.echeance ? formatDateParis(task.echeance) : <span style={{ fontStyle: 'italic' }}>échéance</span>}
+                                <Edit3 size={10} />
+                              </button>
+                            );
+                          }
+                          return task.echeance ? (
+                            <span style={{ fontSize: 11, color: overdue ? '#ef4444' : '#a1a1aa', flexShrink: 0 }}>
+                              📅 {formatDateParis(task.echeance)}
+                            </span>
+                          ) : null;
+                        })()}
                         {!closed && !isArbitrage && (
                           <button
                             onClick={() => { setAbandonTaskId(task.id); setAbandonReason(''); }}
