@@ -30,7 +30,19 @@ const ETATS = {
     arbitrages: ['ouvert', 'decide', 'abandonne'],
     risques: ['actif', 'maitrise', 'clos'],
     communication: ['a_faire', 'en_cours', 'fait'],
+    demandes: ['nouvelle', 'en_attente', 'a_confirmer', 'integree', 'refusee'],
 };
+
+// Registre des demandes du métier (liste facultative ajoutée par le socle VibeCore : demandes du service utilisateur
+// et réponses apportées par le projet). Absente chez les applications d'un socle plus ancien : liste vide.
+const LIBELLES_DEMANDES = {
+    nouvelle: 'Nouvelle',
+    en_attente: 'En attente',
+    a_confirmer: 'À confirmer',
+    integree: 'Intégrée',
+    refusee: 'Refusée',
+};
+const DEMANDE_TEXTE_MAX = 4000;
 
 // Tables : liaison clé ↔ projet et copies reçues. Créées au démarrage (setupPgDb) et, par sécurité, à la première utilisation.
 const SQL_CREATION = `
@@ -99,6 +111,12 @@ const NORMALISEURS = {
     arbitrages: (x) => ({ numero: texte(x.numero, 40), intitule: texte(x.intitule), instance: texte(x.instance), echeance: texte(x.echeance), etat: etat(x.etat, ETATS.arbitrages), decision: texte(x.decision, TEXTE_LONG_MAX) }),
     risques: (x) => ({ intitule: texte(x.intitule), probabilite: texte(x.probabilite, 60), impact: texte(x.impact, 60), etat: etat(x.etat, ETATS.risques) }),
     communication: (x) => ({ moment: texte(x.moment), action: texte(x.action), cible: texte(x.cible), etat: etat(x.etat, ETATS.communication) }),
+    // Statut inconnu ou absent → « nouvelle » (une demande transmise est au moins enregistrée) ; date invalide → null.
+    demandes: (x) => ({
+        numero: texte(x.numero, 30), date_demande: date(x.date_demande) ? String(x.date_demande).slice(0, 10) : null,
+        source: texte(x.source, 300), demande: texte(x.demande, DEMANDE_TEXTE_MAX), reponse: texte(x.reponse, DEMANDE_TEXTE_MAX),
+        statut: etat(x.statut, ETATS.demandes) || 'nouvelle', reference: texte(x.reference, 300),
+    }),
 };
 
 /**
@@ -242,7 +260,7 @@ async function recevoirPlan(req, res) {
         } finally {
             client.release();
         }
-        logMouchard(`[Projets] Plan de l'application « ${plan.application.code} » reçu pour le projet ${p.code || p.id} (clé ${req.apiKey.name}) : ${plan.phases.length} phase(s), ${plan.etapes.length} étape(s)`);
+        logMouchard(`[Projets] Plan de l'application « ${plan.application.code} » reçu pour le projet ${p.code || p.id} (clé ${req.apiKey.name}) : ${plan.phases.length} phase(s), ${plan.etapes.length} étape(s), ${plan.demandes.length} demande(s) du métier`);
         res.json({ ok: true, recu_le: recuLe });
     } catch (e) {
         console.error('[Projets/apps] réception plan :', e.message);
@@ -580,7 +598,7 @@ async function lireDocumentsPourProjet(req, res) {
 }
 
 module.exports = {
-    CONTRAT, HISTORIQUE_MAX, TAILLE_MAX, SQL_CREATION,
+    CONTRAT, HISTORIQUE_MAX, TAILLE_MAX, SQL_CREATION, ETATS, LIBELLES_DEMANDES,
     normaliserPlan, ajouterMois, jalonsDates,
     lireProjetPourApplication, recevoirPlan,
     lirePlanPourProjet, listerClesApplications, rattacherCle, detacherCle, jalonsPourPlanning,

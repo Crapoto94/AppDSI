@@ -2,7 +2,7 @@
 // Lancer : node --test backend/modules/projets/plan-applicatif.test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { normaliserPlan, ajouterMois, jalonsDates, HISTORIQUE_MAX } = require('./plan-applicatif');
+const { normaliserPlan, ajouterMois, jalonsDates, HISTORIQUE_MAX, LIBELLES_DEMANDES, ETATS } = require('./plan-applicatif');
 
 const exemple = () => ({
     contrat: 1,
@@ -141,4 +141,35 @@ test('repérage des documents envoyés par une application', () => {
     assert.equal(estDocumentApplication({ metadata: { source: 'application' } }), true);
     assert.equal(estDocumentApplication({ metadata: {} }), false);
     assert.equal(estDocumentApplication(null), false);
+});
+
+test('demandes du métier : absentes (ancien socle) → liste vide', () => {
+    assert.deepEqual(normaliserPlan(exemple()).plan.demandes, []);
+    assert.deepEqual(normaliserPlan({ ...exemple(), demandes: null }).plan.demandes, []);
+    assert.match(normaliserPlan({ ...exemple(), demandes: 'x' }).erreur, /demandes/);
+});
+
+test('demandes du métier : normalisation, statut inconnu → nouvelle, date invalide → null', () => {
+    const { plan } = normaliserPlan({ ...exemple(), demandes: [
+        { numero: 'DA-01', date_demande: '2026-12-18', source: 'Service des archives', demande: 'Reproduire le menu des 5 C', reponse: 'Intégré au menu', statut: 'integree', reference: 'MANIFEST § 3', secret: 'x' },
+        { numero: 'DA-02', date_demande: 'hier', demande: '…', statut: 'acceptee' },
+        { numero: 'DA-03' },
+    ] });
+    assert.deepEqual(plan.demandes[0], { numero: 'DA-01', date_demande: '2026-12-18', source: 'Service des archives', demande: 'Reproduire le menu des 5 C', reponse: 'Intégré au menu', statut: 'integree', reference: 'MANIFEST § 3' });
+    assert.equal(plan.demandes[1].date_demande, null);
+    assert.equal(plan.demandes[1].statut, 'nouvelle');
+    assert.equal(plan.demandes[2].statut, 'nouvelle');
+    assert.equal(plan.demandes[2].reponse, null);
+    for (const s of ETATS.demandes) assert.ok(LIBELLES_DEMANDES[s]);
+});
+
+test('demandes du métier : textes tronqués', () => {
+    const { plan } = normaliserPlan({ ...exemple(), demandes: [{ numero: 'N'.repeat(50), source: 's'.repeat(500), demande: 'd'.repeat(5000), reponse: 'r'.repeat(5000), reference: 'f'.repeat(400), statut: 'en_attente' }] });
+    const d = plan.demandes[0];
+    assert.equal(d.numero.length, 30);
+    assert.equal(d.source.length, 300);
+    assert.equal(d.demande.length, 4000);
+    assert.equal(d.reponse.length, 4000);
+    assert.equal(d.reference.length, 300);
+    assert.equal(d.statut, 'en_attente');
 });

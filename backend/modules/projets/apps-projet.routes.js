@@ -31,7 +31,7 @@ const cleObligatoire = (req, res, next) => authenticateApiKey(req, res, () => {
  *   put:
  *     tags: [Applications Vibe]
  *     summary: Dépôt de la copie du plan projet de l'application (lecture seule dans le Hub)
- *     description: Corps du contrat v1 (contrat = 1, phases, etapes, instances, reunions, arbitrages, risques, communication) ; champs inconnus ignorés ; 20 dernières copies conservées.
+ *     description: "Corps du contrat v1 (contrat = 1, phases, etapes, instances, reunions, arbitrages, risques, communication, et facultativement demandes : registre des demandes du métier { numero, date_demande, source, demande, reponse, statut (nouvelle, en_attente, a_confirmer, integree, refusee), reference }) ; champs inconnus ignorés ; 20 dernières copies conservées."
  *     security:
  *       - ApiKeyAuth: []
  *     responses:

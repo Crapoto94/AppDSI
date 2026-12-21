@@ -13,12 +13,15 @@ interface Reunion { instance: string | null; mois: number | null; date_reunion: 
 interface Arbitrage { numero: string | null; intitule: string | null; instance: string | null; echeance: string | null; etat: string | null; decision: string | null }
 interface Risque { intitule: string | null; probabilite: string | null; impact: string | null; etat: string | null }
 interface Communication { moment: string | null; action: string | null; cible: string | null; etat: string | null }
+type StatutDemande = 'nouvelle' | 'en_attente' | 'a_confirmer' | 'integree' | 'refusee';
+interface Demande { numero: string | null; date_demande: string | null; source: string | null; demande: string | null; reponse: string | null; statut: StatutDemande; reference: string | null }
 interface Plan {
   contrat: number;
   application: { code: string; nom: string; version: string | null; url: string | null };
   genere_le: string | null; lancement: string | null;
   synthese: { avancement: number | null; phase_en_cours: string | null; prochain_jalon: string | null; arbitrages_ouverts: number | null; etapes_bloquees: number | null } | null;
   phases: Phase[]; etapes: Etape[]; instances: Instance[]; reunions: Reunion[]; arbitrages: Arbitrage[]; risques: Risque[]; communication: Communication[];
+  demandes?: Demande[];   // registre des demandes du métier : absent des copies envoyées par un socle plus ancien
 }
 interface Cle { id: number; name: string; key_prefix: string; is_active: boolean; last_used_at: string | null; rattache_par?: string | null; rattache_le?: string | null; projet_id?: number | null; projet_code?: string | null; projet_titre?: string | null }
 interface Copie { id: number; application_code: string; application_nom: string | null; version_plan: string | null; genere_le: string | null; recu_le: string }
@@ -36,6 +39,15 @@ const LIBELLES_ETATS: Record<string, string> = {
   ouvert: 'Ouvert', decide: 'Décidé', abandonne: 'Abandonné', actif: 'Actif', maitrise: 'Maîtrisé', clos: 'Clos',
   a_faire: 'À faire', en_cours: 'En cours', fait: 'Fait',
 };
+// Statut d'une demande du métier : libellé ET symbole (jamais la seule couleur).
+const STATUTS_DEMANDE: Record<StatutDemande, { libelle: string; symbole: string; couleur: string }> = {
+  nouvelle: { libelle: 'Nouvelle', symbole: '●', couleur: '#2563eb' },
+  en_attente: { libelle: 'En attente', symbole: '⏸', couleur: '#b45309' },
+  a_confirmer: { libelle: 'À confirmer', symbole: '?', couleur: '#7c3aed' },
+  integree: { libelle: 'Intégrée', symbole: '✓', couleur: '#15803d' },
+  refusee: { libelle: 'Refusée', symbole: '✕', couleur: '#b91c1c' },
+};
+const statutDemande = (s: string | null | undefined) => STATUTS_DEMANDE[(s || 'nouvelle') as StatutDemande] || STATUTS_DEMANDE.nouvelle;
 const COULEURS_PHASES = ['#6366f1', '#0891b2', '#7c3aed', '#0d9488', '#c2410c', '#be185d', '#4d7c0f', '#1d4ed8'];
 
 const num = (v: number | null | undefined) => (typeof v === 'number' && isFinite(v) ? v : 0);
@@ -236,6 +248,12 @@ const PlanLecture: React.FC<LectureProps> = ({ plan, copie, copies, onCopie, vue
     return { debut: num(e.decalage_mois), fin: num(e.decalage_mois) + duree };
   }, [lancement]);
 
+  const demandes = useMemo(() => (Array.isArray(plan.demandes) ? plan.demandes : []), [plan.demandes]);
+  const compteDemandes = useMemo(() => {
+    const c: Partial<Record<StatutDemande, number>> = {};
+    for (const d of demandes) { const k = (STATUTS_DEMANDE[d.statut] ? d.statut : 'nouvelle'); c[k] = (c[k] || 0) + 1; }
+    return c;
+  }, [demandes]);
   const phases = useMemo(() => [...plan.phases].sort((a, b) => num(a.ordre) - num(b.ordre)), [plan.phases]);
 
   // Réunions des comités : celles transmises, sinon déduites de la périodicité (frequence_mois) sur la durée du plan.
@@ -520,6 +538,42 @@ const PlanLecture: React.FC<LectureProps> = ({ plan, copie, copies, onCopie, vue
               <tbody>{plan.risques.map((r, k) => <tr key={k}><td style={td}>{r.intitule}</td><td style={td}>{r.probabilite || '—'}</td><td style={td}>{r.impact || '—'}</td><td style={td}>{LIBELLES_ETATS[r.etat || ''] || '—'}</td></tr>)}</tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      {/* Demandes du métier */}
+      <section style={carte} aria-labelledby="plan-app-demandes">
+        <h3 id="plan-app-demandes" style={h3}>Demandes du métier</h3>
+        {demandes.length === 0 ? <p style={{ fontSize: 13, color: '#64748b', margin: 0 }}>Aucune demande transmise.</p> : (
+          <>
+            <ul aria-label="Nombre de demandes par statut" style={{ listStyle: 'none', padding: 0, margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 13 }}>
+              <li style={{ padding: '2px 8px', borderRadius: 12, background: '#f1f5f9', color: '#0f172a' }}>Total : {demandes.length}</li>
+              {(Object.keys(STATUTS_DEMANDE) as StatutDemande[]).filter(k => compteDemandes[k]).map(k => (
+                <li key={k} style={{ padding: '2px 8px', borderRadius: 12, border: `1px solid ${STATUTS_DEMANDE[k].couleur}`, color: STATUTS_DEMANDE[k].couleur }}>
+                  <span aria-hidden="true">{STATUTS_DEMANDE[k].symbole} </span>{STATUTS_DEMANDE[k].libelle} : {compteDemandes[k]}
+                </li>
+              ))}
+            </ul>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <caption style={{ position: 'absolute', left: -9999 }}>Registre des demandes du métier et réponses apportées par le projet</caption>
+                <thead><tr><th scope="col" style={th}>N°</th><th scope="col" style={th}>Date</th><th scope="col" style={th}>Demande</th><th scope="col" style={th}>Réponse</th><th scope="col" style={th}>Statut</th><th scope="col" style={th}>Référence</th></tr></thead>
+                <tbody>{demandes.map((d, k) => {
+                  const st = statutDemande(d.statut);
+                  return (
+                    <tr key={k}>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}>{d.numero || '—'}</td>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}>{dateFr(d.date_demande)}</td>
+                      <td style={{ ...td, whiteSpace: 'pre-wrap' }}>{d.demande || '—'}{d.source ? <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Source : {d.source}</div> : null}</td>
+                      <td style={{ ...td, whiteSpace: 'pre-wrap' }}>{d.reponse || '—'}</td>
+                      <td style={{ ...td, whiteSpace: 'nowrap', color: st.couleur, fontWeight: 600 }}><span aria-hidden="true">{st.symbole} </span>{st.libelle}</td>
+                      <td style={td}>{d.reference || '—'}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
