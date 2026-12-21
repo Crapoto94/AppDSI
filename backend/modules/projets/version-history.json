@@ -1,8 +1,32 @@
 {
   "module": "projets",
-  "version": "0.84.0",
+  "version": "0.85.0",
   "date": "2026-12-21",
   "releases": [
+    {
+      "version": "0.85.0",
+      "date": "2026-12-21",
+      "commit": "9a902c1f",
+      "groups": {
+        "nouveautes": [
+          "Le plan des applications Vibe alimente le planning, les comités, les réunions et l'avancement du projet"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.84.1",
+      "date": "2026-12-21",
+      "commit": "3cc3eb3d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.84.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.84.0",
       "date": "2026-12-21",
