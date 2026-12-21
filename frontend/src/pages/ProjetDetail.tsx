@@ -3,7 +3,7 @@ import { useADSearch } from '../utils/useADSearch';
 import type { ADUser } from '../utils/useADSearch';
 import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList, AppWindow } from 'lucide-react';
+import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList, AppWindow, ShieldAlert } from 'lucide-react';
 import { TaskTable } from '../components/TaskTable';
 import Header from '../components/Header';
 import ClotureProjetModal from '../components/projets/ClotureProjetModal';
@@ -11,6 +11,7 @@ import ChoixProjetParent from '../components/projets/ChoixProjetParent';
 import SousProjets from '../components/projets/SousProjets';
 import PlanningConsolide from '../components/projets/PlanningConsolide';
 import PlanApplication from '../components/projets/PlanApplication';
+import RisquesArbitrages from '../components/projets/RisquesArbitrages';
 import MotifProjetModal from '../components/projets/MotifProjetModal';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
 import CreateReunionModal from '../components/CreateReunionModal';
@@ -90,6 +91,7 @@ const ALL_TABS = [
   { key: 'journal', label: 'Journal', icon: MessageSquare },
   { key: 'documents', label: 'Documents', icon: FileText },
   { key: 'reunions', label: 'Réunions', icon: Calendar },
+  { key: 'risques', label: 'Risques et arbitrages', icon: ShieldAlert },
   { key: 'revues', label: 'Revues', icon: ClipboardList },
   { key: 'taches', label: 'Tâches', icon: ListChecks },
   { key: 'score', label: 'Score', icon: BarChart3 },
@@ -132,7 +134,7 @@ const ProjetDetail: React.FC = () => {
     if (t.key === 'admin') return peutVoirAdmin;
     // Plan envoyé par une application rattachée : visible dès qu'une clé est rattachée ou qu'une copie a été reçue ; le PMO le voit toujours pour faire le rattachement.
     if (t.key === 'plan_app') return !!projet?.a_plan_applicatif || isPMO;
-    if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs'].includes(t.key)) return false;
+    if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs', 'risques'].includes(t.key)) return false;
     if (projet?.est_regroupement && ['score', 'indicateurs'].includes(t.key)) return false;
     return true;
   });
@@ -718,6 +720,7 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
         {ongletActif === 'journal' && renderJournal()}
         {ongletActif === 'documents' && renderDocuments()}
         {ongletActif === 'reunions' && renderReunions()}
+        {ongletActif === 'risques' && projet && <RisquesArbitrages projetId={projet.id} token={token} />}
         {ongletActif === 'revues' && renderRevues()}
         {ongletActif === 'taches' && renderTaches()}
         {ongletActif === 'score' && renderScore()}
@@ -1158,7 +1161,10 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
 
   // Late alerts
   const today = new Date();
+  // Dates provisoires (planning synchronisé sans date de lancement) : pas d'alerte de retard sur ces éléments.
+  const datesProvisoires = (x: { source?: string | null }) => !!synchro && !synchro.lancement && !!x.source;
   const tachesEnRetard = taches.filter(t => {
+    if (datesProvisoires(t)) return false;
     if (t.statut === 'terminee') return false;
     if (t.date_fin && new Date(t.date_fin) < today) return true;
     if (t.statut === 'a_faire' && t.date_debut && new Date(t.date_debut) < today) return true;
@@ -1215,10 +1221,10 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
           ))}
         </div>
       )}
-      {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).length > 0 && (
+      {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).length > 0 && (
         <div style={{ background: '#fef2f2', borderRadius: '10px', border: '1px solid #fecaca', padding: '12px 16px', marginBottom: '16px' }}>
-          <div style={{ fontSize: '13px', fontWeight: '700', color: '#dc2626' }}>⚠️ {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).length} jalon(s) en retard</div>
-          {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).slice(0, 5).map(j => (
+          <div style={{ fontSize: '13px', fontWeight: '700', color: '#dc2626' }}>⚠️ {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).length} jalon(s) en retard</div>
+          {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).slice(0, 5).map(j => (
             <div key={j.id} style={{ fontSize: '12px', color: '#991b1b' }}>📍 {j.titre} (date: {new Date(j.date_jalon).toLocaleDateString('fr-FR')})</div>
           ))}
         </div>
@@ -1356,7 +1362,7 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                   )}
                   <div style={{ width: `${ganttW}px`, position: 'relative', height: '26px', background: `${s.couleur}18`, borderRadius: '6px', padding: '2px 0' }}>
                     {s.items.map(j => {
-                      const estEnRetard = !j.atteint && new Date(j.date_jalon) < today;
+                      const estEnRetard = !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today;
                       const depTache = dependances.filter(d => d.depend_type === 'jalon' && d.depend_id === j.id);
                       const depVersTache = depTache.map(d => taches.find(tc => tc.id === d.source_id)).filter(Boolean);
                       const depDeTache = dependances.filter(d => d.source_type === 'jalon' && d.source_id === j.id);

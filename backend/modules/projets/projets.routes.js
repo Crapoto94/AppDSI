@@ -197,6 +197,9 @@ router.get('/:id/notifications', authenticateJWT, ctrl.getNotifications);
 // ============================================
 // PLANNING / TÂCHES
 // ============================================
+// Risques et arbitrages du projet (saisis ici ou synchronisés depuis une application Vibe).
+require('./risques-arbitrages').monter(router, authenticateJWT);
+
 // Planning synchronisé depuis une application Vibe (source, M0, date de lancement, dernière synchronisation).
 router.get('/:id/planning-synchro', authenticateJWT, async (req, res) => {
     try {

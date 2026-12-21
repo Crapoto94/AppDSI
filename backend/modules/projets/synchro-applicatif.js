@@ -2,7 +2,7 @@
 // À chaque copie reçue (PUT /api/apps/projet/plan), le plan est projeté dans le projet rattaché :
 //   phases → groupes d'activités ; étapes → activités (planning et Gantt) ; jalons des phases → jalons ;
 //   instances de gouvernance → comités et leurs membres (par fonction) ; réunions → réunions du projet ;
-//   synthèse → avancement du projet.
+//   risques et arbitrages → onglet « Risques et arbitrages » ; synthèse → avancement du projet.
 // Les éléments synchronisés portent source = 'app:<code>' et source_ref (clé stable dans le plan) : une nouvelle copie
 // les met à jour, crée les nouveaux, retire ceux qui ont disparu du plan, sans jamais toucher aux éléments saisis dans le
 // Hub. Ils ne se modifient pas dans le Hub (l'application reste la source) : les routes de modification le refusent.
@@ -114,8 +114,17 @@ function construire(plan, reference) {
         const date = r.date_reunion ? String(r.date_reunion).slice(0, 10) : (r.mois !== null && r.mois !== undefined && r.mois !== '' && Number.isFinite(Number(r.mois)) ? ajouterMois(reference, Number(r.mois)) : null);
         return { source_ref: `reunion:${texte(r.instance).toLowerCase()}:${r.date_reunion || `M${r.mois ?? i}`}`, instance: texte(r.instance) || 'Réunion', date, ordre_du_jour: texte(r.ordre_du_jour) || null };
     }).filter((r) => r.date);
+    const risques = (Array.isArray(plan.risques) ? plan.risques : []).filter((x) => texte(x.intitule)).map((x, i) => ({
+        source_ref: `risque:${texte(x.intitule).toLowerCase().slice(0, 200)}`, intitule: texte(x.intitule).slice(0, 500),
+        probabilite: texte(x.probabilite) || null, impact: texte(x.impact) || null, etat: ['actif', 'maitrise', 'clos'].includes(x.etat) ? x.etat : 'actif', ordre: i,
+    }));
+    const arbitrages = (Array.isArray(plan.arbitrages) ? plan.arbitrages : []).filter((x) => texte(x.intitule)).map((x, i) => ({
+        source_ref: `arbitrage:${texte(x.numero) || texte(x.intitule).toLowerCase().slice(0, 200)}`, numero: texte(x.numero) || null,
+        intitule: texte(x.intitule).slice(0, 500), instance: texte(x.instance) || null, echeance: texte(x.echeance) || null,
+        etat: ['ouvert', 'decide', 'abandonne'].includes(x.etat) ? x.etat : 'ouvert', decision: texte(x.decision) || null, ordre: i,
+    }));
     const avancement = plan.synthese && Number.isFinite(Number(plan.synthese.avancement)) ? Math.max(0, Math.min(100, Math.round(Number(plan.synthese.avancement)))) : null;
-    return { groupes, taches, jalons, comites, reunions, avancement };
+    return { groupes, taches, jalons, comites, reunions, risques, arbitrages, avancement };
 }
 
 // Valeur comparable entre la base et le plan (DATE lue en date locale par pg, NUMERIC lu en texte).
@@ -170,6 +179,9 @@ async function projeter(client, projet, plan) {
     const j = await upsert(client, 'projet_jalons', projet.id, source, el.jalons.map((x) => ({ ...x, groupe_id: groupeId(x.groupe_ref) })),
         ['groupe_id', 'titre', 'description', 'type', 'date_jalon', 'mois', 'atteint']);
     const c = await upsert(client, 'projet_comites', projet.id, source, el.comites, ['nom', 'role', 'frequence']);
+    await client.query(require('./risques-arbitrages').SQL_CREATION);
+    const rq = await upsert(client, 'projet_risques', projet.id, source, el.risques, ['intitule', 'probabilite', 'impact', 'etat', 'ordre']);
+    const ar = await upsert(client, 'projet_arbitrages', projet.id, source, el.arbitrages, ['numero', 'intitule', 'instance', 'echeance', 'etat', 'decision', 'ordre']);
     for (const comite of el.comites) {
         const id = c.ids.get(comite.source_ref);
         await client.query('DELETE FROM projets.projet_comites_membres WHERE comite_id = $1 AND source = $2', [id, source]);
@@ -216,13 +228,15 @@ async function projeter(client, projet, plan) {
         jalons: { creees: j.creees, modifiees: j.modifiees, retirees: j.retirees, total: el.jalons.length },
         comites: { creees: c.creees, modifiees: c.modifiees, retirees: c.retirees, total: el.comites.length },
         reunions: { creees: reunionsCreees, retirees: reunionsRetirees.length, total: el.reunions.length },
+        risques: { creees: rq.creees, modifiees: rq.modifiees, retirees: rq.retirees, total: el.risques.length },
+        arbitrages: { creees: ar.creees, modifiees: ar.modifiees, retirees: ar.retirees, total: el.arbitrages.length },
         avancement: el.avancement,
     };
-    const changements = ['activites', 'groupes', 'jalons', 'comites'].reduce((s, k) => s + bilan[k].creees + bilan[k].modifiees + bilan[k].retirees, 0) + reunionsCreees + reunionsRetirees.length;
+    const changements = ['activites', 'groupes', 'jalons', 'comites', 'risques', 'arbitrages'].reduce((s, k) => s + bilan[k].creees + bilan[k].modifiees + bilan[k].retirees, 0) + reunionsCreees + reunionsRetirees.length;
     if (changements) {
         await client.query(
             `INSERT INTO projets.projet_journal (projet_id, type_entree, message, details, username) VALUES ($1, 'synchro_application', $2, $3, $4)`,
-            [projet.id, `Synchronisation depuis ${plan.application.nom} : ${el.taches.length} activité(s), ${el.jalons.length} jalon(s), ${el.comites.length} comité(s), ${el.reunions.length} réunion(s)${el.avancement !== null ? `, avancement ${el.avancement} %` : ''}`,
+            [projet.id, `Synchronisation depuis ${plan.application.nom} : ${el.taches.length} activité(s), ${el.jalons.length} jalon(s), ${el.comites.length} comité(s), ${el.reunions.length} réunion(s), ${el.risques.length} risque(s), ${el.arbitrages.length} arbitrage(s)${el.avancement !== null ? `, avancement ${el.avancement} %` : ''}`,
                 JSON.stringify(bilan), source]);
     }
     return bilan;

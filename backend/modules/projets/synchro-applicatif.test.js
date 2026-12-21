@@ -61,3 +61,10 @@ test('avec une date de lancement, la date prévue d’une étape fixe sa fin', (
     assert.strictEqual(e.taches[0].date_debut, '2027-03-15');
     assert.strictEqual(e.taches[0].date_fin, '2027-03-31');
 });
+
+test('risques et arbitrages sont repris avec une clé stable ; un état inconnu prend la valeur par défaut', () => {
+    const e = construire({ ...plan, risques: [{ intitule: 'Retard GED', probabilite: 'Forte', impact: 'Fort', etat: 'actif' }, { intitule: '' }],
+        arbitrages: [{ numero: 'AR-01', intitule: 'Choix du SAE', instance: 'COPIL', echeance: 'M2', etat: 'bizarre', decision: null }] }, '2027-01-01');
+    assert.deepStrictEqual(e.risques.map((r) => [r.source_ref, r.etat]), [['risque:retard ged', 'actif']]);
+    assert.deepStrictEqual(e.arbitrages.map((a) => [a.source_ref, a.etat, a.instance]), [['arbitrage:AR-01', 'ouvert', 'COPIL']]);
+});
