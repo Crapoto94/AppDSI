@@ -96,6 +96,7 @@ const RisquesArbitrages: React.FC<{ projetId: number; token: string | null }> = 
   const [form, setForm] = useState<{ genre: Genre; id: number | null; v: Record<string, string> } | null>(null);
   const [filtre, setFiltre] = useState<'ouverts' | 'tous'>('ouverts');
   const [version, setVersion] = useState(0);
+  const [charge, setCharge] = useState(false);
   const charger = () => setVersion(v => v + 1);
 
   const headers = useCallback(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }), [token]);
@@ -108,6 +109,7 @@ const RisquesArbitrages: React.FC<{ projetId: number; token: string | null }> = 
         const d = { risques: [], arbitrages: [], communication: [], demandes: [] } as Record<Genre, Element[]>;
         SECTIONS.forEach((s, i) => { if (Array.isArray(listes[i])) d[s.genre] = listes[i]; });
         setDonnees(d);
+        setCharge(true);
       })
       .catch(() => { if (actif) setErreur('Impossible de charger les risques et le suivi du projet.'); });
     return () => { actif = false; };
@@ -133,6 +135,8 @@ const RisquesArbitrages: React.FC<{ projetId: number; token: string | null }> = 
     for (const c of s.champs) v[c.cle] = x && x[c.cle] !== null && x[c.cle] !== undefined ? String(x[c.cle]) : '';
     return v;
   };
+
+  if (!charge && !erreur) return <p role="status" style={{ padding: '18px', color: '#64748b', fontSize: '13px' }}>Chargement des risques et du suivi…</p>;
 
   const tous = SECTIONS.flatMap(s => donnees[s.genre]);
   const nbSynchro = tous.filter(x => x.source).length;
