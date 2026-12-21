@@ -647,7 +647,16 @@ const getById = async (req, res) => {
         await appliquerAvancementSousProjets([projet]);
         await gouvernance.enrichir(pgDb, [projet]);
 
-        res.json({ ...projet, services, roles, visibilite, documents, projet_parent: projetParent, applications });
+        // Plan de l'application : une clé d'API rattachée ou une copie reçue → l'onglet « Plan de l'application » s'affiche
+        let aPlanApplicatif = false;
+        try {
+            const r = await pool.query(
+                `SELECT EXISTS (SELECT 1 FROM projets.projet_cles_applications WHERE projet_id = $1)
+                     OR EXISTS (SELECT 1 FROM projets.projet_plans_applicatifs WHERE projet_id = $1) AS a`, [id]);
+            aPlanApplicatif = !!r.rows[0]?.a;
+        } catch { /* tables pas encore créées */ }
+
+        res.json({ ...projet, services, roles, visibilite, documents, projet_parent: projetParent, applications, a_plan_applicatif: aPlanApplicatif });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -2507,7 +2516,9 @@ const getPlanningGlobal = async (req, res) => {
         const taches = await pgDb.all(`SELECT t.*, p.titre AS projet_titre, p.code AS projet_code FROM projet_taches t JOIN projets p ON p.id = t.projet_id WHERE t.projet_id IN (${ph}) ORDER BY t.date_debut`, projIds);
         const jalons = await pgDb.all(`SELECT j.*, p.titre AS projet_titre, p.code AS projet_code FROM projet_jalons j JOIN projets p ON p.id = j.projet_id WHERE j.projet_id IN (${ph}) ORDER BY j.date_jalon`, projIds);
         const projets = await pgDb.all(`SELECT id, code, titre, chef_projet_username, chef_projet_display_name FROM projets WHERE id IN (${ph}) ORDER BY titre`, projIds);
-        res.json({ taches, jalons, projets });
+        // Jalons des plans envoyés par les applications rattachées (seulement quand leur date de lancement est fixée).
+        const jalonsApps = await require('./plan-applicatif').jalonsPourPlanning(projIds);
+        res.json({ taches, jalons: [...jalons, ...jalonsApps], projets });
     } catch (error) {
         console.error('[Projets] getPlanningGlobal:', error.message);
         res.status(500).json({ error: error.message });
@@ -4502,4 +4513,5 @@ module.exports = {
     previewExplorerMsg, previewExplorerMsgAttachment, previewExplorerDocx, previewExplorerXlsx, previewExplorerPptx,
     previewExplorerOnlyOffice, previewExplorerOnlyOfficeEdit, onlyofficeCallback,
     getExplorerMetadataFields, createExplorerMetadataField, deleteExplorerMetadataField,
+    ajouterJournal,
 };

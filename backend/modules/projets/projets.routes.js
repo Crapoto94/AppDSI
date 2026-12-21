@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const jwt = require('jsonwebtoken');
 const ctrl = require('./projets.controller');
+const planApp = require('./plan-applicatif');
 const { authenticateJWT, authenticateAdmin, authenticateAdminOrPMO } = require('../../shared/middleware');
 const { SECRET_KEY } = require('../../shared/config');
 
@@ -38,6 +39,8 @@ router.get('/admin/scoring-config', authenticateAdminOrPMO, ctrl.getScoringConfi
 router.get('/admin/types-documentaires', authenticateAdminOrPMO, ctrl.getTypesDocumentaires);
 router.put('/admin/scoring-config', authenticateAdminOrPMO, ctrl.updateScoringConfig);
 router.put('/admin/types-documentaires', authenticateAdminOrPMO, ctrl.updateTypesDocumentaires);
+// Plan projet des applications (contrat « projet ↔ Hub ») : clés d'API rattachables à un projet (administrateur ou PMO)
+router.get('/admin/cles-applications', authenticateAdminOrPMO, planApp.listerClesApplications);
 router.get('/:id', authenticateJWT, ctrl.getById);
 router.post('/', authenticateJWT, ctrl.create);
 router.put('/:id', authenticateJWT, ctrl.update);
@@ -266,6 +269,13 @@ router.get('/:id/applications', authenticateJWT, ctrl.getApplications);
 router.post('/:id/applications', authenticateJWT, ctrl.ajouterApplication);
 router.delete('/:id/applications/:appId', authenticateJWT, ctrl.supprimerApplication);
 router.get('/:id/compteurs', authenticateJWT, ctrl.getCompteurs);
+
+// ============================================
+// PLAN DE L'APPLICATION (copie en lecture seule envoyée par l'application rattachée)
+// ============================================
+router.get('/:id/plan-applicatif', authenticateJWT, planApp.lirePlanPourProjet);
+router.post('/:id/cles-applications', authenticateAdminOrPMO, (req, res) => planApp.rattacherCle(req, res, ctrl.ajouterJournal));
+router.delete('/:id/cles-applications/:keyId', authenticateAdminOrPMO, (req, res) => planApp.detacherCle(req, res, ctrl.ajouterJournal));
 
 // ============================================
 // MINI-PROJET

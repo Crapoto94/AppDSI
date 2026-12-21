@@ -674,6 +674,7 @@ const SEG_TO_SCOPE = {
   notes: 'notes',
   dataquery: 'dataquery',
   supext: 'supext',
+  apps: 'apps',   // API des applications (plan projet) : autorisée par le rattachement de la clé à un projet, voir apiKeyGate
 };
 
 // Requêtes POST qui restent en lecture seule par construction : autorisées
@@ -698,6 +699,9 @@ const scopeForPath = (relPath) => {
 const apiKeyGate = (req, res, next) => {
   if (!extractApiKey(req)) return next();
   return authenticateApiKey(req, res, () => {
+    // /api/apps/* (plan projet des applications) : ni périmètre ni permission d'écriture exigés ici ; la route vérifie
+    // que la clé est rattachée à un projet (fiche projet › Plan de l'application) et n'écrit que la copie de CE projet.
+    if (scopeForPath(req.path) === 'apps') return next();
     const readOnlyPost = req.method === 'POST' && READ_ONLY_POST_PATHS.has(req.path.replace(/\/+$/, ''));
     if (req.method !== 'GET' && !readOnlyPost && req.apiKey.permissions !== 'read_write') {
       return res.status(403).json({ error: "Clé API en lecture seule : passez la permission de cette clé en 'read_write' (/admin/api-keys) pour autoriser l'écriture" });

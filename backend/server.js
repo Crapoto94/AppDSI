@@ -7069,6 +7069,8 @@ cron.schedule('30 5 * * *', async () => {
 }, { timezone: 'Europe/Paris' });
 
 app.use('/api/projets', projetsRouter);
+// API des applications VibeCore (clé d'API rattachée à un projet) : lecture du projet et dépôt de la copie du plan projet
+app.use('/api/apps', require('./modules/projets/apps-projet.routes'));
 
 // ============================================
 // TICKETS - Module ITSM
