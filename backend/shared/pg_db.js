@@ -7323,6 +7323,11 @@ async function setupPgDbFull() {
       await client.query(`ALTER TABLE hub.api_keys ADD COLUMN IF NOT EXISTS permissions VARCHAR(20) NOT NULL DEFAULT 'read'`);
     } catch (e) { console.error('[PG DB] api_keys:', e.message); }
 
+    // ─── Plan projet des applications (clé d'API ↔ projet, copies reçues) ──
+    try {
+      await client.query(require('../modules/projets/plan-applicatif').SQL_CREATION);
+    } catch (e) { console.error('[PG DB] plans applicatifs:', e.message); }
+
     // ─── Dataquery : audit + droits du rôle lecture seule ─────────────────
     try {
       await client.query(`

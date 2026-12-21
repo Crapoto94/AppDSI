@@ -3,13 +3,14 @@ import { useADSearch } from '../utils/useADSearch';
 import type { ADUser } from '../utils/useADSearch';
 import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList } from 'lucide-react';
+import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList, AppWindow } from 'lucide-react';
 import { TaskTable } from '../components/TaskTable';
 import Header from '../components/Header';
 import ClotureProjetModal from '../components/projets/ClotureProjetModal';
 import ChoixProjetParent from '../components/projets/ChoixProjetParent';
 import SousProjets from '../components/projets/SousProjets';
 import PlanningConsolide from '../components/projets/PlanningConsolide';
+import PlanApplication from '../components/projets/PlanApplication';
 import MotifProjetModal from '../components/projets/MotifProjetModal';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
 import CreateReunionModal from '../components/CreateReunionModal';
@@ -47,6 +48,7 @@ interface Projet {
   projet_parent?: { id: number; code: string; titre: string };
   applications?: { id: number; projet_id: number; app_id: number; app_name: string; app_url: string; app_icon: string }[];
   is_mini_projet?: boolean;
+  a_plan_applicatif?: boolean;
   // Gouvernance (méthode projets)
   est_dg?: boolean; raisons_dg?: string[];
   completude?: { niveau: 'ok' | 'warning' | 'critique'; manques: { code: string; libelle: string; gravite: string }[] };
@@ -92,6 +94,7 @@ const ALL_TABS = [
   { key: 'taches', label: 'Tâches', icon: ListChecks },
   { key: 'score', label: 'Score', icon: BarChart3 },
   { key: 'indicateurs', label: 'Indicateurs', icon: Activity },
+  { key: 'plan_app', label: 'Plan de l’application', icon: AppWindow },
   { key: 'admin', label: 'Admin projet', icon: Settings },
 ];
 
@@ -102,6 +105,8 @@ const ProjetDetail: React.FC = () => {
   const [projet, setProjet] = useState<Projet | null>(null);
   const [loading, setLoading] = useState(true);
   const [ongletActif, setOngletActif] = useState('infos');
+  // Dossier de l'espace documentaire à ouvrir (lien depuis l'onglet « Plan de l'application »)
+  const [dossierDocuments, setDossierDocuments] = useState<number | null>(null);
   const [showCloture, setShowCloture] = useState(false);
   const [workflow, setWorkflow] = useState<{ est_pmo: boolean; est_cp: boolean; phases: string[]; phase: string; precedente: string | null; suivante: string | null; reprise: string | null } | null>(null);
   const [transitions, setTransitions] = useState<any[]>([]);
@@ -125,6 +130,8 @@ const ProjetDetail: React.FC = () => {
   const peutVoirAdmin = isAdmin || isPMO || isChefProjet;
   const TABS = ALL_TABS.filter(t => {
     if (t.key === 'admin') return peutVoirAdmin;
+    // Plan envoyé par une application rattachée : visible dès qu'une clé est rattachée ou qu'une copie a été reçue ; le PMO le voit toujours pour faire le rattachement.
+    if (t.key === 'plan_app') return !!projet?.a_plan_applicatif || isPMO;
     if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs'].includes(t.key)) return false;
     if (projet?.est_regroupement && ['score', 'indicateurs'].includes(t.key)) return false;
     return true;
@@ -409,7 +416,7 @@ const ProjetDetail: React.FC = () => {
     ? <PlanningConsolide projetId={projet.id} token={token} />
     : <PlanningTab projetId={projet.id} token={token} />;
   const renderJournal = () => <JournalTab projetId={projet.id} token={token} onOuvrirDocument={(details) => ouvrirDocument(details, projet.id)} />;
-  const renderDocuments = () => <DocumentsTab projetId={projet.id} token={token} documents={projet.documents} onVoirDocument={(url, nom) => setViewerDoc({ url, nom })} />;
+  const renderDocuments = () => <DocumentsTab projetId={projet.id} token={token} documents={projet.documents} dossierInitial={dossierDocuments} onVoirDocument={(url, nom) => setViewerDoc({ url, nom })} />;
   const renderReunions = () => <ReunionsTab projetId={projet.id} token={token} onAjouterReunion={() => setShowCreateReunion(true)} onVoirReunion={(id) => setReunionDetailId(id)} />;
   const renderRevues = () => <RevuesTab projetId={projet.id} token={token} />;
   const renderTaches = () => <TachesTab projetId={projet.id} projetTitre={projet.titre} token={token} currentUsername={user?.username} isChefProjet={isChefProjet || isPMO} />;
@@ -715,6 +722,7 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
         {ongletActif === 'taches' && renderTaches()}
         {ongletActif === 'score' && renderScore()}
         {ongletActif === 'indicateurs' && renderIndicateurs()}
+        {ongletActif === 'plan_app' && projet && <PlanApplication projetId={projet.id} token={token} peutRegler={isPMO} onOuvrirDossier={fid => { setDossierDocuments(fid); setOngletActif('documents'); }} />}
         {ongletActif === 'admin' && renderAdmin()}
       </div>
       <CreateReunionModal
@@ -1896,8 +1904,8 @@ const JournalTab: React.FC<{ projetId: number; token: string | null; onOuvrirDoc
 // se fait désormais dans l'explorateur lui-même, via ses métadonnées libres). Les
 // documents créés par l'ancien système (Documents/Contractuels/Vrac) restent tous
 // visibles ici, à la racine (rien n'a été supprimé côté données).
-const DocumentsTab: React.FC<{ projetId: number; token: string | null; documents: any[]; onVoirDocument: (url: string, nom: string) => void }> = ({ projetId, token }) => {
-  return <ProjetDocumentExplorer projetId={projetId} token={token} />;
+const DocumentsTab: React.FC<{ projetId: number; token: string | null; documents: any[]; dossierInitial?: number | null; onVoirDocument: (url: string, nom: string) => void }> = ({ projetId, token, dossierInitial }) => {
+  return <ProjetDocumentExplorer projetId={projetId} token={token} dossierInitial={dossierInitial} />;
 };
 
 // ===== ONGLET RÉUNIONS =====

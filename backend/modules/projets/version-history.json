@@ -1,8 +1,80 @@
 {
   "module": "projets",
-  "version": "0.81.0",
-  "date": "2026-12-05",
+  "version": "0.84.0",
+  "date": "2026-12-21",
   "releases": [
+    {
+      "version": "0.84.0",
+      "date": "2026-12-21",
+      "commit": "fa7ec67d",
+      "groups": {
+        "nouveautes": [
+          "Le plan des applications Vibe affiche le registre des demandes du métier et les réponses apportées"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.83.1",
+      "date": "2026-12-21",
+      "commit": "e5be5fc1",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.83.0)"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.83.0",
+      "date": "2026-12-21",
+      "commit": "2cda3e21",
+      "groups": {
+        "nouveautes": [
+          "La documentation des applications Vibe arrive dans les documents du projet, en lecture seule"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.82.1",
+      "date": "2026-12-21",
+      "commit": "9a3ce2f2",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.82.0)"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.82.0",
+      "date": "2026-12-21",
+      "commit": "af24db15",
+      "groups": {
+        "nouveautes": [
+          "Onglet « Plan de l'application » — les applications Vibe envoient leur plan projet au Hub"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.81.1",
+      "date": "2026-12-05",
+      "commit": "2d195386",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.81.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.81.0",
       "date": "2026-12-05",

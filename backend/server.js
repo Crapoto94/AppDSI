@@ -455,6 +455,12 @@ app.use(cors({
     origin: true, // Autorise l'origine de la requête (dynamique)
     credentials: true
 }));
+// Documentation des applications (contrat « projet ↔ Hub » § 5) : limite propre à la route (20 Mo de fichier en base64),
+// analysée AVANT l'analyseur global (qui ne relit pas un corps déjà analysé).
+app.use('/api/apps/projet/documents', express.json({ limit: require('./modules/projets/plan-applicatif').DOC_JSON_LIMITE }),
+    (err, req, res, next) => (err && err.type === 'entity.too.large'
+        ? res.status(413).json({ error: 'Document trop volumineux (maximum 20 Mo)' })
+        : next(err)));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 // Désactiver le cache pour toutes les routes API
@@ -7069,6 +7075,8 @@ cron.schedule('30 5 * * *', async () => {
 }, { timezone: 'Europe/Paris' });
 
 app.use('/api/projets', projetsRouter);
+// API des applications VibeCore (clé d'API rattachée à un projet) : lecture du projet et dépôt de la copie du plan projet
+app.use('/api/apps', require('./modules/projets/apps-projet.routes'));
 
 // ============================================
 // TICKETS - Module ITSM
