@@ -329,18 +329,7 @@ async function closeSession(req, res) {
         if (!isTech) {
             // Store transcript
             if (session.ticket_id) {
-                const messages = await pgDb.all(
-                    `SELECT * FROM hub_tickets.live_messages WHERE session_id = $1 ORDER BY created_at ASC`, [id]
-                );
-                if (messages.length > 0) {
-                    const ticket = await pgDb.get(`SELECT title, content FROM hub_tickets.tickets WHERE glpi_id = $1`, [session.ticket_id]);
-                    const transcriptHtml = buildTranscriptHtml(messages, session, ticket);
-                    await pgDb.run(`
-                        INSERT INTO hub_tickets.ticket_followups
-                            (ticket_id, content, author_name, author_email, is_private, sent_to_user, date_creation)
-                        VALUES ($1, $2, 'Système (Live)', '', 0, 0, $3)
-                    `, [session.ticket_id, transcriptHtml, toParisSql()]);
-                }
+                await ensureLiveTranscriptFollowup(session);
 
                 // Send summary email
                 if (_sendMail && session.user_email) {
@@ -412,21 +401,10 @@ async function closeSession(req, res) {
                 );
             }
 
-            // Store transcript as a followup on the ticket (if not already done by pre-close)
+            // Transcription du ticket : réécrite avec la conversation complète (remplace celle
+            // qu'une éventuelle pré-clôture par inactivité aurait posée de façon tronquée).
             if (messages.length > 0) {
-                const existingFollowup = await pgDb.get(
-                    `SELECT id FROM hub_tickets.ticket_followups WHERE ticket_id = $1 AND author_name = 'Système (Live)' LIMIT 1`,
-                    [session.ticket_id]
-                );
-                if (!existingFollowup) {
-                    const ticket = await pgDb.get(`SELECT title, content FROM hub_tickets.tickets WHERE glpi_id = $1`, [session.ticket_id]);
-                    const transcriptHtml = buildTranscriptHtml(messages, session, ticket);
-                    await pgDb.run(`
-                        INSERT INTO hub_tickets.ticket_followups
-                            (ticket_id, content, author_name, author_email, is_private, sent_to_user, date_creation)
-                        VALUES ($1, $2, 'Système (Live)', '', 0, 0, $3)
-                    `, [session.ticket_id, transcriptHtml, toParisSql()]);
-                }
+                await ensureLiveTranscriptFollowup(session);
             }
 
             // Send summary email to requester (if not already sent by pre-close)
@@ -550,6 +528,36 @@ function buildTranscriptHtml(messages, session, ticket) {
         return `<p style="margin:4px 0"><strong>${who}</strong> <span style="color:#94a3b8;font-size:11px">${t}</span><br>${m.content}</p>`;
     }).join('');
     return `<div style="font-family:sans-serif;font-size:13px">${header}${rows}</div>`;
+}
+
+// Écrit (ou réécrit) la transcription de la session comme suivi du ticket. Idempotent :
+// toute transcription « Système (Live) » déjà posée sur ce ticket est remplacée, de sorte
+// qu'une session reprise après une inactivité finisse avec la transcription complète et
+// non une version tronquée figée. Sans ce helper, une session terminée par inactivité ne
+// laissait que le 1er message (la description) : les messages suivants restaient invisibles
+// dans le ticket. Renvoie true si une transcription a été écrite.
+async function ensureLiveTranscriptFollowup(session) {
+    if (!session?.ticket_id) return false;
+    const messages = await pgDb.all(
+        `SELECT * FROM hub_tickets.live_messages WHERE session_id = $1 ORDER BY created_at ASC`,
+        [session.id]
+    );
+    if (!messages.length) return false;
+    const ticket = await pgDb.get(
+        `SELECT title, content FROM hub_tickets.tickets WHERE glpi_id = $1`, [session.ticket_id]
+    );
+    const transcriptHtml = buildTranscriptHtml(messages, session, ticket);
+    // Remplacement : on retire l'ancienne transcription système avant d'écrire la nouvelle.
+    await pgDb.run(
+        `DELETE FROM hub_tickets.ticket_followups WHERE ticket_id = $1 AND author_name = 'Système (Live)'`,
+        [session.ticket_id]
+    );
+    await pgDb.run(`
+        INSERT INTO hub_tickets.ticket_followups
+            (ticket_id, content, author_name, author_email, is_private, sent_to_user, date_creation)
+        VALUES ($1, $2, 'Système (Live)', '', 0, 0, $3)
+    `, [session.ticket_id, transcriptHtml, toParisSql()]);
+    return true;
 }
 
 function buildSummaryEmail(messages, session, title, appBaseUrl = '') {
@@ -893,6 +901,10 @@ async function _autoCloseInactiveSessions() {
         `);
         const io = getIO();
         for (const session of inactive) {
+            // Transcription complète dans le ticket avant de pré-clore : sans cela, une
+            // session abandonnée par l'usager ne laissait que le 1er message (description).
+            try { await ensureLiveTranscriptFollowup(session); }
+            catch (trErr) { console.error('[LIVE] transcript (inactivity) failed:', trErr.message); }
             await pgDb.run(
                 `UPDATE hub_tickets.live_sessions SET status = 'pre_closed', closed_at = NOW(), close_reason = 'inactivity' WHERE id = $1`,
                 [session.id]
