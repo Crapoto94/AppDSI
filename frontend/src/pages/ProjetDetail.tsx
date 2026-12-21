@@ -105,6 +105,8 @@ const ProjetDetail: React.FC = () => {
   const [projet, setProjet] = useState<Projet | null>(null);
   const [loading, setLoading] = useState(true);
   const [ongletActif, setOngletActif] = useState('infos');
+  // Dossier de l'espace documentaire à ouvrir (lien depuis l'onglet « Plan de l'application »)
+  const [dossierDocuments, setDossierDocuments] = useState<number | null>(null);
   const [showCloture, setShowCloture] = useState(false);
   const [workflow, setWorkflow] = useState<{ est_pmo: boolean; est_cp: boolean; phases: string[]; phase: string; precedente: string | null; suivante: string | null; reprise: string | null } | null>(null);
   const [transitions, setTransitions] = useState<any[]>([]);
@@ -414,7 +416,7 @@ const ProjetDetail: React.FC = () => {
     ? <PlanningConsolide projetId={projet.id} token={token} />
     : <PlanningTab projetId={projet.id} token={token} />;
   const renderJournal = () => <JournalTab projetId={projet.id} token={token} onOuvrirDocument={(details) => ouvrirDocument(details, projet.id)} />;
-  const renderDocuments = () => <DocumentsTab projetId={projet.id} token={token} documents={projet.documents} onVoirDocument={(url, nom) => setViewerDoc({ url, nom })} />;
+  const renderDocuments = () => <DocumentsTab projetId={projet.id} token={token} documents={projet.documents} dossierInitial={dossierDocuments} onVoirDocument={(url, nom) => setViewerDoc({ url, nom })} />;
   const renderReunions = () => <ReunionsTab projetId={projet.id} token={token} onAjouterReunion={() => setShowCreateReunion(true)} onVoirReunion={(id) => setReunionDetailId(id)} />;
   const renderRevues = () => <RevuesTab projetId={projet.id} token={token} />;
   const renderTaches = () => <TachesTab projetId={projet.id} projetTitre={projet.titre} token={token} currentUsername={user?.username} isChefProjet={isChefProjet || isPMO} />;
@@ -720,7 +722,7 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
         {ongletActif === 'taches' && renderTaches()}
         {ongletActif === 'score' && renderScore()}
         {ongletActif === 'indicateurs' && renderIndicateurs()}
-        {ongletActif === 'plan_app' && projet && <PlanApplication projetId={projet.id} token={token} peutRegler={isPMO} />}
+        {ongletActif === 'plan_app' && projet && <PlanApplication projetId={projet.id} token={token} peutRegler={isPMO} onOuvrirDossier={fid => { setDossierDocuments(fid); setOngletActif('documents'); }} />}
         {ongletActif === 'admin' && renderAdmin()}
       </div>
       <CreateReunionModal
@@ -1902,8 +1904,8 @@ const JournalTab: React.FC<{ projetId: number; token: string | null; onOuvrirDoc
 // se fait désormais dans l'explorateur lui-même, via ses métadonnées libres). Les
 // documents créés par l'ancien système (Documents/Contractuels/Vrac) restent tous
 // visibles ici, à la racine (rien n'a été supprimé côté données).
-const DocumentsTab: React.FC<{ projetId: number; token: string | null; documents: any[]; onVoirDocument: (url: string, nom: string) => void }> = ({ projetId, token }) => {
-  return <ProjetDocumentExplorer projetId={projetId} token={token} />;
+const DocumentsTab: React.FC<{ projetId: number; token: string | null; documents: any[]; dossierInitial?: number | null; onVoirDocument: (url: string, nom: string) => void }> = ({ projetId, token, dossierInitial }) => {
+  return <ProjetDocumentExplorer projetId={projetId} token={token} dossierInitial={dossierInitial} />;
 };
 
 // ===== ONGLET RÉUNIONS =====

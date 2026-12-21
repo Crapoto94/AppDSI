@@ -80,3 +80,65 @@ test('mois relatifs → dates quand le lancement est fixé', () => {
 });
 
 test('historique limité à 20 copies', () => assert.equal(HISTORIQUE_MAX, 20));
+
+// ─── Documentation de l'application (contrat § 5) ───
+const { normaliserDocument, statutDepot, sha256, cheminSur, estDocumentApplication, DOC_TAILLE_MAX } = require('./plan-applicatif');
+
+const docExemple = (contenu = '# Manifeste\n') => {
+    const buffer = Buffer.from(contenu, 'utf8');
+    return {
+        contrat: 1, application: { code: 'vibearchives', nom: 'VibeArchives', version: '0.3' },
+        chemin: 'MANIFEST.md', titre: "Manifeste de l'application", categorie: 'manifeste', type_mime: 'text/markdown',
+        sha256: sha256(buffer), contenu_base64: buffer.toString('base64'),
+    };
+};
+
+test('document conforme : décodé, empreinte vérifiée', () => {
+    const { doc, erreur } = normaliserDocument(docExemple());
+    assert.equal(erreur, undefined);
+    assert.equal(doc.nom_fichier, 'MANIFEST.md');
+    assert.equal(doc.buffer.toString('utf8'), '# Manifeste\n');
+    assert.equal(doc.categorie, 'manifeste');
+    assert.equal(doc.type_mime, 'text/markdown');
+});
+
+test('empreinte différente du contenu : refus', () => {
+    const b = docExemple(); b.sha256 = sha256(Buffer.from('autre chose'));
+    const r = normaliserDocument(b);
+    assert.equal(r.statut, 400);
+    assert.match(r.erreur, /Empreinte/);
+});
+
+test('empreinte, base64, chemin et contrat invalides : refus', () => {
+    assert.equal(normaliserDocument({ ...docExemple(), sha256: 'abc' }).statut, 400);
+    assert.equal(normaliserDocument({ ...docExemple(), contenu_base64: '@@@@' }).statut, 400);
+    assert.equal(normaliserDocument({ ...docExemple(), contrat: 2 }).statut, 400);
+    for (const c of ['../secret', 'a/../../b', '/etc/passwd', 'C:/x', 'a/./b', '']) assert.equal(normaliserDocument({ ...docExemple(), chemin: c }).statut, 400, c);
+    assert.equal(cheminSur('a//b'), 'a/b');
+    assert.equal(cheminSur('DIP\\00-vision\\VISION.md'), 'DIP/00-vision/VISION.md');
+});
+
+test('catégorie inconnue → autre ; type MIME invalide → application/octet-stream ; titre par défaut = nom du fichier', () => {
+    const { doc } = normaliserDocument({ ...docExemple(), categorie: 'divers', type_mime: 'pas un type', titre: '' });
+    assert.equal(doc.categorie, 'autre');
+    assert.equal(doc.type_mime, 'application/octet-stream');
+    assert.equal(doc.titre, 'MANIFEST.md');
+});
+
+test('document de plus de 20 Mo : 413 (sans décoder)', () => {
+    const b = docExemple(); b.contenu_base64 = 'A'.repeat(Math.ceil((DOC_TAILLE_MAX + 10) / 3) * 4);
+    assert.equal(normaliserDocument(b).statut, 413);
+});
+
+test('statut du dépôt : cree, version, inchange', () => {
+    const h = sha256(Buffer.from('x'));
+    assert.equal(statutDepot(null, h), 'cree');
+    assert.equal(statutDepot({ sha256: h }, h), 'inchange');
+    assert.equal(statutDepot({ sha256: sha256(Buffer.from('y')) }, h), 'version');
+});
+
+test('repérage des documents envoyés par une application', () => {
+    assert.equal(estDocumentApplication({ metadata: { source: 'application' } }), true);
+    assert.equal(estDocumentApplication({ metadata: {} }), false);
+    assert.equal(estDocumentApplication(null), false);
+});

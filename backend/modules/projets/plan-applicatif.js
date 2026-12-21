@@ -12,6 +12,7 @@
 // Routes de l'application (montées sur /api/apps, voir apps-projet.routes.js) :
 //   GET /api/apps/projet       → { id, code, intitule, statut, chef_projet, portefeuille, url } ; 404 si la clé n'est rattachée à aucun projet
 //   PUT /api/apps/projet/plan  → enregistre la copie (historique des 20 dernières par projet et application) ; { ok: true, recu_le }
+//   GET /api/apps/projet/documents  → documents déjà reçus ; POST /api/apps/projet/documents → un document (contrat § 5, voir plus bas)
 // Routes de l'interface (projets.routes.js) : lecture de la copie, rattachement / détachement des clés.
 
 const { pool } = require('../../shared/database');
@@ -54,6 +55,21 @@ const SQL_CREATION = `
     contenu          JSONB NOT NULL
   );
   CREATE INDEX IF NOT EXISTS projet_plans_applicatifs_idx ON projets.projet_plans_applicatifs (projet_id, application_code, recu_le DESC);
+  -- Documentation de l'application (contrat § 5) : correspondance chemin dans le dépôt de l'application ↔ document de l'espace documentaire du projet.
+  CREATE TABLE IF NOT EXISTS projets.projet_docs_applicatifs (
+    id               SERIAL PRIMARY KEY,
+    projet_id        INTEGER NOT NULL REFERENCES projets.projets(id) ON DELETE CASCADE,
+    api_key_id       INTEGER REFERENCES hub.api_keys(id) ON DELETE SET NULL,
+    application_code TEXT NOT NULL,
+    chemin           TEXT NOT NULL,
+    document_id      INTEGER NOT NULL REFERENCES projets.projet_documents(id) ON DELETE CASCADE,
+    titre            TEXT,
+    categorie        TEXT,
+    sha256           TEXT NOT NULL,
+    version          INTEGER NOT NULL DEFAULT 1,
+    recu_le          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (projet_id, application_code, chemin)
+  );
 `;
 
 let tablesPretes = false;
@@ -349,9 +365,225 @@ async function jalonsPourPlanning(projIds) {
     }
 }
 
+// ─── Documentation de l'application (contrat § 5) ─────────────────────────────────────────────────────────────
+// L'application est la source : elle envoie un document par appel ; le Hub le range dans l'espace documentaire du
+// projet (explorateur : dossier « Documentation de l'application <nom> », sous-dossier par catégorie) et n'en crée
+// une nouvelle version que si l'empreinte SHA-256 change. Ces documents sont en lecture seule dans le Hub
+// (metadata.source = 'application', voir estDocumentApplication et les contrôles du module projets).
+
+const crypto = require('crypto');
+
+const DOC_TAILLE_MAX = 20 * 1024 * 1024;   // 20 Mo par fichier (contrat)
+const DOC_JSON_LIMITE = '30mb';            // corps JSON de la route : 20 Mo en base64 ≈ 26,7 Mo + champs
+const CATEGORIES = {
+    manifeste: 'Manifeste', cadrage: 'Cadrage', pilotage: 'Pilotage',
+    reglementaire: 'Réglementaire', technique: 'Technique', autre: 'Autre',
+};
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const MIME_RE = /^[\w.+-]+\/[\w.+-]+$/;
+
+const sha256 = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+
+/** Chemin relatif sûr (jamais absolu ni remontant) : « DIP/00-vision/VISION.md ». */
+function cheminSur(v) {
+    const c = String(v || '').replace(/\\/g, '/').replace(/\/+/g, '/').trim();
+    if (!c || c.length > 500 || c.startsWith('/') || /^[a-z]:/i.test(c)) return null;
+    if (c.split('/').some((p) => p === '..' || p === '.' || p === '')) return null;
+    return c;
+}
+
+/**
+ * Valide le corps de POST /api/apps/projet/documents, décode le contenu et vérifie son empreinte.
+ * @returns {{ doc?: object, erreur?: string, statut?: number }}
+ */
+function normaliserDocument(corps, nomCle) {
+    if (!corps || typeof corps !== 'object' || Array.isArray(corps)) return { erreur: 'Corps JSON attendu (objet)', statut: 400 };
+    if (Number(corps.contrat) !== CONTRAT) return { erreur: `Version de contrat non prise en charge : ${corps.contrat ?? 'absente'} (attendue : ${CONTRAT})`, statut: 400 };
+    const a = corps.application && typeof corps.application === 'object' ? corps.application : {};
+    const code = String(a.code || nomCle || '').trim().toLowerCase().slice(0, 60);
+    if (!code) return { erreur: 'application.code obligatoire', statut: 400 };
+    const chemin = cheminSur(corps.chemin);
+    if (!chemin) return { erreur: 'chemin : chemin relatif attendu (sans « .. » ni racine), 500 caractères au plus', statut: 400 };
+    const empreinte = String(corps.sha256 || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(empreinte)) return { erreur: 'sha256 : empreinte hexadécimale de 64 caractères attendue', statut: 400 };
+    if (typeof corps.contenu_base64 !== 'string') return { erreur: 'contenu_base64 obligatoire', statut: 400 };
+    const b64 = corps.contenu_base64.replace(/\s+/g, '');
+    if (Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0) > DOC_TAILLE_MAX) {
+        return { erreur: `Document trop volumineux (maximum ${DOC_TAILLE_MAX / 1024 / 1024} Mo)`, statut: 413 };
+    }
+    if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) return { erreur: 'contenu_base64 : base64 invalide', statut: 400 };
+    const buffer = Buffer.from(b64, 'base64');
+    if (sha256(buffer) !== empreinte) return { erreur: 'Empreinte SHA-256 différente du contenu reçu (fichier altéré ou tronqué)', statut: 400 };
+    const nomFichier = chemin.split('/').pop();
+    const typeMime = String(corps.type_mime || '').trim().toLowerCase();
+    return {
+        doc: {
+            application: { code, nom: texte(a.nom, 200) || code, version: texte(a.version, 40) },
+            chemin,
+            nom_fichier: nomFichier,
+            titre: texte(corps.titre, 300) || nomFichier,
+            categorie: CATEGORIES[corps.categorie] ? corps.categorie : 'autre',
+            type_mime: MIME_RE.test(typeMime) ? typeMime : 'application/octet-stream',
+            sha256: empreinte,
+            buffer,
+            taille: buffer.length,
+        },
+    };
+}
+
+/** Statut d'un dépôt selon le document déjà reçu (même projet, application et chemin). */
+function statutDepot(existant, empreinte) {
+    if (!existant) return 'cree';
+    return existant.sha256 === empreinte ? 'inchange' : 'version';
+}
+
+/** Un document de l'espace documentaire du projet provient-il d'une application ? (lecture seule dans le Hub) */
+const estDocumentApplication = (doc) => !!doc && (doc.metadata?.source === 'application');
+
+async function dossier(client, projetId, parentId, nom, par) {
+    const r = await client.query(
+        `SELECT id FROM projets.projet_folders WHERE projet_id = $1 AND nom = $2 AND ${parentId ? 'parent_id = $3' : 'parent_id IS NULL'}`,
+        parentId ? [projetId, nom, parentId] : [projetId, nom]);
+    if (r.rows[0]) return r.rows[0].id;
+    const c = await client.query('INSERT INTO projets.projet_folders (projet_id, parent_id, nom, created_by) VALUES ($1, $2, $3, $4) RETURNING id', [projetId, parentId || null, nom, par]);
+    return c.rows[0].id;
+}
+
+// Cherche le document déjà reçu ; si le document du Hub a été supprimé entre-temps, on repart de zéro.
+async function docExistant(projetId, app, chemin) {
+    const r = await pool.query(
+        `SELECT m.*, d.folder_id FROM projets.projet_docs_applicatifs m
+           JOIN projets.projet_documents d ON d.id = m.document_id AND d.deleted_at IS NULL
+          WHERE m.projet_id = $1 AND m.application_code = $2 AND m.chemin = $3`, [projetId, app, chemin]);
+    return r.rows[0] || null;
+}
+
+// GET /api/apps/projet/documents[?application=code]
+async function listerDocumentsPourApplication(req, res) {
+    try {
+        const p = await projetDeLaCle(req.apiKey.id);
+        if (!p) return res.status(404).json({ error: "Cette clé d'API n'est rattachée à aucun projet du Hub (fiche projet › Plan de l'application)." });
+        const app = String(req.query.application || '').trim().toLowerCase() || null;
+        // Sans ?application= : les documents déjà envoyés avec cette clé.
+        const { rows } = await pool.query(
+            `SELECT m.chemin, m.titre, m.categorie, m.sha256, m.version, m.recu_le
+               FROM projets.projet_docs_applicatifs m
+               JOIN projets.projet_documents d ON d.id = m.document_id AND d.deleted_at IS NULL
+              WHERE m.projet_id = $1 AND (CASE WHEN $2::text IS NULL THEN m.api_key_id = $3 ELSE m.application_code = $2::text END)
+              ORDER BY m.categorie, m.chemin`, [p.id, app, req.apiKey.id]);
+        res.json(rows);
+    } catch (e) {
+        console.error('[Projets/apps] liste documents :', e.message);
+        res.status(500).json({ error: 'Lecture des documents impossible' });
+    }
+}
+
+// POST /api/apps/projet/documents
+async function recevoirDocument(req, res) {
+    try {
+        const p = await projetDeLaCle(req.apiKey.id);
+        if (!p) return res.status(404).json({ error: "Cette clé d'API n'est rattachée à aucun projet du Hub (fiche projet › Plan de l'application)." });
+        const { doc, erreur, statut: code } = normaliserDocument(req.body, req.apiKey.name);
+        if (erreur) return res.status(code || 400).json({ error: erreur });
+        const app = doc.application.code;
+        const par = `apikey:${req.apiKey.name}`;
+        const existant = await docExistant(p.id, app, doc.chemin);
+        const statut = statutDepot(existant, doc.sha256);
+        const metadata = { source: 'application', application: app, application_nom: doc.application.nom, chemin: doc.chemin, categorie: doc.categorie, sha256: doc.sha256 };
+
+        if (statut === 'inchange') {
+            if (existant.titre !== doc.titre || existant.categorie !== doc.categorie) {
+                await pool.query('UPDATE projets.projet_docs_applicatifs SET titre = $2, categorie = $3 WHERE id = $1', [existant.id, doc.titre, doc.categorie]);
+                await pool.query(`UPDATE projets.projet_documents SET display_name = $2, description = $2, metadata = metadata || $3::jsonb WHERE id = $1`, [existant.document_id, doc.titre, JSON.stringify(metadata)]);
+            }
+            return res.json({ ok: true, statut, version: existant.version });
+        }
+
+        // Fichier écrit par le stockage central du Hub (partage ou GED selon le réglage du module projets).
+        const storage = require('../../shared/storage');
+        const saved = await storage.saveFile('projets', p.id, { buffer: doc.buffer, originalname: doc.nom_fichier, mimetype: doc.type_mime, size: doc.taille });
+        const commentaire = `Envoyé par l'application ${doc.application.nom}${doc.application.version ? ` (version ${doc.application.version})` : ''} — ${doc.chemin}`;
+
+        const client = await pool.connect();
+        let version; let documentId;
+        try {
+            await client.query('BEGIN');
+            if (statut === 'cree') {
+                const racine = await dossier(client, p.id, null, `Documentation de l'application ${doc.application.nom}`, par);
+                const sous = await dossier(client, p.id, racine, CATEGORIES[doc.categorie], par);
+                const d = await client.query(
+                    `INSERT INTO projets.projet_documents (projet_id, folder_id, type_documentaire, type_vrac, display_name, description, metadata, created_by_username)
+                     VALUES ($1, $2, 'documentation_application', 1, $3, $3, $4::jsonb, $5) RETURNING id`,
+                    [p.id, sous, doc.titre, JSON.stringify(metadata), par]);
+                documentId = d.rows[0].id;
+                version = 1;
+            } else {
+                documentId = existant.document_id;
+                const m = await client.query(`SELECT COALESCE(MAX(version::int), 0) AS m FROM projets.projet_versions_document WHERE document_id = $1 AND version ~ '^\\d+$'`, [documentId]);
+                version = Math.max(Number(m.rows[0].m) || 0, existant.version || 0) + 1;
+                await client.query('UPDATE projets.projet_versions_document SET est_version_courante = 0 WHERE document_id = $1', [documentId]);
+                await client.query(`UPDATE projets.projet_documents SET display_name = $2, description = $2, metadata = metadata || $3::jsonb WHERE id = $1`, [documentId, doc.titre, JSON.stringify(metadata)]);
+            }
+            await client.query(
+                `INSERT INTO projets.projet_versions_document (document_id, version, fichier_nom, fichier_original, fichier_taille, fichier_type, commentaire, est_version_courante, depose_par_username, file_path)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9)`,
+                [documentId, String(version), saved.filename, doc.nom_fichier, doc.taille, doc.type_mime, commentaire, par, saved.dbPath]);
+            await client.query(
+                `INSERT INTO projets.projet_docs_applicatifs (projet_id, api_key_id, application_code, chemin, document_id, titre, categorie, sha256, version, recu_le)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+                 ON CONFLICT (projet_id, application_code, chemin) DO UPDATE SET api_key_id = EXCLUDED.api_key_id, document_id = EXCLUDED.document_id,
+                   titre = EXCLUDED.titre, categorie = EXCLUDED.categorie, sha256 = EXCLUDED.sha256, version = EXCLUDED.version, recu_le = now()`,
+                [p.id, req.apiKey.id, app, doc.chemin, documentId, doc.titre, doc.categorie, doc.sha256, version]);
+            await client.query('COMMIT');
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            try { await storage.deleteFile(saved.dbPath); } catch { /* fichier orphelin : sans effet */ }
+            throw e;
+        } finally {
+            client.release();
+        }
+        // Inscription dans le registre documentaire central (hub_docs), comme tout dépôt du module projets.
+        try {
+            await require('../../shared/documents.service').registerExternalUpload({
+                module: 'projets', entityType: 'documentation', entityId: p.id,
+                title: doc.nom_fichier, filename: saved.filename, originalName: doc.nom_fichier, mimetype: doc.type_mime, size: doc.taille,
+                storageRef: saved.dbPath, metadata: { projet_id: p.id, legacy_document_id: documentId, source: 'application', application: app, chemin: doc.chemin }, uploadedBy: par,
+            });
+        } catch (e) { console.warn('[Projets/apps] hub_docs :', e.message); }
+        logMouchard(`[Projets] Document « ${doc.chemin} » de l'application « ${app} » ${statut === 'cree' ? 'créé' : `version ${version}`} dans le projet ${p.code || p.id}`);
+        res.status(statut === 'cree' ? 201 : 200).json({ ok: true, statut, version });
+    } catch (e) {
+        console.error('[Projets/apps] réception document :', e.message);
+        res.status(500).json({ error: 'Enregistrement du document impossible' });
+    }
+}
+
+// GET /api/projets/:id/documents-applicatifs : documents reçus des applications (onglet « Plan de l'application »)
+async function lireDocumentsPourProjet(req, res) {
+    try {
+        await assurerTables();
+        const projetId = parseInt(req.params.id, 10);
+        if (!projetId) return res.status(400).json({ error: 'Projet invalide' });
+        const { rows } = await pool.query(
+            `SELECT m.id, m.application_code, m.chemin, m.titre, m.categorie, m.version, m.recu_le, m.document_id, d.folder_id,
+                    d.metadata->>'application_nom' AS application_nom, v.fichier_original, v.fichier_taille, v.fichier_type
+               FROM projets.projet_docs_applicatifs m
+               JOIN projets.projet_documents d ON d.id = m.document_id AND d.deleted_at IS NULL
+               LEFT JOIN projets.projet_versions_document v ON v.document_id = d.id AND v.est_version_courante = 1
+              WHERE m.projet_id = $1
+              ORDER BY m.application_code, m.categorie, m.titre`, [projetId]);
+        res.json(rows.map((r) => ({ ...r, categorie_libelle: CATEGORIES[r.categorie] || r.categorie })));
+    } catch (e) {
+        console.error('[Projets] documents applicatifs :', e.message);
+        res.status(500).json({ error: 'Lecture des documents de l’application impossible' });
+    }
+}
+
 module.exports = {
     CONTRAT, HISTORIQUE_MAX, TAILLE_MAX, SQL_CREATION,
     normaliserPlan, ajouterMois, jalonsDates,
     lireProjetPourApplication, recevoirPlan,
     lirePlanPourProjet, listerClesApplications, rattacherCle, detacherCle, jalonsPourPlanning,
+    DOC_TAILLE_MAX, DOC_JSON_LIMITE, CATEGORIES, sha256, cheminSur, normaliserDocument, statutDepot, estDocumentApplication,
+    listerDocumentsPourApplication, recevoirDocument, lireDocumentsPourProjet,
 };

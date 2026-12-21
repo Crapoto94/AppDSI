@@ -1472,6 +1472,7 @@ const supprimerDocument = async (req, res) => {
         const { id, did } = req.params;
         const doc = await pgDb.get('SELECT * FROM projet_documents WHERE id = $1 AND projet_id = $2', [did, id]);
         if (!doc) return res.status(404).json({ error: 'Document non trouvé' });
+        if (await docApplication(did, id)) return res.status(403).json({ error: MSG_DOC_APPLICATION });
         const versions = await pgDb.all('SELECT * FROM projet_versions_document WHERE document_id = $1', [did]);
         for (const v of versions) {
             try {
@@ -1507,6 +1508,7 @@ const uploadVersion = async (req, res) => {
 
         const doc = await pgDb.get('SELECT * FROM projet_documents WHERE id = $1 AND projet_id = $2', [did, id]);
         if (!doc) return res.status(404).json({ error: 'Document non trouvé' });
+        if (await docApplication(did, id)) return res.status(403).json({ error: MSG_DOC_APPLICATION });
 
         const versionCourante = await pgDb.get(
             'SELECT version FROM projet_versions_document WHERE document_id = $1 AND est_version_courante = 1',
@@ -3850,6 +3852,14 @@ const removeChefProjetService = async (req, res) => {
 
 const EXPLORER_DOC_TYPE = 'documentation_en_vrac';
 
+// Documents envoyés par une application rattachée (contrat « projet ↔ Hub » § 5) : la source reste l'application,
+// ils sont en LECTURE SEULE dans le Hub (ni renommage, ni déplacement, ni suppression, ni nouvelle version manuelle).
+const MSG_DOC_APPLICATION = 'Document envoyé par l’application rattachée au projet : lecture seule dans le Hub. Modifiez-le dans l’application, qui en enverra une nouvelle version.';
+async function docApplication(docId, projetId) {
+    const d = await pgDb.get(`SELECT metadata FROM projets.projet_documents WHERE id = $1${projetId ? ' AND projet_id = $2' : ''}`, projetId ? [docId, projetId] : [docId]);
+    return !!d && d.metadata?.source === 'application';
+}
+
 function explorerBaseName(originalName) {
     const ext = path.extname(originalName);
     return ext ? originalName.slice(0, -ext.length) : originalName;
@@ -3901,6 +3911,7 @@ async function explorerCreateDocument({ projetId, folderId, file, originalName, 
            AND d.deleted_at IS NULL`,
         params
     );
+    if (existing && await docApplication(existing.id)) throw new Error(`« ${originalName} » : ${MSG_DOC_APPLICATION}`);
 
     const saved = await storage.saveFile(MODULE, projetId, file);
     const newVersionNum = existing ? String((existing.max_version || 1) + 1) : '1';
@@ -3986,6 +3997,17 @@ const deleteExplorerFolder = async (req, res) => {
         const { id, folderId } = req.params;
         const owned = await pgDb.get(`SELECT id FROM projets.projet_folders WHERE id = $1 AND projet_id = $2`, [folderId, id]);
         if (!owned) return res.status(404).json({ error: 'Dossier introuvable' });
+        const docsApp = await pgDb.get(
+            `WITH RECURSIVE sub AS (
+                 SELECT id FROM projets.projet_folders WHERE id = $1
+                 UNION ALL
+                 SELECT f.id FROM projets.projet_folders f JOIN sub ON f.parent_id = sub.id
+             )
+             SELECT COUNT(*)::int AS n FROM projets.projet_documents
+             WHERE folder_id IN (SELECT id FROM sub) AND deleted_at IS NULL AND metadata->>'source' = 'application'`,
+            [folderId]
+        );
+        if (docsApp && docsApp.n > 0) return res.status(403).json({ error: `Ce dossier contient ${docsApp.n} document(s) envoyé(s) par l’application rattachée : il ne peut pas être supprimé depuis le Hub.` });
 
         // Sous-arbre complet (récursif) — fichiers à effacer du stockage avant de couper
         // la ligne (le ON DELETE CASCADE des FK nettoie folders/documents/versions en base).
@@ -4025,7 +4047,8 @@ const bulkSetFolderMetadata = async (req, res) => {
              )
              UPDATE projets.projet_documents
              SET metadata = metadata || $3::jsonb
-             WHERE projet_id = $2 AND deleted_at IS NULL AND folder_id IN (SELECT id FROM sub)`,
+             WHERE projet_id = $2 AND deleted_at IS NULL AND folder_id IN (SELECT id FROM sub)
+               AND COALESCE(metadata->>'source', '') <> 'application'`,
             [folderId, id, patch]
         );
         res.json({ ok: true, updated: result.changes });
@@ -4130,6 +4153,7 @@ const patchExplorerDocument = async (req, res) => {
     try {
         const { id, docId } = req.params;
         const { display_name, metadata, folder_id } = req.body || {};
+        if (await docApplication(docId, id)) return res.status(403).json({ error: MSG_DOC_APPLICATION });
         const sets = []; const params = [];
         if (display_name !== undefined) { params.push(display_name.trim()); sets.push(`display_name = $${params.length}`); }
         if (metadata !== undefined) { params.push(JSON.stringify(metadata)); sets.push(`metadata = $${params.length}::jsonb`); }
@@ -4164,6 +4188,7 @@ const listExplorerVersions = async (req, res) => {
 const deleteExplorerDocument = async (req, res) => {
     try {
         const { id, docId } = req.params;
+        if (await docApplication(docId, id)) return res.status(403).json({ error: MSG_DOC_APPLICATION });
         const row = await pgDb.get(
             `UPDATE projets.projet_documents SET deleted_at = CURRENT_TIMESTAMP, deleted_by = $1
              WHERE id = $2 AND projet_id = $3 AND deleted_at IS NULL RETURNING *`,
@@ -4212,8 +4237,11 @@ const copyExplorerDocuments = async (req, res) => {
             const originalName = loaded.row.fichier_original;
             const file = { buffer, originalname: originalName, mimetype: loaded.row.fichier_type, size: loaded.row.fichier_taille };
             const { document } = await explorerCreateDocument({ projetId: id, folderId: folder_id || null, file, originalName, author: req.user.username });
-            if (source.metadata && Object.keys(source.metadata).length) {
-                await pgDb.run(`UPDATE projets.projet_documents SET metadata = $1::jsonb WHERE id = $2`, [JSON.stringify(source.metadata), document.id]);
+            // Une copie d'un document envoyé par une application devient un document ordinaire du Hub (modifiable).
+            const meta = { ...(source.metadata || {}) };
+            if (meta.source === 'application') ['source', 'application', 'application_nom', 'chemin', 'categorie', 'sha256'].forEach(k => delete meta[k]);
+            if (Object.keys(meta).length) {
+                await pgDb.run(`UPDATE projets.projet_documents SET metadata = $1::jsonb WHERE id = $2`, [JSON.stringify(meta), document.id]);
             }
             created.push(document);
         }
@@ -4378,7 +4406,9 @@ const onlyofficeCallback = async (req, res) => {
             const { docId } = req.params;
             const doc = await pgDb.get(`SELECT * FROM projets.projet_documents WHERE id = $1 AND deleted_at IS NULL`, [docId]);
             const currentVersion = await pgDb.get(`SELECT * FROM projets.projet_versions_document WHERE document_id = $1 AND est_version_courante = 1`, [docId]);
-            if (doc && currentVersion) {
+            if (doc && doc.metadata?.source === 'application') {
+                console.warn(`[ONLYOFFICE CALLBACK] document ${docId} envoyé par une application : lecture seule, enregistrement ignoré`);
+            } else if (doc && currentVersion) {
                 const axios = require('axios');
                 const downloadUrl = onlyoffice.versUrlInterne(cfg, body.url);
                 const response = await axios.get(downloadUrl, {

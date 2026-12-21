@@ -3,7 +3,7 @@
 // Frise simple et Gantt détaillé en mois relatifs (M0, M1…) tant que la date de lancement n'est pas fixée, en dates ensuite.
 // Accessibilité : chaque visuel a un résumé textuel et un tableau équivalent ; l'état est donné par le texte ET la couleur.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppWindow, ExternalLink, KeyRound, Link2, Trash2 } from 'lucide-react';
+import { AppWindow, ExternalLink, FileText, FolderOpen, KeyRound, Link2, Trash2 } from 'lucide-react';
 
 type EtatEtape = 'a_faire' | 'en_cours' | 'fait' | 'bloque' | null;
 interface Phase { ordre: number | null; titre: string | null; decalage_mois: number | null; duree_mois: number | null; jalon: string | null; jalon_decision: string | null }
@@ -23,6 +23,7 @@ interface Plan {
 interface Cle { id: number; name: string; key_prefix: string; is_active: boolean; last_used_at: string | null; rattache_par?: string | null; rattache_le?: string | null; projet_id?: number | null; projet_code?: string | null; projet_titre?: string | null }
 interface Copie { id: number; application_code: string; application_nom: string | null; version_plan: string | null; genere_le: string | null; recu_le: string }
 interface Reponse { cles: Cle[]; copies: Copie[]; copie: Copie | null; plan: Plan | null }
+interface DocApp { id: number; application_code: string; application_nom: string | null; chemin: string; titre: string | null; categorie: string; categorie_libelle: string; version: number; recu_le: string; document_id: number; folder_id: number | null; fichier_original: string | null; fichier_taille: number | null }
 
 const ETATS_ETAPE: Record<string, { libelle: string; symbole: string; couleur: string }> = {
   a_faire: { libelle: 'À faire', symbole: '○', couleur: '#94a3b8' },
@@ -62,9 +63,9 @@ const td: React.CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #
 const h3: React.CSSProperties = { margin: '0 0 12px', fontSize: 16, color: '#0f172a' };
 const bouton = (actif: boolean): React.CSSProperties => ({ padding: '7px 12px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: '1px solid', borderColor: actif ? '#2563eb' : '#cbd5e1', background: actif ? '#eff6ff' : 'white', color: actif ? '#1d4ed8' : '#334155' });
 
-interface Props { projetId: number; token: string | null; peutRegler: boolean }
+interface Props { projetId: number; token: string | null; peutRegler: boolean; onOuvrirDossier?: (folderId: number | null) => void }
 
-const PlanApplication: React.FC<Props> = ({ projetId, token, peutRegler }) => {
+const PlanApplication: React.FC<Props> = ({ projetId, token, peutRegler, onOuvrirDossier }) => {
   const [data, setData] = useState<Reponse | null>(null);
   const [erreur, setErreur] = useState('');
   const [copieId, setCopieId] = useState<number | null>(null);
@@ -72,6 +73,7 @@ const PlanApplication: React.FC<Props> = ({ projetId, token, peutRegler }) => {
   const [clesDispo, setClesDispo] = useState<Cle[]>([]);
   const [cleChoisie, setCleChoisie] = useState('');
   const [message, setMessage] = useState('');
+  const [documents, setDocuments] = useState<DocApp[]>([]);
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
 
   const charger = useCallback(async () => {
@@ -93,6 +95,19 @@ const PlanApplication: React.FC<Props> = ({ projetId, token, peutRegler }) => {
 
   useEffect(() => { charger(); }, [charger]);
   useEffect(() => { chargerCles(); }, [chargerCles]);
+  useEffect(() => {
+    fetch(`/api/projets/${projetId}/documents-applicatifs`, { headers })
+      .then(r => (r.ok ? r.json() : [])).then(d => setDocuments(Array.isArray(d) ? d : [])).catch(() => {});
+  }, [projetId, headers]);
+
+  // Ouverture du fichier sans jeton dans l'adresse : téléchargement authentifié puis affichage local.
+  const ouvrirDocument = async (d: DocApp) => {
+    const r = await fetch(`/api/projets/explorateur/fichiers/${d.document_id}/fichier`, { headers });
+    if (!r.ok) { setMessage('Document indisponible'); return; }
+    const url = URL.createObjectURL(await r.blob());
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
 
   const rattacher = async () => {
     if (!cleChoisie) return;
@@ -159,6 +174,39 @@ const PlanApplication: React.FC<Props> = ({ projetId, token, peutRegler }) => {
           </div>
         )}
         {message && <p role="status" style={{ margin: '8px 0 0', fontSize: 13, color: '#1e40af' }}>{message}</p>}
+      </section>
+
+      <section style={carte} aria-labelledby="plan-app-documents">
+        <h2 id="plan-app-documents" style={{ ...h3, display: 'flex', alignItems: 'center', gap: 8 }}><FileText size={18} aria-hidden="true" /> Documentation de l’application</h2>
+        {documents.length === 0 ? (
+          <p style={{ fontSize: 13, color: '#64748b', margin: 0 }}>Aucun document reçu de l’application.</p>
+        ) : (<>
+          <p style={{ margin: '0 0 8px', fontSize: 13, color: '#475569' }}>
+            Documents envoyés par l’application et rangés dans l’onglet Documents (dossier « Documentation de l’application »). Ils sont en lecture seule dans le Hub : l’application en envoie une nouvelle version quand ils changent.
+          </p>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <caption style={{ textAlign: 'left', fontSize: 12, color: '#64748b', paddingBottom: 6 }}>{documents.length} document(s) reçu(s)</caption>
+              <thead><tr><th scope="col" style={th}>Titre</th><th scope="col" style={th}>Catégorie</th><th scope="col" style={th}>Version</th><th scope="col" style={th}>Reçu le</th><th scope="col" style={th}>Actions</th></tr></thead>
+              <tbody>{documents.map(d => (
+                <tr key={d.id}>
+                  <td style={td}><strong>{d.titre || d.chemin}</strong><div style={{ fontSize: 11, color: '#64748b' }}>{d.chemin}{documents.some(x => x.application_code !== d.application_code) ? ` — ${d.application_nom || d.application_code}` : ''}</div></td>
+                  <td style={td}>{d.categorie_libelle}</td>
+                  <td style={td}>v{d.version}</td>
+                  <td style={td}>{dateHeureFr(d.recu_le)}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                    <button type="button" onClick={() => ouvrirDocument(d)} aria-label={`Ouvrir ${d.titre || d.chemin} (nouvelle fenêtre)`} style={{ ...bouton(false), padding: '4px 8px', fontSize: 12, marginRight: 6 }}>Ouvrir</button>
+                    {onOuvrirDossier && (
+                      <button type="button" onClick={() => onOuvrirDossier(d.folder_id)} aria-label={`Voir ${d.titre || d.chemin} dans les documents du projet`} style={{ ...bouton(false), padding: '4px 8px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <FolderOpen size={13} aria-hidden="true" /> Voir dans les documents
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>)}
       </section>
 
       {!plan || !copie ? (

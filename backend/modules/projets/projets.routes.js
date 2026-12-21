@@ -274,6 +274,7 @@ router.get('/:id/compteurs', authenticateJWT, ctrl.getCompteurs);
 // PLAN DE L'APPLICATION (copie en lecture seule envoyée par l'application rattachée)
 // ============================================
 router.get('/:id/plan-applicatif', authenticateJWT, planApp.lirePlanPourProjet);
+router.get('/:id/documents-applicatifs', authenticateJWT, planApp.lireDocumentsPourProjet);
 router.post('/:id/cles-applications', authenticateAdminOrPMO, (req, res) => planApp.rattacherCle(req, res, ctrl.ajouterJournal));
 router.delete('/:id/cles-applications/:keyId', authenticateAdminOrPMO, (req, res) => planApp.detacherCle(req, res, ctrl.ajouterJournal));
 

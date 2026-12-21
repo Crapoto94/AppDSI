@@ -57,14 +57,18 @@ function previewKind(mimeType: string | null, name: string): PreviewKind {
 
 const btnBase: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600, border: 'none' };
 
-export default function ProjetDocumentExplorer({ projetId, token }: { projetId: number; token: string | null }) {
+// Documents envoyés par l'application rattachée au projet (contrat « projet ↔ Hub » § 5) : lecture seule dans le Hub.
+const estDocApplication = (d: DocRow) => d.metadata?.source === 'application';
+
+export default function ProjetDocumentExplorer({ projetId, token, dossierInitial = null }: { projetId: number; token: string | null; dossierInitial?: number | null }) {
   const base = `/api/projets/${projetId}/explorateur`;
   const headers = { Authorization: `Bearer ${token}` };
 
   const [folders, setFolders] = useState<Folder_[]>([]);
   const [documents, setDocuments] = useState<DocRow[]>([]);
   const [fields, setFields] = useState<MetadataField[]>([]);
-  const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
+  const [currentFolderId, setCurrentFolderId] = useState<number | null>(dossierInitial);
+  useEffect(() => { if (dossierInitial) setCurrentFolderId(dossierInitial); }, [dossierInitial]);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -125,7 +129,11 @@ export default function ProjetDocumentExplorer({ projetId, token }: { projetId: 
 
   async function removeFolder(folderId: number) {
     if (!window.confirm('Supprimer ce dossier et tout son contenu ? Cette action est irréversible.')) return;
-    try { await fetch(`${base}/dossiers/${folderId}`, { method: 'DELETE', headers }); loadFolders(); loadDocuments(); }
+    try {
+      const r = await fetch(`${base}/dossiers/${folderId}`, { method: 'DELETE', headers });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); setError(j.error || 'Suppression impossible'); }
+      loadFolders(); loadDocuments();
+    }
     catch { setError('Suppression impossible'); }
   }
 
@@ -237,8 +245,8 @@ export default function ProjetDocumentExplorer({ projetId, token }: { projetId: 
       ...docIds.map(idv => fetch(`${base}/fichiers/${idv}`, { method: 'DELETE', headers })),
       ...folderIds.map(idv => fetch(`${base}/dossiers/${idv}`, { method: 'DELETE', headers })),
     ]);
-    const failed = results.filter(r => r.status === 'rejected').length;
-    if (failed) setError(`${failed} élément(s) n'ont pas pu être supprimés`);
+    const failed = results.filter(r => r.status === 'rejected' || !r.value.ok).length;
+    if (failed) setError(`${failed} élément(s) n'ont pas pu être supprimés (les documents envoyés par l’application sont en lecture seule)`);
     setSelectedIds(new Set()); setSelectedFolderIds(new Set()); loadFolders(); loadDocuments();
   }
 
@@ -468,7 +476,7 @@ export default function ProjetDocumentExplorer({ projetId, token }: { projetId: 
                   normalement (sélection, aperçu, renommer…) sans risque de glisser
                   par erreur. */}
               <span
-                draggable
+                draggable={!estDocApplication(doc)}
                 onDragStart={e => { const ids = selectedIds.has(doc.id) ? Array.from(selectedIds) : [doc.id]; setDraggedDocIds(ids); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ''); } catch {} }}
                 onDragEnd={() => { setDraggedDocIds(null); setDropTarget(null); }}
                 title="Glisser pour déplacer vers un dossier"
@@ -483,6 +491,7 @@ export default function ProjetDocumentExplorer({ projetId, token }: { projetId: 
                 {doc.original_name.toLowerCase().endsWith('.zip') ? <FileArchive size={16} color="#94a3b8" /> : <File size={16} color="#94a3b8" />}
                 <span style={{ color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.display_name}</span>
                 <span style={{ flexShrink: 0, background: '#f1f5f9', borderRadius: 4, padding: '1px 6px', fontSize: 10, fontWeight: 600, color: '#64748b' }}>{fileTypeLabel(doc.original_name)}</span>
+                {estDocApplication(doc) && <span title={`Envoyé par l’application ${doc.metadata.application_nom || doc.metadata.application || ''} (${doc.metadata.chemin || ''}) : lecture seule dans le Hub, à modifier dans l’application`} style={{ flexShrink: 0, background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 10, padding: '1px 6px', fontSize: 10, fontWeight: 600, color: '#047857' }}>Source : application · lecture seule</span>}
                 {Number(doc.version) > 1 && <span title={`Version ${doc.version}`} style={{ flexShrink: 0, background: '#dbeafe', borderRadius: 10, padding: '1px 6px', fontSize: 10, fontWeight: 600, color: '#2563eb' }}>v{doc.version}</span>}
                 <span style={{ flexShrink: 0, fontSize: 11, color: '#94a3b8' }}>{formatSize(doc.size_bytes)}</span>
               </button>
@@ -493,15 +502,17 @@ export default function ProjetDocumentExplorer({ projetId, token }: { projetId: 
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                 {Number(doc.version) > 1 && <button onClick={() => setPreviewDoc(doc)} title="Historique des versions" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5 }}><History size={14} /></button>}
-                {['docx', 'xlsx', 'pptx'].includes(previewKind(doc.mime_type, doc.original_name)) && (
+                {!estDocApplication(doc) && ['docx', 'xlsx', 'pptx'].includes(previewKind(doc.mime_type, doc.original_name)) && (
                   <button onClick={() => setEditDoc(doc)} title="Modifier ce document dans OnlyOffice"
                     style={{ ...btnBase, border: '1px solid #93c5fd', color: '#2563eb', background: '#eff6ff', padding: '4px 9px', fontSize: 11 }}>
                     <Edit3 size={12} /> Modifier
                   </button>
                 )}
                 <a href={fileUrl(doc.id, true)} title="Télécharger" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5, display: 'flex' }}><Download size={14} /></a>
-                <button onClick={() => renameDocument(doc)} title="Renommer" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5 }}><Pencil size={14} /></button>
-                <button onClick={() => removeDocument(doc)} title="Supprimer" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5 }}><Trash2 size={14} /></button>
+                {!estDocApplication(doc) && <>
+                  <button onClick={() => renameDocument(doc)} title="Renommer" aria-label={`Renommer ${doc.display_name}`} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5 }}><Pencil size={14} /></button>
+                  <button onClick={() => removeDocument(doc)} title="Supprimer" aria-label={`Supprimer ${doc.display_name}`} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', padding: 5 }}><Trash2 size={14} /></button>
+                </>}
               </div>
             </div>
           ))}

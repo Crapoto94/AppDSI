@@ -43,4 +43,32 @@ const cleObligatoire = (req, res, next) => authenticateApiKey(req, res, () => {
 router.get('/projet', cleObligatoire, plan.lireProjetPourApplication);
 router.put('/projet/plan', cleObligatoire, plan.recevoirPlan);
 
+/**
+ * @openapi
+ * /api/apps/projet/documents:
+ *   get:
+ *     tags: [Applications Vibe]
+ *     summary: Documents de l'application déjà reçus pour son projet
+ *     description: "[{ chemin, titre, categorie, sha256, version, recu_le }] ; filtre ?application=code, sinon les documents envoyés avec cette clé."
+ *     security:
+ *       - ApiKeyAuth: []
+ *     responses:
+ *       200: { description: Liste }
+ *       404: { description: Clé rattachée à aucun projet }
+ *   post:
+ *     tags: [Applications Vibe]
+ *     summary: Dépôt d'un document de l'application dans l'espace documentaire du projet (un par appel, 20 Mo au plus)
+ *     description: "{ contrat: 1, application: { code, nom, version }, chemin, titre, categorie, type_mime, sha256, contenu_base64 } ; nouvelle version seulement si l'empreinte change."
+ *     security:
+ *       - ApiKeyAuth: []
+ *     responses:
+ *       201: { description: "{ ok: true, statut: 'cree', version }" }
+ *       200: { description: "{ ok: true, statut: 'version' | 'inchange', version }" }
+ *       400: { description: Corps invalide ou empreinte différente du contenu }
+ *       404: { description: Clé rattachée à aucun projet }
+ *       413: { description: Document trop volumineux }
+ */
+router.get('/projet/documents', cleObligatoire, plan.listerDocumentsPourApplication);
+router.post('/projet/documents', cleObligatoire, plan.recevoirDocument);
+
 module.exports = router;

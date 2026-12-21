@@ -214,7 +214,17 @@ Le planning général consolide sur une même frise chronologique l'ensemble des
 - **Comités et composition** (par fonctions), **Arbitrages**, **Risques**, **Plan de communication**.
 - En tête : date de la **dernière copie reçue** et liste **Copie affichée** pour revoir l'une des 20 copies précédentes (le Hub garde les 20 dernières par application).
 
-### 13.3 Pour les développeurs d'applications (contrat v1)
+### 13.3 Documentation de l'application dans les documents du projet
+
+L'application partage aussi sa documentation de référence (son manifeste et les documents qu'elle choisit : vision, cadrage, plan projet, textes réglementaires…). La source reste l'application ; le Hub garde les versions.
+
+- **Rangement** : onglet **Documents** du projet › dossier « Documentation de l'application <nom> » › un sous-dossier par catégorie (Manifeste, Cadrage, Pilotage, Réglementaire, Technique, Autre). Le document porte le titre donné par l'application.
+- **Versions** : une nouvelle version n'est créée que si le contenu a changé (empreinte SHA-256) ; l'historique des versions se consulte comme pour tout document (icône d'historique, aperçu).
+- **Lecture seule** : ces documents portent le badge « Source : application · lecture seule ». Dans le Hub, on ne peut ni les renommer, ni les déplacer, ni les supprimer, ni les modifier dans OnlyOffice, ni en déposer une nouvelle version (un dépôt du même nom dans leur dossier est refusé) ; un dossier qui en contient ne peut pas être supprimé. Pour les modifier : les changer dans l'application, qui enverra une nouvelle version. Une **copie** (copier / coller) devient un document ordinaire, modifiable.
+- **Onglet « Plan de l'application »**, bloc **Documentation de l'application** : liste des documents reçus (titre, chemin dans l'application, catégorie, version, date de réception), bouton **Ouvrir** et bouton **Voir dans les documents** (ouvre l'onglet Documents sur le bon dossier).
+- Les documents reçus comptent pour les contrôles de complétude (ex. un « Plan projet » envoyé par l'application est reconnu comme livrable).
+
+### 13.4 Pour les développeurs d'applications (contrat v1)
 
 Contrat de référence : `DIP/10-pilotage-projet/CONTRAT-PROJET-HUB.md` (dépôt VibeArchives). Authentification par la clé d'API dans l'en-tête `X-API-Key` (ou `Authorization: Bearer dsk_…`).
 
@@ -222,3 +232,5 @@ Contrat de référence : `DIP/10-pilotage-projet/CONTRAT-PROJET-HUB.md` (dépôt
 |---|---|
 | `GET /api/apps/projet` | `{ id, code, intitule, statut, chef_projet, portefeuille, url }` ; 404 si la clé n'est rattachée à aucun projet. `portefeuille` = regroupement parent du projet s'il existe, sinon service pilote. |
 | `PUT /api/apps/projet/plan` | Corps du contrat (`contrat: 1`, tableaux `phases`, `etapes`, `instances`, `reunions`, `arbitrages`, `risques`, `communication`) ; champs inconnus ignorés ; 1 Mo et 1 000 éléments par tableau au plus ; réponse `{ ok: true, recu_le }`. Erreurs : 400 (contrat ≠ 1, tableau attendu, date invalide), 404 (clé non rattachée), 413 (trop volumineux). |
+| `GET /api/apps/projet/documents` | `[{ chemin, titre, categorie, sha256, version, recu_le }]` des documents déjà reçus pour ce projet ; `?application=<code>` pour filtrer, sinon les documents envoyés avec cette clé. |
+| `POST /api/apps/projet/documents` | Un document par appel : `{ contrat: 1, application: { code, nom, version }, chemin, titre, categorie, type_mime, sha256, contenu_base64 }`. Le Hub vérifie l'empreinte (SHA-256 du contenu décodé) et répond `{ ok: true, statut: "cree" \| "version" \| "inchange", version }` (201 à la création, 200 sinon). 20 Mo par fichier au plus (413) ; `chemin` relatif sans `..` ; catégorie inconnue rangée dans « Autre ». |
