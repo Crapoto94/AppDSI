@@ -2,7 +2,7 @@
 // À chaque copie reçue (PUT /api/apps/projet/plan), le plan est projeté dans le projet rattaché :
 //   phases → groupes d'activités ; étapes → activités (planning et Gantt) ; jalons des phases → jalons ;
 //   instances de gouvernance → comités et leurs membres (par fonction) ; réunions → réunions du projet ;
-//   risques et arbitrages → onglet « Risques et arbitrages » ; synthèse → avancement du projet.
+//   risques, arbitrages, communication et demandes du métier → onglet « Risques et suivi » ; synthèse → avancement du projet.
 // Les éléments synchronisés portent source = 'app:<code>' et source_ref (clé stable dans le plan) : une nouvelle copie
 // les met à jour, crée les nouveaux, retire ceux qui ont disparu du plan, sans jamais toucher aux éléments saisis dans le
 // Hub. Ils ne se modifient pas dans le Hub (l'application reste la source) : les routes de modification le refusent.
@@ -123,8 +123,20 @@ function construire(plan, reference) {
         intitule: texte(x.intitule).slice(0, 500), instance: texte(x.instance) || null, echeance: texte(x.echeance) || null,
         etat: ['ouvert', 'decide', 'abandonne'].includes(x.etat) ? x.etat : 'ouvert', decision: texte(x.decision) || null, ordre: i,
     }));
+    const communications = (Array.isArray(plan.communication) ? plan.communication : []).filter((x) => texte(x.action)).map((x, i) => ({
+        source_ref: `communication:${texte(x.moment).toLowerCase().slice(0, 100)}:${texte(x.action).toLowerCase().slice(0, 150)}`,
+        moment: texte(x.moment) || null, action: texte(x.action).slice(0, 500), cible: texte(x.cible) || null,
+        etat: ['a_faire', 'en_cours', 'fait'].includes(x.etat) ? x.etat : 'a_faire', ordre: i,
+    }));
+    const demandes = (Array.isArray(plan.demandes) ? plan.demandes : []).filter((x) => texte(x.demande)).map((x, i) => ({
+        source_ref: `demande:${texte(x.numero) || texte(x.demande).toLowerCase().slice(0, 200)}`, numero: texte(x.numero) || null,
+        date_demande: /^\d{4}-\d{2}-\d{2}/.test(texte(x.date_demande)) ? texte(x.date_demande).slice(0, 10) : null,
+        demandeur: texte(x.source) || null, demande: texte(x.demande), reponse: texte(x.reponse) || null,
+        statut: ['nouvelle', 'en_attente', 'a_confirmer', 'integree', 'refusee'].includes(x.statut) ? x.statut : 'nouvelle',
+        reference: texte(x.reference) || null, ordre: i,
+    }));
     const avancement = plan.synthese && Number.isFinite(Number(plan.synthese.avancement)) ? Math.max(0, Math.min(100, Math.round(Number(plan.synthese.avancement)))) : null;
-    return { groupes, taches, jalons, comites, reunions, risques, arbitrages, avancement };
+    return { groupes, taches, jalons, comites, reunions, risques, arbitrages, communications, demandes, avancement };
 }
 
 // Valeur comparable entre la base et le plan (DATE lue en date locale par pg, NUMERIC lu en texte).
@@ -182,6 +194,8 @@ async function projeter(client, projet, plan) {
     await client.query(require('./risques-arbitrages').SQL_CREATION);
     const rq = await upsert(client, 'projet_risques', projet.id, source, el.risques, ['intitule', 'probabilite', 'impact', 'etat', 'ordre']);
     const ar = await upsert(client, 'projet_arbitrages', projet.id, source, el.arbitrages, ['numero', 'intitule', 'instance', 'echeance', 'etat', 'decision', 'ordre']);
+    const co = await upsert(client, 'projet_communications', projet.id, source, el.communications, ['moment', 'action', 'cible', 'etat', 'ordre']);
+    const de = await upsert(client, 'projet_demandes_metier', projet.id, source, el.demandes, ['numero', 'date_demande', 'demandeur', 'demande', 'reponse', 'statut', 'reference', 'ordre']);
     for (const comite of el.comites) {
         const id = c.ids.get(comite.source_ref);
         await client.query('DELETE FROM projets.projet_comites_membres WHERE comite_id = $1 AND source = $2', [id, source]);
@@ -230,13 +244,15 @@ async function projeter(client, projet, plan) {
         reunions: { creees: reunionsCreees, retirees: reunionsRetirees.length, total: el.reunions.length },
         risques: { creees: rq.creees, modifiees: rq.modifiees, retirees: rq.retirees, total: el.risques.length },
         arbitrages: { creees: ar.creees, modifiees: ar.modifiees, retirees: ar.retirees, total: el.arbitrages.length },
+        communication: { creees: co.creees, modifiees: co.modifiees, retirees: co.retirees, total: el.communications.length },
+        demandes: { creees: de.creees, modifiees: de.modifiees, retirees: de.retirees, total: el.demandes.length },
         avancement: el.avancement,
     };
-    const changements = ['activites', 'groupes', 'jalons', 'comites', 'risques', 'arbitrages'].reduce((s, k) => s + bilan[k].creees + bilan[k].modifiees + bilan[k].retirees, 0) + reunionsCreees + reunionsRetirees.length;
+    const changements = ['activites', 'groupes', 'jalons', 'comites', 'risques', 'arbitrages', 'communication', 'demandes'].reduce((s, k) => s + bilan[k].creees + bilan[k].modifiees + bilan[k].retirees, 0) + reunionsCreees + reunionsRetirees.length;
     if (changements) {
         await client.query(
             `INSERT INTO projets.projet_journal (projet_id, type_entree, message, details, username) VALUES ($1, 'synchro_application', $2, $3, $4)`,
-            [projet.id, `Synchronisation depuis ${plan.application.nom} : ${el.taches.length} activité(s), ${el.jalons.length} jalon(s), ${el.comites.length} comité(s), ${el.reunions.length} réunion(s), ${el.risques.length} risque(s), ${el.arbitrages.length} arbitrage(s)${el.avancement !== null ? `, avancement ${el.avancement} %` : ''}`,
+            [projet.id, `Synchronisation depuis ${plan.application.nom} : ${el.taches.length} activité(s), ${el.jalons.length} jalon(s), ${el.comites.length} comité(s), ${el.reunions.length} réunion(s), ${el.risques.length} risque(s), ${el.arbitrages.length} arbitrage(s), ${el.communications.length} action(s) de communication, ${el.demandes.length} demande(s)${el.avancement !== null ? `, avancement ${el.avancement} %` : ''}`,
                 JSON.stringify(bilan), source]);
     }
     return bilan;

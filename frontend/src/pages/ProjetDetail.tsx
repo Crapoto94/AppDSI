@@ -91,7 +91,7 @@ const ALL_TABS = [
   { key: 'journal', label: 'Journal', icon: MessageSquare },
   { key: 'documents', label: 'Documents', icon: FileText },
   { key: 'reunions', label: 'Réunions', icon: Calendar },
-  { key: 'risques', label: 'Risques et arbitrages', icon: ShieldAlert },
+  { key: 'risques', label: 'Risques et suivi', icon: ShieldAlert },
   { key: 'revues', label: 'Revues', icon: ClipboardList },
   { key: 'taches', label: 'Tâches', icon: ListChecks },
   { key: 'score', label: 'Score', icon: BarChart3 },

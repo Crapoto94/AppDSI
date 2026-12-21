@@ -68,3 +68,10 @@ test('risques et arbitrages sont repris avec une clé stable ; un état inconnu 
     assert.deepStrictEqual(e.risques.map((r) => [r.source_ref, r.etat]), [['risque:retard ged', 'actif']]);
     assert.deepStrictEqual(e.arbitrages.map((a) => [a.source_ref, a.etat, a.instance]), [['arbitrage:AR-01', 'ouvert', 'COPIL']]);
 });
+
+test('actions de communication et demandes du métier sont reprises ; date invalide ignorée', () => {
+    const e = construire({ ...plan, communication: [{ moment: 'Lancement', action: 'Note aux directions', cible: 'Directions', etat: 'fait' }, { action: '' }],
+        demandes: [{ numero: 'D-01', date_demande: 'pas une date', source: 'Service des archives', demande: 'Import CINDOC', reponse: 'Lot 6', statut: 'integree', reference: 'lot 6' }] }, '2027-01-01');
+    assert.deepStrictEqual(e.communications.map((c) => [c.source_ref, c.etat]), [['communication:lancement:note aux directions', 'fait']]);
+    assert.deepStrictEqual(e.demandes.map((d) => [d.source_ref, d.date_demande, d.demandeur, d.statut]), [['demande:D-01', null, 'Service des archives', 'integree']]);
+});
