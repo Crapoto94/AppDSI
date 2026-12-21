@@ -1,8 +1,32 @@
 {
   "module": "projets",
-  "version": "0.87.0",
+  "version": "0.87.2",
   "date": "2026-12-21",
   "releases": [
+    {
+      "version": "0.87.2",
+      "date": "2026-12-21",
+      "commit": "a1f4b3fa",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Correction bug : l'onglet « Risques et suivi » affiche « Chargement… » au lieu de rubriques vides pendant le chargement"
+        ]
+      }
+    },
+    {
+      "version": "0.87.1",
+      "date": "2026-12-21",
+      "commit": "b2c05fdd",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.87.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.87.0",
       "date": "2026-12-21",
