@@ -197,6 +197,18 @@ router.get('/:id/notifications', authenticateJWT, ctrl.getNotifications);
 // ============================================
 // PLANNING / TÂCHES
 // ============================================
+// Risques et arbitrages du projet (saisis ici ou synchronisés depuis une application Vibe).
+require('./risques-arbitrages').monter(router, authenticateJWT);
+
+// Planning synchronisé depuis une application Vibe (source, M0, date de lancement, dernière synchronisation).
+router.get('/:id/planning-synchro', authenticateJWT, async (req, res) => {
+    try {
+        const r = await require('../../shared/database').pool.query(
+            `SELECT planning_source AS source, planning_application AS application, to_char(planning_reference, 'YYYY-MM-DD') AS reference,
+                    to_char(planning_lancement, 'YYYY-MM-DD') AS lancement, planning_synchro_le AS synchro_le FROM projets.projets WHERE id = $1`, [Number(req.params.id)]);
+        res.json(r.rows[0]?.source ? r.rows[0] : null);
+    } catch (e) { res.json(null); }
+});
 router.get('/:id/taches', authenticateJWT, ctrl.getTaches);
 router.post('/:id/taches', authenticateJWT, ctrl.ajouterTache);
 router.put('/:id/taches/:tacheId', authenticateJWT, ctrl.updateTache);

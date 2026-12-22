@@ -3,7 +3,7 @@ import { useADSearch } from '../utils/useADSearch';
 import type { ADUser } from '../utils/useADSearch';
 import { stripDangerousHtmlTags } from '../utils/sanitizeHtml';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList, AppWindow } from 'lucide-react';
+import { ArrowLeft, FileText, MessageSquare, Calendar, BarChart3, Settings, Activity, Upload, UserPlus, ArrowRight, Plus, Trash2, CheckCircle2, ListChecks, X, Users, Pencil, ClipboardList, AppWindow, ShieldAlert } from 'lucide-react';
 import { TaskTable } from '../components/TaskTable';
 import Header from '../components/Header';
 import ClotureProjetModal from '../components/projets/ClotureProjetModal';
@@ -11,6 +11,7 @@ import ChoixProjetParent from '../components/projets/ChoixProjetParent';
 import SousProjets from '../components/projets/SousProjets';
 import PlanningConsolide from '../components/projets/PlanningConsolide';
 import PlanApplication from '../components/projets/PlanApplication';
+import RisquesArbitrages from '../components/projets/RisquesArbitrages';
 import MotifProjetModal from '../components/projets/MotifProjetModal';
 import CreerProjetModal from '../components/projets/CreerProjetModal';
 import CreateReunionModal from '../components/CreateReunionModal';
@@ -90,6 +91,7 @@ const ALL_TABS = [
   { key: 'journal', label: 'Journal', icon: MessageSquare },
   { key: 'documents', label: 'Documents', icon: FileText },
   { key: 'reunions', label: 'Réunions', icon: Calendar },
+  { key: 'risques', label: 'Risques et suivi', icon: ShieldAlert },
   { key: 'revues', label: 'Revues', icon: ClipboardList },
   { key: 'taches', label: 'Tâches', icon: ListChecks },
   { key: 'score', label: 'Score', icon: BarChart3 },
@@ -132,7 +134,7 @@ const ProjetDetail: React.FC = () => {
     if (t.key === 'admin') return peutVoirAdmin;
     // Plan envoyé par une application rattachée : visible dès qu'une clé est rattachée ou qu'une copie a été reçue ; le PMO le voit toujours pour faire le rattachement.
     if (t.key === 'plan_app') return !!projet?.a_plan_applicatif || isPMO;
-    if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs'].includes(t.key)) return false;
+    if (projet?.is_mini_projet && ['planning', 'score', 'indicateurs', 'risques'].includes(t.key)) return false;
     if (projet?.est_regroupement && ['score', 'indicateurs'].includes(t.key)) return false;
     return true;
   });
@@ -718,6 +720,7 @@ const ouvrirDocument = async (detailsJson: string, projetId: number) => {
         {ongletActif === 'journal' && renderJournal()}
         {ongletActif === 'documents' && renderDocuments()}
         {ongletActif === 'reunions' && renderReunions()}
+        {ongletActif === 'risques' && projet && <RisquesArbitrages projetId={projet.id} token={token} />}
         {ongletActif === 'revues' && renderRevues()}
         {ongletActif === 'taches' && renderTaches()}
         {ongletActif === 'score' && renderScore()}
@@ -774,7 +777,7 @@ const _EditGovField: React.FC<{ label: string; value: string; onChange: (v: stri
   </div>
 );
 
-interface Comite { id: number; nom: string; role: string; frequence: string; responsable_username: string; membres: any[]; reunions?: any[]; }
+interface Comite { id: number; nom: string; role: string; frequence: string; responsable_username: string; membres: any[]; reunions?: any[]; source?: string | null; }
 
 const ComitesSection: React.FC<{ projetId: number; token: string | null }> = ({ projetId, token }) => {
   const [comites, setComites] = useState<Comite[]>([]);
@@ -846,8 +849,9 @@ const ComitesSection: React.FC<{ projetId: number; token: string | null }> = ({ 
                 <div>
                   <div style={{ fontWeight: '700', fontSize: '14px', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {c.nom}
+                    {c.source ? <span title="Instance synchronisée depuis le pilotage de l'application : elle s'y modifie" style={{ fontSize: '11px', fontWeight: 600, padding: '1px 6px', borderRadius: '4px', background: '#eff6ff', color: '#1d4ed8' }}>🔄 {c.source.replace(/^app:/, '')}</span> :
                     <button onClick={() => startEditComite(c)} title="Renommer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '1px 4px', fontSize: '12px' }}
-                      onMouseEnter={e => (e.currentTarget.style.color = '#2563eb')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✏️</button>
+                      onMouseEnter={e => (e.currentTarget.style.color = '#2563eb')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✏️</button>}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
                     {c.role && <span>{c.role}</span>}
@@ -857,8 +861,8 @@ const ComitesSection: React.FC<{ projetId: number; token: string | null }> = ({ 
                 </div>
               )}
             </div>
-            <button onClick={() => supprimerComite(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', fontSize: '13px', flexShrink: 0 }}
-              onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>
+            {!c.source && <button aria-label={`Supprimer le comité ${c.nom}`} onClick={() => supprimerComite(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', fontSize: '13px', flexShrink: 0 }}
+              onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>}
           </div>
           {/* Membres */}
           <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -869,8 +873,8 @@ const ComitesSection: React.FC<{ projetId: number; token: string | null }> = ({ 
                   <AgentPresenceBadge email={m.email} name={m.prenom ? `${m.prenom} ${m.nom}` : m.nom} size={11} />
                   {m.email && <span style={{ color: '#2563eb', fontSize: '11px' }}>{m.email}</span>}
                   {m.telephone && <span style={{ color: '#64748b', fontSize: '11px' }}>{m.telephone}</span>}
-                  <button onClick={() => supprimerMembre(c.id, m.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '0', fontSize: '12px' }}
-                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>
+                  {!m.source && <button aria-label={`Retirer ${m.nom}`} onClick={() => supprimerMembre(c.id, m.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '0', fontSize: '12px' }}
+                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>}
                 </div>
               </div>
             ))}
@@ -984,9 +988,12 @@ const PartiesPrenantesSection: React.FC<StakeholderProps> = ({ roles, comites })
 };
 
 // ===== ONGLET PLANNING =====
-interface GroupeTache { id: number; titre: string; couleur: string; ordre: number; }
-interface Tache { id: number; titre: string; description?: string; date_debut?: string; date_fin?: string; statut: string; responsable_username?: string; couleur: string; ordre: number; groupe_id?: number; }
-interface Jalon { id: number; titre: string; description?: string; date_jalon: string; type: string; atteint: number; groupe_id?: number; }
+interface GroupeTache { id: number; titre: string; couleur: string; ordre: number; source?: string | null; }
+interface Tache { id: number; titre: string; description?: string; date_debut?: string; date_fin?: string; statut: string; responsable_username?: string; couleur: string; ordre: number; groupe_id?: number; source?: string | null; mois_debut?: number | string | null; mois_fin?: number | string | null; }
+interface Jalon { id: number; titre: string; description?: string; date_jalon: string; type: string; atteint: number; groupe_id?: number; source?: string | null; mois?: number | string | null; }
+interface PlanningSynchro { source: string; application: string; reference: string; lancement: string | null; synchro_le: string; }
+// Mois relatif (M0 = lancement ou M0 provisoire) affiché tant que la date de lancement de l'application n'est pas fixée.
+const libMois = (m: number | string | null | undefined) => { const n = Number(m); if (m === null || m === undefined || !Number.isFinite(n)) return '—'; return `M${Math.round(n * 10) / 10}`.replace('.', ','); };
 interface Dependance { id: number; source_type: string; source_id: number; depend_type: string; depend_id: number; source_label: string; depend_label: string; }
 interface AlerteDep { message: string; source: string; severity: string; }
 
@@ -1008,6 +1015,7 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
   const [newDep, setNewDep] = useState({ source_type: 'tache', source_id: '', depend_type: 'tache', depend_id: '' });
   const [withSub, setWithSub] = useState(false);
   const [hasSub, setHasSub] = useState(false);
+  const [synchro, setSynchro] = useState<PlanningSynchro | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -1025,6 +1033,8 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
       const dg = await rg.json(); if (Array.isArray(dg)) setGroupes(dg);
       const dd = await rd.json(); if (Array.isArray(dd)) setDependances(dd);
       const dv = await rv.json(); if (dv.alertes) setAlertesDep(dv.alertes);
+      fetch(`/api/projets/${projetId}/planning-synchro`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(r => r.ok ? r.json() : null).then(d => setSynchro(d && d.source ? d : null)).catch(() => {});
       if (withSub && (Array.isArray(dt) || Array.isArray(dj))) {
         setHasSub([...(Array.isArray(dt) ? dt : []), ...(Array.isArray(dj) ? dj : [])].some((x: any) => x.est_sous_projet));
       }
@@ -1151,7 +1161,10 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
 
   // Late alerts
   const today = new Date();
+  // Dates provisoires (planning synchronisé sans date de lancement) : pas d'alerte de retard sur ces éléments.
+  const datesProvisoires = (x: { source?: string | null }) => !!synchro && !synchro.lancement && !!x.source;
   const tachesEnRetard = taches.filter(t => {
+    if (datesProvisoires(t)) return false;
     if (t.statut === 'terminee') return false;
     if (t.date_fin && new Date(t.date_fin) < today) return true;
     if (t.statut === 'a_faire' && t.date_debut && new Date(t.date_debut) < today) return true;
@@ -1167,7 +1180,12 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
   const minDate = allDates.length > 0 ? new Date(Math.min(...allDates.map(d => d.getTime()))) : new Date();
   const maxDate = allDates.length > 0 ? new Date(Math.max(...allDates.map(d => d.getTime()))) : new Date();
   const rangeMs = Math.max(maxDate.getTime() - minDate.getTime(), 1);
-  const ganttW = 600;
+  const ganttW = synchro ? 900 : 600;
+  // Planning synchronisé sans date de lancement : échelle en mois depuis M0 (les dates ne sont que provisoires).
+  const enMois = !!synchro && !synchro.lancement;
+  const MOIS_MS = 30.4375 * 86400000;
+  const refMs = synchro ? new Date(`${synchro.lancement || synchro.reference}T00:00:00`).getTime() : null;
+  const estSynchro = (x: { source?: string | null }) => !!x.source;
   const toX = (d: string) => ((new Date(d).getTime() - minDate.getTime()) / rangeMs) * ganttW;
   const toW = (d1: string, d2: string) => Math.max(((new Date(d2).getTime() - new Date(d1).getTime()) / rangeMs) * ganttW, 8);
   // barTop and getIdx removed (unused)
@@ -1203,10 +1221,10 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
           ))}
         </div>
       )}
-      {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).length > 0 && (
+      {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).length > 0 && (
         <div style={{ background: '#fef2f2', borderRadius: '10px', border: '1px solid #fecaca', padding: '12px 16px', marginBottom: '16px' }}>
-          <div style={{ fontSize: '13px', fontWeight: '700', color: '#dc2626' }}>⚠️ {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).length} jalon(s) en retard</div>
-          {jalons.filter(j => !j.atteint && new Date(j.date_jalon) < today).slice(0, 5).map(j => (
+          <div style={{ fontSize: '13px', fontWeight: '700', color: '#dc2626' }}>⚠️ {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).length} jalon(s) en retard</div>
+          {jalons.filter(j => !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today).slice(0, 5).map(j => (
             <div key={j.id} style={{ fontSize: '12px', color: '#991b1b' }}>📍 {j.titre} (date: {new Date(j.date_jalon).toLocaleDateString('fr-FR')})</div>
           ))}
         </div>
@@ -1217,6 +1235,18 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
           {alertesDep.slice(0, 5).map((a, i) => (
             <div key={i} style={{ fontSize: '12px', color: a.severity === 'error' ? '#991b1b' : '#92400e' }}>{a.severity === 'error' ? '🔴' : '🟡'} {a.message}</div>
           ))}
+        </div>
+      )}
+
+      {synchro && (
+        <div role="note" style={{ background: '#eff6ff', borderRadius: '10px', border: '1px solid #bfdbfe', padding: '12px 16px', marginBottom: '16px', fontSize: '13px', color: '#1e3a8a' }}>
+          <strong>🔄 Planning synchronisé depuis {synchro.application}</strong>
+          {synchro.synchro_le && <> — dernière mise à jour le {new Date(synchro.synchro_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</>}.
+          <div style={{ marginTop: '4px' }}>
+            Les phases, activités, jalons, comités et réunions marqués 🔄 viennent du pilotage de l'application : ils s'y modifient et reviennent ici à chaque synchronisation.
+            {enMois ? " La date de lancement n'est pas encore fixée : le planning est exprimé en mois depuis le lancement (M0, M1…)." : ` Lancement le ${new Date(`${synchro.lancement}T00:00:00`).toLocaleDateString('fr-FR')}.`}
+            {' '}Vous pouvez ajouter vos propres activités et jalons à côté.
+          </div>
         </div>
       )}
 
@@ -1300,7 +1330,14 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
           <div style={{ position: 'relative' }}>
             <div style={{ display: 'flex', marginBottom: '8px', marginLeft: '200px' }}>
               <div style={{ width: `${ganttW}px`, position: 'relative', height: '20px' }}>
-                {[0, 0.25, 0.5, 0.75, 1].map(pct => {
+                {enMois && refMs !== null
+                  ? Array.from({ length: Math.floor((maxDate.getTime() - refMs) / MOIS_MS) + 1 }, (_, m) => m)
+                      .filter(m => { const n = Math.floor((maxDate.getTime() - refMs) / MOIS_MS) + 1; return n <= 13 || m % Math.ceil(n / 12) === 0; })
+                      .map(m => {
+                        const x = ((refMs + m * MOIS_MS - minDate.getTime()) / rangeMs) * ganttW;
+                        return <div key={m} style={{ position: 'absolute', left: `${x}px`, top: 0, fontSize: '10px', color: '#64748b', fontWeight: 600, transform: 'translateX(-50%)' }}>M{m}</div>;
+                      })
+                  : [0, 0.25, 0.5, 0.75, 1].map(pct => {
                   const d = new Date(minDate.getTime() + pct * rangeMs);
                   return <div key={pct} style={{ position: 'absolute', left: `${pct * 100}%`, top: 0, fontSize: '10px', color: '#94a3b8', transform: 'translateX(-50%)' }}>{d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</div>;
                 })}
@@ -1325,13 +1362,13 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                   )}
                   <div style={{ width: `${ganttW}px`, position: 'relative', height: '26px', background: `${s.couleur}18`, borderRadius: '6px', padding: '2px 0' }}>
                     {s.items.map(j => {
-                      const estEnRetard = !j.atteint && new Date(j.date_jalon) < today;
+                      const estEnRetard = !j.atteint && !datesProvisoires(j) && new Date(j.date_jalon) < today;
                       const depTache = dependances.filter(d => d.depend_type === 'jalon' && d.depend_id === j.id);
                       const depVersTache = depTache.map(d => taches.find(tc => tc.id === d.source_id)).filter(Boolean);
                       const depDeTache = dependances.filter(d => d.source_type === 'jalon' && d.source_id === j.id);
                       return (
                         <div key={j.id} style={{ position: 'absolute', left: `${toX(j.date_jalon)}px`, top: '3px', transform: 'translateX(-50%)', fontSize: '14px', zIndex: 2, display: 'flex', alignItems: 'center', gap: '2px', cursor: 'pointer' }}
-                          title={`${j.titre} (${new Date(j.date_jalon).toLocaleDateString('fr-FR')})${estEnRetard ? ' - EN RETARD!' : ''}${depVersTache.length ? ' - Lié à: ' + depVersTache.map(t => t!.titre).join(', ') : ''}${depDeTache.length ? " - Dépend d'activité" : ''}`}>
+                          title={`${j.titre} (${enMois && j.source ? libMois(j.mois) : new Date(j.date_jalon).toLocaleDateString('fr-FR')})${estEnRetard ? ' - EN RETARD!' : ''}${depVersTache.length ? ' - Lié à: ' + depVersTache.map(t => t!.titre).join(', ') : ''}${depDeTache.length ? " - Dépend d'activité" : ''}`}>
                           {j.atteint ? '✅' : estEnRetard ? '🔴' : '📍'}
                           <span style={{ fontSize: '9px', color: estEnRetard ? '#dc2626' : '#6d28d9', fontWeight: '600', whiteSpace: 'nowrap', maxWidth: '80px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.titre}</span>
                           {estEnRetard && <span style={{ fontSize: '8px', color: '#dc2626', fontWeight: '800' }}>⚠️</span>}
@@ -1351,8 +1388,8 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                     <div style={{ marginLeft: '200px', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <div style={{ width: '12px', height: '12px', borderRadius: '3px', background: (groupes.find(g => g.id === groupe.id)?.couleur) || '#e2e8f0', flexShrink: 0 }} />
                       <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e293b' }}>{groupe.titre}</span>
-                      <button onClick={() => supprimerGroupe(groupe.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', fontSize: '11px' }}
-                        onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>
+                      {groupes.find(g => g.id === groupe.id)?.source ? <span title="Phase synchronisée depuis l'application" aria-label="Synchronisée">🔄</span> : <button aria-label={`Supprimer le groupe ${groupe.titre}`} onClick={() => supprimerGroupe(groupe.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', fontSize: '11px' }}
+                        onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}>✕</button>}
                     </div>
                   )}
                   {tachesDuGroupe.map(t => {
@@ -1497,11 +1534,13 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                       <span style={{ flex: 1, fontSize: '13px', fontWeight: '600', color: t.statut === 'terminee' ? '#94a3b8' : '#1e293b', textDecoration: t.statut === 'terminee' ? 'line-through' : 'none', cursor: 'pointer' }}
                         title={t.statut === 'terminee' ? `${t.titre}${t.description ? `\n${t.description}` : ''}\n📅 ${t.date_debut ? new Date(t.date_debut).toLocaleDateString('fr-FR') : '?'} → ${t.date_fin ? new Date(t.date_fin).toLocaleDateString('fr-FR') : '?'}${t.responsable_username ? `\n👤 ${t.responsable_username}` : ''}` : undefined}
                         onClick={() => {
+                          if (estSynchro(t)) return;
                           const duree = t.date_debut && t.date_fin ? Math.round((new Date(t.date_fin).getTime() - new Date(t.date_debut).getTime()) / 86400000) : 0;
                           setEditTache({ id: t.id, titre: t.titre, date_debut: t.date_debut || '', date_fin: t.date_fin || '', duree: Math.max(duree, 0), statut: t.statut, groupe_id: t.groupe_id ?? null });
                         }}>{t.titre}</span>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>{t.date_debut ? new Date(t.date_debut).toLocaleDateString('fr-FR') : '—'} → {t.date_fin ? new Date(t.date_fin).toLocaleDateString('fr-FR') : '—'}</span>
-                      <select value={t.statut} onChange={e => changerStatut(t.id, e.target.value)}
+                      {estSynchro(t) && <span title={`Synchronisée depuis ${synchro?.application || "l'application"} : se modifie dans l'application`} aria-label="Synchronisée" style={{ fontSize: '11px' }}>🔄</span>}
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>{enMois && estSynchro(t) ? `${libMois(t.mois_debut)} → ${libMois(t.mois_fin)}` : <>{t.date_debut ? new Date(t.date_debut).toLocaleDateString('fr-FR') : '—'} → {t.date_fin ? new Date(t.date_fin).toLocaleDateString('fr-FR') : '—'}</>}</span>
+                      <select value={t.statut} disabled={estSynchro(t)} aria-label={`Statut de ${t.titre}`} onChange={e => changerStatut(t.id, e.target.value)}
                         style={{ padding: '3px 6px', borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '11px', fontWeight: '600', background: 'white', cursor: 'pointer', color: STATUT_COLORS_TACHE[t.statut] || '#94a3b8' }}>
                         <option value="a_faire">À faire</option><option value="en_cours">En cours</option><option value="terminee">Terminée</option><option value="bloquee">Bloquée</option>
                       </select>
@@ -1517,8 +1556,8 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                       )}
                     </>
                   )}
-                  <button onClick={() => supprimerTache(t.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', flexShrink: 0 }}
-                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}><Trash2 size={12} /></button>
+                  {!estSynchro(t) && <button aria-label={`Supprimer l'activité ${t.titre}`} onClick={() => supprimerTache(t.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px', flexShrink: 0 }}
+                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}><Trash2 size={12} /></button>}
                 </div>
               );})}
             </div>
@@ -1550,7 +1589,7 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                 const bgColor = s.label === 'Sans groupe' ? 'transparent' : `${s.couleur}22`;
                 return (
                 <div key={j.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 18px', borderBottom: '1px solid #f1f5f9', background: bgColor }}>
-                  <input type="checkbox" checked={!!j.atteint} onChange={() => toggleJalon(j)} style={{ cursor: 'pointer' }} />
+                  <input type="checkbox" checked={!!j.atteint} disabled={estSynchro(j)} aria-label={`Jalon ${j.titre} atteint`} onChange={() => toggleJalon(j)} style={{ cursor: estSynchro(j) ? 'default' : 'pointer' }} />
                   {editJalon?.id === j.id ? (
                     <div style={{ display: 'flex', gap: '6px', flex: 1, alignItems: 'center' }}>
                       <input value={editJalon.titre} onChange={e => setEditJalon({...editJalon, titre: e.target.value})} style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '13px', flex: 1 }} />
@@ -1566,15 +1605,17 @@ const PlanningTab: React.FC<{ projetId: number; token: string | null }> = ({ pro
                   ) : (
                     <>
                       <span style={{ flex: 1, fontSize: '13px', fontWeight: '600', color: j.atteint ? '#16a34a' : '#1e293b', textDecoration: j.atteint ? 'line-through' : 'none', cursor: 'pointer' }}
-                        onClick={() => setEditJalon({ id: j.id, titre: j.titre, date_jalon: j.date_jalon, atteint: j.atteint, groupe_id: j.groupe_id ?? null })}>{j.titre}</span>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>📅 {new Date(j.date_jalon).toLocaleDateString('fr-FR')}</span>
+                        onClick={() => { if (!estSynchro(j)) setEditJalon({ id: j.id, titre: j.titre, date_jalon: j.date_jalon, atteint: j.atteint, groupe_id: j.groupe_id ?? null }); }}>{j.titre}</span>
+                      {estSynchro(j) && <span title={`Synchronisé depuis ${synchro?.application || "l'application"} : se modifie dans l'application`} aria-label="Synchronisé" style={{ fontSize: '11px' }}>🔄</span>}
+                      {j.type === 'decision' && <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', background: '#fef3c7', color: '#92400e', fontWeight: 600 }}>Décision</span>}
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>📅 {enMois && estSynchro(j) ? libMois(j.mois) : new Date(j.date_jalon).toLocaleDateString('fr-FR')}</span>
                       {dependances.filter(d => d.source_type === 'jalon' && d.source_id === j.id).map(d => (
                         <span key={d.id} style={{ fontSize: '10px', padding: '1px 5px', background: '#f1f5f9', borderRadius: '3px' }}>🔗 {d.depend_label} <button onClick={() => supprimerDep(d.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: 0, fontSize: '10px' }}>✕</button></span>
                       ))}
                     </>
                   )}
-                  <button onClick={() => supprimerJalon(j.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px' }}
-                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}><Trash2 size={12} /></button>
+                  {!estSynchro(j) && <button aria-label={`Supprimer le jalon ${j.titre}`} onClick={() => supprimerJalon(j.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '2px' }}
+                    onMouseEnter={e => (e.currentTarget.style.color = '#ef4444')} onMouseLeave={e => (e.currentTarget.style.color = '#cbd5e1')}><Trash2 size={12} /></button>}
                 </div>
               );})}
             </div>

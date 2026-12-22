@@ -239,7 +239,7 @@ async function recevoirPlan(req, res) {
         if (erreur) return res.status(statut || 400).json({ error: erreur });
 
         const client = await pool.connect();
-        let recuLe;
+        let recuLe; let synchro = null; let synchroErreur = null;
         try {
             await client.query('BEGIN');
             const r = await client.query(
@@ -253,6 +253,17 @@ async function recevoirPlan(req, res) {
                   WHERE projet_id = $1 AND application_code = $2
                     AND id NOT IN (SELECT id FROM projets.projet_plans_applicatifs WHERE projet_id = $1 AND application_code = $2 ORDER BY recu_le DESC, id DESC LIMIT $3)`,
                 [p.id, plan.application.code, HISTORIQUE_MAX]);
+            // Projection dans les modules natifs du projet (planning, jalons, comités, réunions, avancement). Un échec
+            // n'empêche pas de garder la copie : il est signalé dans la réponse et au journal technique.
+            await client.query('SAVEPOINT synchro');
+            try {
+                synchro = await require('./synchro-applicatif').projeter(client, p, plan);
+                await client.query('RELEASE SAVEPOINT synchro');
+            } catch (e) {
+                await client.query('ROLLBACK TO SAVEPOINT synchro').catch(() => {});
+                synchroErreur = e.message;
+                console.error('[Projets/apps] synchronisation du planning :', e.message);
+            }
             await client.query('COMMIT');
         } catch (e) {
             await client.query('ROLLBACK').catch(() => {});
@@ -261,7 +272,7 @@ async function recevoirPlan(req, res) {
             client.release();
         }
         logMouchard(`[Projets] Plan de l'application « ${plan.application.code} » reçu pour le projet ${p.code || p.id} (clé ${req.apiKey.name}) : ${plan.phases.length} phase(s), ${plan.etapes.length} étape(s), ${plan.demandes.length} demande(s) du métier`);
-        res.json({ ok: true, recu_le: recuLe });
+        res.json({ ok: true, recu_le: recuLe, synchro, ...(synchroErreur ? { synchro_erreur: 'Copie reçue, mais la mise à jour du planning du projet a échoué : ' + synchroErreur } : {}) });
     } catch (e) {
         console.error('[Projets/apps] réception plan :', e.message);
         res.status(500).json({ error: 'Enregistrement du plan impossible' });

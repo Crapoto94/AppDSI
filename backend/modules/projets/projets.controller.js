@@ -2979,6 +2979,7 @@ const ajouterTache = async (req, res) => {
 const updateTache = async (req, res) => {
     try {
         const { id, tacheId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_taches', tacheId); if (m) return res.status(409).json({ error: m }); }
         const { titre, description, date_debut, date_fin, statut, responsable_username, couleur, ordre, groupe_id } = req.body;
         const sets = [];
         const vals = [];
@@ -3010,6 +3011,7 @@ const updateTache = async (req, res) => {
 const supprimerTache = async (req, res) => {
     try {
         const { id, tacheId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_taches', tacheId); if (m) return res.status(409).json({ error: m }); }
         await pgDb.run('DELETE FROM projet_taches WHERE id = $1 AND projet_id = $2', [tacheId, id]);
         res.json({ message: 'Tâche supprimée' });
     } catch (error) {
@@ -3065,6 +3067,7 @@ const ajouterJalon = async (req, res) => {
 const updateJalon = async (req, res) => {
     try {
         const { id, jalonId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_jalons', jalonId); if (m) return res.status(409).json({ error: m }); }
         const { titre, description, date_jalon, type, atteint, groupe_id } = req.body;
         const sets = [];
         const vals = [];
@@ -3089,6 +3092,7 @@ const updateJalon = async (req, res) => {
 const supprimerJalon = async (req, res) => {
     try {
         const { id, jalonId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_jalons', jalonId); if (m) return res.status(409).json({ error: m }); }
         await pgDb.run('DELETE FROM projet_jalons WHERE id = $1 AND projet_id = $2', [jalonId, id]);
         res.json({ message: 'Jalon supprimé' });
     } catch (error) {
@@ -3128,6 +3132,7 @@ const ajouterGroupeTaches = async (req, res) => {
 const supprimerGroupeTaches = async (req, res) => {
     try {
         const { id, groupeId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_groupes_taches', groupeId); if (m) return res.status(409).json({ error: m }); }
         await pgDb.run('UPDATE projet_taches SET groupe_id = NULL WHERE groupe_id = $1 AND projet_id = $2', [groupeId, id]);
         await pgDb.run('DELETE FROM projet_groupes_taches WHERE id = $1 AND projet_id = $2', [groupeId, id]);
         res.json({ message: 'Groupe supprimé' });
@@ -3398,6 +3403,7 @@ const ajouterComite = async (req, res) => {
 const updateComite = async (req, res) => {
     try {
         const { id, comiteId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_comites', comiteId); if (m) return res.status(409).json({ error: m }); }
         const { nom, role, frequence, responsable_username } = req.body;
         await pgDb.run(
             'UPDATE projet_comites SET nom = COALESCE($1, nom), role = COALESCE($2, role), frequence = COALESCE($3, frequence), responsable_username = COALESCE($4, responsable_username) WHERE id = $5 AND projet_id = $6',
@@ -3412,6 +3418,7 @@ const updateComite = async (req, res) => {
 const supprimerComite = async (req, res) => {
     try {
         const { id, comiteId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_comites', comiteId); if (m) return res.status(409).json({ error: m }); }
         await pgDb.run('DELETE FROM projet_comites WHERE id = $1 AND projet_id = $2', [comiteId, id]);
         res.json({ message: 'Comité supprimé' });
     } catch (error) {
@@ -3437,6 +3444,7 @@ const ajouterMembreComite = async (req, res) => {
 const supprimerMembreComite = async (req, res) => {
     try {
         const { id, comiteId, membreId } = req.params;
+        { const m = await require('./synchro-applicatif').verrou(pgDb, 'projet_comites_membres', membreId); if (m) return res.status(409).json({ error: m }); }
         await pgDb.run('DELETE FROM projet_comites_membres WHERE id = $1 AND comite_id = $2', [membreId, comiteId]);
         res.json({ message: 'Membre supprimé' });
     } catch (error) {

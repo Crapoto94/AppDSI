@@ -7326,6 +7326,8 @@ async function setupPgDbFull() {
     // ─── Plan projet des applications (clé d'API ↔ projet, copies reçues) ──
     try {
       await client.query(require('../modules/projets/plan-applicatif').SQL_CREATION);
+      await client.query(require('../modules/projets/risques-arbitrages').SQL_CREATION);
+      await client.query(require('../modules/projets/synchro-applicatif').SQL_COLONNES);
     } catch (e) { console.error('[PG DB] plans applicatifs:', e.message); }
 
     // ─── Dataquery : audit + droits du rôle lecture seule ─────────────────

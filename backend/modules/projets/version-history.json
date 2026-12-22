@@ -1,8 +1,104 @@
 {
   "module": "projets",
-  "version": "0.84.0",
+  "version": "0.87.2",
   "date": "2026-12-21",
   "releases": [
+    {
+      "version": "0.87.2",
+      "date": "2026-12-21",
+      "commit": "a1f4b3fa",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "Correction bug : l'onglet « Risques et suivi » affiche « Chargement… » au lieu de rubriques vides pendant le chargement"
+        ]
+      }
+    },
+    {
+      "version": "0.87.1",
+      "date": "2026-12-21",
+      "commit": "b2c05fdd",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.87.0)"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.87.0",
+      "date": "2026-12-21",
+      "commit": "11e9dfb0",
+      "groups": {
+        "nouveautes": [
+          "Actions de communication et demandes du métier dans l'onglet « Risques et suivi »"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.86.1",
+      "date": "2026-12-21",
+      "commit": "0061e996",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.86.0)"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.86.0",
+      "date": "2026-12-21",
+      "commit": "c351fdd5",
+      "groups": {
+        "nouveautes": [
+          "Onglet « Risques et arbitrages » de la fiche projet, alimenté aussi par les applications Vibe"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.85.1",
+      "date": "2026-12-21",
+      "commit": "a1867fb1",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.85.0)"
+        ],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.85.0",
+      "date": "2026-12-21",
+      "commit": "9a902c1f",
+      "groups": {
+        "nouveautes": [
+          "Le plan des applications Vibe alimente le planning, les comités, les réunions et l'avancement du projet"
+        ],
+        "ameliorations": [],
+        "corrections": []
+      }
+    },
+    {
+      "version": "0.84.1",
+      "date": "2026-12-21",
+      "commit": "3cc3eb3d",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [
+          "Historique de version du module (0.84.0)"
+        ],
+        "corrections": []
+      }
+    },
     {
       "version": "0.84.0",
       "date": "2026-12-21",
