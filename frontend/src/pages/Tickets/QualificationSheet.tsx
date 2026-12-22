@@ -762,8 +762,11 @@ export default function QualificationSheet({ ticketId, qualif, onUpdated, onRefr
           <>
             <div
               ref={paperRef}
-              className={`quali-sheet-paper${paperHeight ? ' has-height' : ''}`}
-              style={paperHeight ? { height: paperHeight } : undefined}
+              className="quali-sheet-paper"
+              // La hauteur de la poignée est un PLAFOND, pas une hauteur fixe : la feuille
+              // colle à son texte (et rétrécit sur un diagnostic court), puis défile une fois
+              // ce maximum atteint. --quali-max est lue par le CSS sur l'éditeur et la lecture seule.
+              style={paperHeight ? ({ ['--quali-max']: `${paperHeight}px` } as React.CSSProperties) : undefined}
               onKeyDown={e => {
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void save(); }
                 else ping('qualif_typing');

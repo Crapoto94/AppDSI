@@ -108,9 +108,13 @@ button {
 /* Le panneau n'est PAS un conteneur qui rogne, sinon la liste des contributeurs s'y
    déploierait à moitié : c'est l'éditeur (et la lecture seule) qui défile en interne,
    pour qu'une feuille longue n'avale pas la colonne. */
+/* La feuille grandit avec son texte et rétrécit sur un diagnostic court. Le plafond
+   (au-delà duquel on défile à l'intérieur) vaut 38 vh par défaut, ou la hauteur réglée
+   à la poignée quand l'agent en a choisi une : --quali-max est posée par le composant sur
+   .quali-sheet-paper et héritée ici. On ne fixe donc jamais la hauteur — seulement un max. */
 .quali-panel .ql-editor,
 .quali-panel .quill-html {
-  max-height: 38vh;
+  max-height: var(--quali-max, 38vh);
   overflow-y: auto;
 }
 /* Onglet de reprise, seul rescapé du panneau replié en vue empilée : à cet écran la
@@ -538,40 +542,6 @@ button {
 .quali-sheet .ql-editor.ql-blank::before {
   left: 44px !important;
   color: #b8a26a;
-}
-/* Hauteur imposée par la poignée : le papier prend cette hauteur et c'est lui qui défile,
-   sinon la feuille déborderait du panneau. Les règles ci-dessus (min-height, plafond de
-   38 vh) sont proprement écrasées, sinon l'éditeur refuserait de rétrécir. */
-.quali-sheet-paper.has-height {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.quali-sheet-paper.has-height > .quill {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.quali-sheet-paper.has-height .ql-toolbar {
-  flex: 0 0 auto;
-}
-.quali-sheet-paper.has-height .ql-container {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-.quali-sheet-paper.has-height .ql-editor {
-  min-height: 0;
-  max-height: none;
-  height: 100%;
-  overflow-y: auto;
-}
-.quali-sheet-paper.has-height > .quill-html,
-.quali-sheet-paper.has-height > .quali-sheet-empty {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
 }
 .quali-sheet-paper > .quill-html,
 .quali-sheet-empty {
