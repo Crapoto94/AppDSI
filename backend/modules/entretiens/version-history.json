@@ -1,8 +1,20 @@
 {
   "module": "entretiens",
-  "version": "1.9.0",
-  "date": "2026-12-16",
+  "version": "1.9.1",
+  "date": "2026-12-23",
   "releases": [
+    {
+      "version": "1.9.1",
+      "date": "2026-12-23",
+      "commit": "ef204e03",
+      "groups": {
+        "nouveautes": [],
+        "ameliorations": [],
+        "corrections": [
+          "EP — un CREP se valide sans objectifs de l'année écoulée ni observations complémentaires"
+        ]
+      }
+    },
     {
       "version": "1.9.0",
       "date": "2026-12-16",
