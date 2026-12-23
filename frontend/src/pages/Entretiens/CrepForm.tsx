@@ -315,7 +315,7 @@ Voulez-vous valider quand même le compte rendu ?`)) return;
       </div>
 
       {/* Volet 1 */}
-      <H sub="Objectifs de travail de l’année écoulée">VOLET 1 – Bilan de l’année écoulée</H>
+      <H sub="Objectifs de travail de l’année écoulée (à laisser vide si la personne est arrivée dans l’année)">VOLET 1 – Bilan de l’année écoulée</H>
       {crep.objectifs_ecoules.map((o, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr) auto', gap: 10, alignItems: 'start', marginBottom: 10 }}>
           <Area label={`Objectif ${i + 1}`} rows={3} disabled={dis} value={o.objectif}
@@ -340,7 +340,7 @@ Voulez-vous valider quand même le compte rendu ?`)) return;
         </div>
       ))}
       <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 10 }}>A = Atteint · PA = Partiellement atteint · NA = Non atteint</div>
-      <Area label="Observations complémentaires (contexte, faits marquants, acquis professionnels)" rows={4} disabled={dis} ai={ai('Observations complémentaires (contexte, faits marquants, acquis professionnels)')}
+      <Area label="Observations complémentaires (contexte, faits marquants, acquis professionnels) (facultatif)" rows={4} disabled={dis} ai={ai('Observations complémentaires (contexte, faits marquants, acquis professionnels)')}
         value={crep.observations_complementaires} onChange={v => set('observations_complementaires', v)} />
 
       {/* Appréciation */}
@@ -401,9 +401,9 @@ Voulez-vous valider quand même le compte rendu ?`)) return;
       ))}
       <div style={{ fontSize: 12.5, fontWeight: 700, color: COLORS.text, margin: '16px 0 8px' }}>Actions de formation à envisager <span style={{ fontWeight: 400, color: COLORS.muted }}>(inscriptions à faire ultérieurement)</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <Area label="Formations obligatoires (statutaires et réglementaires)" rows={2} disabled={dis} value={crep.formations.obligatoires} onChange={v => set('formations', { ...crep.formations, obligatoires: v })} />
-        <Area label="Autres formations métiers" rows={2} disabled={dis} value={crep.formations.metiers} onChange={v => set('formations', { ...crep.formations, metiers: v })} />
-        <Area label="Formations liées à l’accompagnement des parcours et/ou à un projet professionnel" rows={2} disabled={dis} value={crep.formations.parcours} onChange={v => set('formations', { ...crep.formations, parcours: v })} />
+        <Area label="Formations obligatoires (statutaires et réglementaires) (« Néant » si aucune)" rows={2} disabled={dis} value={crep.formations.obligatoires} onChange={v => set('formations', { ...crep.formations, obligatoires: v })} />
+        <Area label="Autres formations métiers (« Néant » si aucune)" rows={2} disabled={dis} value={crep.formations.metiers} onChange={v => set('formations', { ...crep.formations, metiers: v })} />
+        <Area label="Formations liées à l’accompagnement des parcours et/ou à un projet professionnel (« Néant » si aucune)" rows={2} disabled={dis} value={crep.formations.parcours} onChange={v => set('formations', { ...crep.formations, parcours: v })} />
       </div>
 
       <H sub="Missions, carrière et mobilité">Perspectives d’évolution</H>

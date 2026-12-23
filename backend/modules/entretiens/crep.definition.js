@@ -148,10 +148,8 @@ function missingFields(crep, definition) {
     if (empty(c.evaluateur_nom)) out.push('Nom de l’évaluateur');
     if (empty(c.missions)) out.push('Rappel des missions de l’agent');
     const objs = c.objectifs_ecoules;
-    // Un objectif au minimum ; seule sa description est obligatoire (observations et niveau facultatifs).
-    if (!objs.some(o => !empty(o.objectif))) out.push('Au moins un objectif de l’année écoulée (description)');
+    // Objectifs de l’année écoulée facultatifs : une personne arrivée dans l’année n’en a pas. Une ligne commencée doit avoir sa description.
     objs.forEach((o, i) => { if (empty(o.objectif) && (!empty(o.observations) || o.niveau)) out.push(`Objectif ${i + 1} de l’année écoulée : description à renseigner`); });
-    if (empty(c.observations_complementaires)) out.push('Observations complémentaires (contexte, faits marquants, acquis professionnels)');
     if (empty(c.appreciation_generale)) out.push('Appréciation générale sur l’exercice des missions');
     if ((!definition || !definition.flags || definition.flags.objectifs_service !== false) && empty(c.objectifs_service)) out.push('Rappel des objectifs du service / de la direction');
     if (!c.objectifs_futurs.some(o => !empty(o.descriptif))) out.push('Au moins un objectif de l’année à venir (descriptif)');
@@ -174,6 +172,7 @@ function optionalMissing(crep, definition) {
     const c = normalizeCrep(crep, definition);
     const empty = (v) => !String(v || '').trim();
     const out = [];
+    if (!c.objectifs_ecoules.some(o => !empty(o.objectif))) out.push('Aucun objectif de l’année écoulée (normal pour une personne arrivée dans l’année)');
     c.objectifs_ecoules.forEach((o, i) => {
         if (empty(o.objectif)) return;
         if (empty(o.observations)) out.push(`Objectif ${i + 1} de l’année écoulée : observations non renseignées`);
@@ -182,6 +181,7 @@ function optionalMissing(crep, definition) {
     c.objectifs_futurs.forEach((o, i) => {
         if (!empty(o.descriptif) && empty(o.moyens)) out.push(`Objectif ${i + 1} de l’année à venir : moyens non renseignés`);
     });
+    if (empty(c.observations_complementaires)) out.push('Observations complémentaires non renseignées');
     if (empty(c.evolution)) out.push('Perspectives d’évolution professionnelle non renseignées');
     if (empty(c.mobilite)) out.push('Souhaits de mobilité non renseignés');
     return out;

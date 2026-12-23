@@ -69,7 +69,7 @@ const STEPS: Record<TutoRole, Step[]> = {
         { label: 'Je vérifie chaque ligne en regardant le papier, puis je valide', ok: true, why: 'Exact. La case « J\'ai vérifié chaque ligne » le rappelle.' },
       ] } },
     { id: 'valideur-6', emoji: '✅', quest: 'Étape 5', title: 'Valider le compte rendu', xp: 100,
-      body: <>Après vérification, validez le compte rendu : l'EP passe à <B>« Réalisé »</B>. En mode outil, c'est le bouton <B>« Valider la partie évaluateur »</B> ; en mode manuscrit, la validation se fait avec la <B>clôture</B>. Les rubriques obligatoires sont signalées (« Mobilité » est facultative).</>,
+      body: <>Après vérification, validez le compte rendu : l'EP passe à <B>« Réalisé »</B>. En mode outil, c'est le bouton <B>« Valider la partie évaluateur »</B> ; en mode manuscrit, la validation se fait avec la <B>clôture</B>. Les rubriques obligatoires sont signalées (formations : « Néant » si aucune ; objectifs de l’année écoulée, observations complémentaires, évolution et mobilité sont facultatifs).</>,
       quiz: { question: 'Vous avez rempli le CREP à la main. Que faut-il faire avant de scanner le papier signé ?', options: [
         { label: 'Rien, je scanne directement', ok: false, why: 'Le bouton d\'archivage reste fermé : l\'EP doit d\'abord être « Réalisé ».' },
         { label: 'Reporter le contenu dans l\'outil puis « Valider le compte rendu »', ok: true, why: 'Exact. L\'import du scan peut faire gagner du temps.' },

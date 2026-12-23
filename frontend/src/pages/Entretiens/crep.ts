@@ -183,10 +183,8 @@ export function missingFields(c: Crep, def?: CrepDefinition | null): string[] {
   if (empty(c.grade)) out.push('Grade actuel');
   if (empty(c.evaluateur_nom)) out.push('Nom de l’évaluateur');
   if (empty(c.missions)) out.push('Rappel des missions de l’agent');
-  // Un objectif au minimum ; seule sa description est obligatoire (observations et niveau facultatifs).
-  if (!c.objectifs_ecoules.some(o => !empty(o.objectif))) out.push('Au moins un objectif de l’année écoulée (description)');
+  // Objectifs de l’année écoulée facultatifs : une personne arrivée dans l’année n’en a pas. Une ligne commencée doit avoir sa description.
   c.objectifs_ecoules.forEach((o, i) => { if (empty(o.objectif) && (!empty(o.observations) || o.niveau)) out.push(`Objectif ${i + 1} de l’année écoulée : description à renseigner`); });
-  if (empty(c.observations_complementaires)) out.push('Observations complémentaires (contexte, faits marquants, acquis professionnels)');
   if (empty(c.appreciation_generale)) out.push('Appréciation générale sur l’exercice des missions');
   if (def?.flags?.objectifs_service !== false && empty(c.objectifs_service)) out.push('Rappel des objectifs du service / de la direction');
   if (!c.objectifs_futurs.some(o => !empty(o.descriptif))) out.push('Au moins un objectif de l’année à venir (descriptif)');
