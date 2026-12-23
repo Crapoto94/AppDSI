@@ -674,6 +674,7 @@ const SEG_TO_SCOPE = {
   notes: 'notes',
   dataquery: 'dataquery',
   supext: 'supext',
+  'parapheur-apps': 'parapheur',   // dépôt et suivi des documents à signer par les applications, relayés par l'APM
   apps: 'apps',   // API des applications (plan projet) : autorisée par le rattachement de la clé à un projet, voir apiKeyGate
 };
 

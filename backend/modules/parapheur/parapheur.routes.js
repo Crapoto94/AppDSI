@@ -84,13 +84,15 @@ router.post('/', authenticateJWT, upload.fields([
     { name: 'annexes', maxCount: 20 },
 ]), controller.create);
 
-router.get('/:id', authenticateJWT, controller.detail);
+// Un dossier n'est lisible que par les personnes concernées (parapheur-acces.js).
+const lecture = controller.autoriser('lecture'); const gestion = controller.autoriser('gestion');
+router.get('/:id', authenticateJWT, lecture, controller.detail);
 router.get('/:id/my-token', authenticateJWT, controller.myToken);
-router.get('/:id/doc/:docId', authenticateJWT, controller.getDocument);
+router.get('/:id/doc/:docId', authenticateJWT, lecture, controller.getDocument);
 router.get('/:id/preuves', authenticateJWT, controller.evidence);
-router.get('/:id/verify-seal', authenticateJWT, controller.verifySeal);
-router.post('/:id/relance', authenticateJWT, controller.relance);
-router.post('/:id/annuler', authenticateJWT, controller.cancel);
+router.get('/:id/verify-seal', authenticateJWT, lecture, controller.verifySeal);
+router.post('/:id/relance', authenticateJWT, gestion, controller.relance);
+router.post('/:id/annuler', authenticateJWT, gestion, controller.cancel);
 router.delete('/:id', authenticateJWT, controller.remove);
 
 module.exports = router;

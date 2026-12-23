@@ -2571,6 +2571,7 @@ require('./modules/commande-envoi/commande-envoi.controller').setSendMail(sendMa
 const parapheurCtrl = require('./modules/parapheur/parapheur.controller');
 parapheurCtrl.setSendMail(sendMail);
 app.use('/api/parapheur', require('./modules/parapheur/parapheur.routes'));
+app.use('/api/parapheur-apps', require('./modules/parapheur/parapheur-apps').creerRouteur(require('./modules/parapheur/parapheur.service')));
 
 app.use('/api/tiers', tiersRouter);
 app.use('/api/contacts', contactsRouter);

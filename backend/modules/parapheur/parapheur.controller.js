@@ -7,6 +7,11 @@ const fs = require('fs');
 // Programme d'installation de l'agent de signature (à déposer sur le serveur : backend/data/agent/, dossier persistant)
 const AGENT_SETUP_FILE = path.join(__dirname, '..', '..', 'data', 'agent', 'DSIHubSignatureAgent-Setup.exe');
 
+const acces = require('./parapheur-acces').creerAcces({
+    charger: (id) => service.dossierPourAcces(id), delegation: (a, b) => service.getActiveDelegation(a, b), isAdminLike,
+    virements: async (user) => (await require('../finance/virement-credits-traitement').rights(user)).canManage,
+});
+
 function sendError(res, err, fallback) {
     const status = err && err.status ? err.status : 500;
     const message = (err && err.message) || fallback || 'Erreur serveur';
@@ -30,6 +35,15 @@ async function isExternalAiRequest(req) {
 }
 
 const controller = {
+    /** Lecture ou gestion d'un dossier : 404 s'il n'existe pas, 403 pour une personne qui n'est pas concernée. */
+    autoriser: (niveau) => async (req, res, next) => {
+        try {
+            const a = await acces(await service.resolveParapheurId(req.params.id), req.user);
+            if (!a.existe) return res.status(404).json({ message: 'Parapheur introuvable' });
+            if (!a[niveau]) return res.status(403).json({ message: niveau === 'gestion' ? 'Seule la personne qui a créé ce dossier peut le relancer ou l’annuler.' : 'Ce dossier est réservé à la personne qui l’a créé et à ses signataires.' });
+            next();
+        } catch (e) { sendError(res, e, 'Vérification des droits impossible'); }
+    },
     setSendMail: service.setSendMail,
 
     /**

@@ -387,6 +387,9 @@ Pour les équipes techniques amenées à déboguer ou faire évoluer le module (
 | `GET /api/parapheur/:id/verify-seal` | Recalcule et renvoie le résultat des vérifications d'intégrité et de chaîne de confiance. |
 | `GET /api/parapheur/verify/:token` | Point d'entrée public (QR code), sans authentification. |
 | `GET /api/parapheur/admin/ca` | Émission/consultation de l'autorité de certification interne (réservé admin). |
+| `/api/parapheur-apps` (`POST /`, `GET /`, `GET /:id`, `GET /:id/document/:docId`, `POST /:id/annuler`) | Accès des applications, uniquement par l'API Ville (droit « Parapheur ») : chacune ne voit que ses propres dossiers. |
+
+**Qui peut lire un dossier ?** La personne qui l'a créé, ses signataires, leur délégataire du moment et l'administration ; pour une demande de virement de crédits, aussi les agents qui la traitent. Relancer et annuler sont réservés à la personne qui a créé le dossier et à l'administration.
 
 Valeurs du champ `mode` d'un parapheur : `sequentiel` (« puis »), `parallele` (« et »), `alternative` (« ou »).
 

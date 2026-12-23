@@ -1883,6 +1883,16 @@ async function resolveParapheurId(idOrRef) {
     return ref ? ref.id : null;
 }
 
+/** Le strict nécessaire pour décider qui peut lire un dossier (parapheur-acces.js). */
+async function dossierPourAcces(id) {
+    const p = await pgDb.get(`SELECT id, created_by_username FROM hub_parapheur.parapheurs WHERE id = ?`, [id]);
+    if (!p) return null;
+    const s = await pgDb.all(`SELECT email FROM hub_parapheur.signataires WHERE parapheur_id = ?`, [id]);
+    // La table des virements n'existe que si ce module a servi : absente, le dossier n'en est pas un.
+    const v = await pgDb.get(`SELECT 1 AS oui FROM finance.virements_credits WHERE parapheur_id = ? LIMIT 1`, [id]).catch(() => null);
+    return { ...p, emails: s.map((x) => x.email).filter(Boolean), virement: Boolean(v) };
+}
+
 async function getDetail(id) {
     const p = await pgDb.get(`SELECT * FROM hub_parapheur.parapheurs WHERE id = ?`, [id]);
     if (!p) return null;
@@ -3784,6 +3794,7 @@ module.exports = {
     saveDelegation,
     deleteDelegation,
     getActiveDelegation,
+    dossierPourAcces,
     getCounts,
     getMySignerToken,
     getMySignature,
