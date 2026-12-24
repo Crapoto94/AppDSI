@@ -5,9 +5,11 @@ import logoDsiHub from './assets/DSI.png';
 
 interface LoginProps {
   isAutoLogging: boolean;
+  /** La session gardée sur le poste a été refusée par le serveur : on l'explique. */
+  sessionExpiree?: boolean;
 }
 
-const Login: React.FC<LoginProps> = ({ isAutoLogging }) => {
+const Login: React.FC<LoginProps> = ({ isAutoLogging, sessionExpiree }) => {
   const [username, setUsername] = useState(() => {
     try {
       const saved = localStorage.getItem('magapp_user');
@@ -116,6 +118,11 @@ const Login: React.FC<LoginProps> = ({ isAutoLogging }) => {
         </div>
 
         <form onSubmit={handleLogin} className="login-form">
+          {sessionExpiree && !error && (
+            <p role="status" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#eff6ff', color: '#1e3a8a', fontSize: '0.9rem' }}>
+              Votre session n’est plus valable. Reconnectez-vous pour retrouver toutes vos applications.
+            </p>
+          )}
           {error && (
             <div className="error-banner">
               <AlertCircle size={18} />

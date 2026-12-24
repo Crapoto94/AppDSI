@@ -27,6 +27,7 @@ import EpVille from './ep/EpVille';
 import { clearActAs, getActAs } from './ep/actAs';
 import CrisisForum, { FORUM_PIN_WIDTH, FORUM_OVERLAY_WIDTH } from './components/CrisisForum';
 import { useTheme } from './contexts/ThemeContext';
+import { oublierSession, sessionRefusee } from './utils/session';
 
 interface RequestForm {
   id: number;
@@ -194,6 +195,7 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [windowLogin, setWindowLogin] = useState<string>('');
+  const [sessionExpiree, setSessionExpiree] = useState(false);
   toolUsageLogin = windowLogin;
   const [displayName, setDisplayName] = useState<string>('bel.le inconnu.e');
   // Forme de l'annuaire (« MASSON Martin »). `displayName` est reconstruit en
@@ -545,6 +547,13 @@ function App() {
         // localStorage entre deux ouvertures du navigateur
         if (!sessionUser) {
           sessionUser = localStorage.getItem('magapp_user');
+        }
+        // Session refusée par le serveur : on l'oublie, puis connexion Windows ou mire de connexion (ci-dessous).
+        if (sessionUser && await sessionRefusee()) {
+          clearActAs();
+          oublierSession();
+          setSessionExpiree(true);
+          sessionUser = null;
         }
         if (sessionUser) {
           const user = JSON.parse(sessionUser);
@@ -939,7 +948,7 @@ function App() {
   }, [ticketDeepLink, windowLogin, isLoggedIn, loading]);
 
   if (!isLoggedIn) {
-    return <Login isAutoLogging={isAutoLogging} />;
+    return <Login isAutoLogging={isAutoLogging} sessionExpiree={sessionExpiree} />;
   }
 
   if (sfPending) {
