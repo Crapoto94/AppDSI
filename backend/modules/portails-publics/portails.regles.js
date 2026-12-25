@@ -6,7 +6,12 @@ const net = require('net');
 
 // Métropole et outre-mer (mêmes codes que le socle VibeCore).
 const FRANCE = ['FR', 'GP', 'MQ', 'GF', 'RE', 'YT', 'PM', 'BL', 'MF', 'WF', 'PF', 'NC', 'TF'];
-const MESSAGE = 'Ce service est réservé aux connexions depuis la France. Si vous utilisez un VPN, désactivez-le puis réessayez.';
+const MESSAGE = 'Ce service est réservé aux connexions depuis la France. Si vous utilisez un VPN, désactivez-le puis réessayez. / This service is only available from France. If you are using a VPN, please turn it off and try again.';
+/** Réglages renvoyés à la page du chat pour une adresse refusée : elle affiche ce titre, même avec un relais DMZ ancien. Aucune donnée réelle. */
+const CHAT_REFUSE = {
+    live_enabled: false, emergency_available: false, acces_refuse: true, closing_message: MESSAGE,
+    chat_name: 'Service non accessible depuis l’étranger / Service not available outside France', chat_logo: '🌍',
+};
 
 // etranger : accès hors de France autorisé ? Valeur de départ, modifiable dans /admin/portails-publics.
 // hote : adresse publique reconnue par le backend. Les autres portails sont annoncés par le relais de la DMZ (/verifier/:code).
@@ -57,4 +62,4 @@ function portailDe(headers = {}) {
 /** Refuser ? Pays inconnu (service de l'API Ville muet, droit absent) : on laisse passer, et l'écran d'administration le signale. */
 const refuser = ({ ip, pays, etranger }) => !etranger && publique(ip) && Boolean(pays) && !FRANCE.includes(pays);
 
-module.exports = { FRANCE, MESSAGE, PORTAILS, normaliser, publique, ipCliente, portailDe, refuser };
+module.exports = { CHAT_REFUSE, FRANCE, MESSAGE, PORTAILS, normaliser, publique, ipCliente, portailDe, refuser };

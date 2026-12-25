@@ -92,7 +92,12 @@ async function garde(req, res, next) {
     if (!code) return next();
     try {
         const { refus } = await verifier(code, R.ipCliente(req.headers['x-forwarded-for'], req.socket.remoteAddress));
-        if (refus) return res.status(403).json({ message: R.MESSAGE });
+        if (refus) {
+            res.set('Cache-Control', 'no-store');
+            // La page du chat (servie par la DMZ) lit ces réglages : elle dit pourquoi l'accès est refusé, au lieu de « serveur injoignable ».
+            if (code === 'chat' && req.method === 'GET' && req.path === '/api/live/public-config') return res.json(R.CHAT_REFUSE);
+            return res.status(403).json({ message: R.MESSAGE });
+        }
     } catch (e) { console.error('[PORTAILS]', e.message); }
     next();
 }
