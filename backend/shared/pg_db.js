@@ -6812,6 +6812,27 @@ async function setupPgDbFull() {
         )
       `);
 
+      // ── Portails publics : étranger autorisé ou non, accès par jour (90 jours) ──
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS hub.portails_publics (
+          code TEXT PRIMARY KEY,
+          etranger BOOLEAN NOT NULL,
+          modifie_par TEXT,
+          modifie_le TIMESTAMPTZ DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS hub.portails_acces (
+          jour DATE NOT NULL,
+          code TEXT NOT NULL,
+          ip TEXT NOT NULL,
+          refuse BOOLEAN NOT NULL,
+          pays TEXT,
+          nb INT NOT NULL DEFAULT 1,
+          dernier TIMESTAMPTZ DEFAULT NOW(),
+          PRIMARY KEY (jour, code, ip, refuse)
+        );
+        CREATE INDEX IF NOT EXISTS portails_acces_dernier_idx ON hub.portails_acces (dernier DESC);
+      `);
+
       // ── Définitions d'API « Infra » (générique, extensible) ───────
       await client.query(`
         CREATE TABLE IF NOT EXISTS hub.infra_apis (

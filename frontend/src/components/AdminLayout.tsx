@@ -62,6 +62,7 @@ const AdminLayout: React.FC = () => {
     ...(isSuperAdmin ? [{ title: "Sécurité & Sauvegarde", icon: AlertCircle, path: "/admin/security" }] : []),
     { title: "Clés API", icon: Key, path: "/admin/api-keys" },
     { title: "Serveur MCP", icon: Plug, path: "/admin/mcp" },
+    ...(isSuperAdmin ? [{ title: "Portails publics", icon: Network, path: "/admin/portails-publics" }] : []),
     { title: "Logs Système", icon: Activity, path: "/mouchard", external: true },
   ];
 

@@ -82,6 +82,29 @@ server {
     # images data:/blob:.
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
 
+    # ── Accès hors de France ─────────────────────────────────────────────────
+    # Le backend décide, portail par portail (Hub › Admin › Portails publics) : 401 = refusé.
+    # Backend muet ou plus ancien : on laisse passer (il contrôle aussi lui-même /api et Socket.IO).
+    auth_request /_portail/chat;
+    error_page 401 =403 /hors-france.html;
+    location = /hors-france.html { auth_request off; }
+    location /_portail/ {
+        internal;
+        auth_request off;
+        rewrite ^/_portail/(.*)$ /api/portails-publics/verifier/$1 break;
+        proxy_pass ${BACKEND_URL};
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host portail-verification;
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Client-IP $supext_client;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 7s;
+        proxy_intercept_errors on;
+        error_page 404 429 500 502 503 504 = @portail_ouvert;
+    }
+    location @portail_ouvert { auth_request off; return 204; }
+
     location / {
         try_files $uri $uri/ /index.html;
     }
@@ -136,6 +159,7 @@ server {
     # le MCP (et donc par sa trace). La page /mcp/login est servie par le front (location /).
     # Pour couper l'accès Internet au MCP : commenter les 5 blocs ci-dessous.
     location = /mcp {
+        auth_request /_portail/mcp;
         limit_req zone=ch_mcp burst=30 nodelay;
         client_max_body_size 256k;
         proxy_pass http://127.0.0.1:5176;
@@ -150,6 +174,7 @@ server {
 
     # Saisie des identifiants (AD + clé API) : même limite anti brute-force que le chat.
     location = /mcp/oauth/login {
+        auth_request /_portail/mcp;
         limit_except POST { deny all; }
         limit_req zone=ch_auth burst=5 nodelay;
         client_max_body_size 10k;
@@ -161,6 +186,7 @@ server {
     }
 
     location = /mcp/oauth/register {
+        auth_request /_portail/mcp;
         limit_except POST { deny all; }
         limit_req zone=ch_mcp_reg burst=5 nodelay;
         client_max_body_size 20k;
@@ -171,6 +197,7 @@ server {
     }
 
     location /mcp/oauth/ {
+        auth_request /_portail/mcp;
         limit_except GET POST { deny all; }
         limit_req zone=ch_mcp burst=20 nodelay;
         client_max_body_size 10k;
@@ -182,6 +209,7 @@ server {
 
     # Métadonnées OAuth découvertes par les clients MCP (RFC 9728 / RFC 8414).
     location ~ ^/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/mcp)?$ {
+        auth_request /_portail/mcp;
         limit_except GET { deny all; }
         limit_req zone=ch_mcp burst=20 nodelay;
         proxy_pass http://127.0.0.1:5176;
@@ -193,6 +221,7 @@ server {
     # Lecture seule, clé API du tableau de bord, cache 30 s, traçage (cf. supext/).
     # Pour couper l'accès Internet à la supervision : commenter ce bloc.
     location /supext {
+        auth_request /_portail/supext;
         limit_except GET OPTIONS { deny all; }   # lecture seule ; OPTIONS = pré-vol CORS, refusé par supext hors SUPEXT_CORS_ORIGINS
         limit_req zone=ch_supext burst=20 nodelay;
         client_max_body_size 1k;

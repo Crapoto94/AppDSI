@@ -128,6 +128,10 @@ Files are stored at `{root}/{module}/{id}/{timestamp-random-name}`. DB paths use
 
 On Windows the OS handles UNC paths directly (no SMB credentials needed). On Linux, provide credentials to activate the SMB client (`smb_client.js`).
 
+### Portails publics (`backend/modules/portails-publics/`, `/admin/portails-publics`)
+
+Accès hors de France autorisé ou interdit, réglé **portail par portail** (`portails.regles.js` › `PORTAILS`). Tout nouveau portail ouvert sur internet s'y déclare : `hote` s'il est relayé vers `/api` (filtre `garde`, et `autoriserSocket` pour Socket.IO), et `auth_request` dans le nginx de son relais DMZ. Pays par l'API Ville (droit `reputation_ip`). Adresses gardées 90 jours (`hub.portails_acces`). Essais : `node backend/scripts/test-portails-publics.js`.
+
 ### Ticket soft-delete
 
 Tickets are never hard-deleted. `status = 8` ("Rejeté") is used as soft-delete.

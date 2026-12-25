@@ -8,6 +8,12 @@ limit_req_zone  $binary_remote_addr zone=ph_general:10m rate=20r/s;
 limit_req_zone  $binary_remote_addr zone=ph_auth:10m    rate=5r/m;
 limit_conn_zone $binary_remote_addr zone=ph_conn:10m;
 
+# Adresse de la personne : dernière IP de X-Forwarded-For, ajoutée par le reverse proxy DMZ (non falsifiable).
+map $http_x_forwarded_for $portail_client {
+    default                   $remote_addr;
+    "~(?<last>[^,\s]+)\s*$" $last;
+}
+
 # WAF — motifs d'attaque dans l'URI (traversée de chemin, injection, scanners).
 # Volontairement conservateur pour ne pas gêner les jetons base64url légitimes.
 map $request_uri $waf_uri {
@@ -75,6 +81,29 @@ server {
 
     # SPA minimale du parapheur : état du service, signature et vérification.
     # Le reste n'est pas servi (oublis d'URL retombent sur l'accueil).
+    # ── Accès hors de France ─────────────────────────────────────────────────
+    # Le backend décide, portail par portail (Hub › Admin › Portails publics) : 401 = refusé.
+    # Backend muet ou plus ancien : on laisse passer (il contrôle aussi lui-même /api et Socket.IO).
+    auth_request /_portail/parapheur;
+    error_page 401 =403 /hors-france.html;
+    location = /hors-france.html { auth_request off; }
+    location /_portail/ {
+        internal;
+        auth_request off;
+        rewrite ^/_portail/(.*)$ /api/portails-publics/verifier/$1 break;
+        proxy_pass ${BACKEND_URL};
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host portail-verification;
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Client-IP $portail_client;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 7s;
+        proxy_intercept_errors on;
+        error_page 404 429 500 502 503 504 = @portail_ouvert;
+    }
+    location @portail_ouvert { auth_request off; return 204; }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

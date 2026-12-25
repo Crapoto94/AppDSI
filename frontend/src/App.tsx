@@ -88,6 +88,7 @@ import AidesAdmin from './pages/Admin/AidesAdmin';
 import SecurityMenu from './pages/Admin/SecurityMenu';
 import AutoResolution from './pages/Admin/AutoResolution';
 import ApiKeysAdmin from './pages/Admin/ApiKeys';
+import PortailsPublics from './pages/Admin/PortailsPublics';
 import McpAdmin from './pages/Admin/McpAdmin';
 import AdminNotes from './pages/Admin/AdminNotes';
 import AutoResolutionConfirm from './pages/AutoResolutionConfirm';
@@ -323,6 +324,7 @@ function App() {
           <Route path="security" element={<SecurityMenu />} />
           <Route path="api-keys" element={<ApiKeysAdmin />} />
           <Route path="mcp" element={<McpAdmin />} />
+          <Route path="portails-publics" element={<PortailsPublics />} />
         </Route>
 
         <Route path="/admin/magapp" element={<PrivateRoute path="/admin/magapp"><MagappAdmin /></PrivateRoute>} />

@@ -401,6 +401,8 @@ app.use((req, res, next) => {
     if (appReady) return next();
     res.set('Retry-After', '5').status(503).json({ message: 'Le serveur démarre, réessayez dans quelques secondes.' });
 });
+// Portails publics : question du relais de la DMZ (avant le mouchard : une par requête, elle le remplirait).
+app.use('/api/portails-publics', require('./modules/portails-publics/portails.routes').verification);
 // Live chat socket.io
 const { setupSocket } = require('./modules/live/live.socket');
 setupSocket(httpServer);
@@ -450,6 +452,9 @@ app.use((req, res, next) => {
     });
     next();
 });
+
+// Portails publics : accès hors de France refusé selon le réglage de chaque portail (/admin/portails-publics).
+app.use(require('./modules/portails-publics/portails.service').garde);
 
 app.use(cors({
     origin: true, // Autorise l'origine de la requête (dynamique)
@@ -6785,6 +6790,8 @@ app.use('/api/admin/o365-calendar', o365CalendarRouter);
 // API KEYS
 // ============================================
 app.use('/api/admin/api-keys', apiKeysRouter);
+app.use('/api/admin/portails-publics', require('./modules/portails-publics/portails.routes').admin);
+require('./modules/portails-publics/portails.service').demarrer();
 
 // Interrogation en lecture seule de toutes les données (tous modules), via clé API
 // de périmètre « dataquery ». Désactivé tant que DATAQUERY_ENABLED != 'true'.

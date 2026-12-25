@@ -12,6 +12,7 @@ function getIO() { return ioInstance; }
 function setupSocket(server) {
     const { Server } = require('socket.io');
     const io = new Server(server, {
+        allowRequest: require('../portails-publics/portails.service').autoriserSocket,
         cors: {
             origin: true,   // reflect origin — allows any Docker/intranet host
             credentials: true

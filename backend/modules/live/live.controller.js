@@ -760,6 +760,33 @@ async function computeLiveEnabled() {
     return cfg.live_enabled !== 'false';
 }
 
+// ── GET /api/live/logo (public) ───────────────────────────────────────
+// Logo saisi avec une adresse extérieure : servi par le Hub. Le portail public n'affiche que ses propres images.
+const LOGO_MAX = 1024 * 1024;
+let logoEnMemoire = null;   // { url, le, type, contenu }
+const logoPublic = (v) => (/^https?:\/\//i.test(v || '') ? '/api/live/logo' : (v || '💬'));
+async function getLogo(req, res) {
+    try {
+        const url = (await pgDb.get("SELECT value FROM hub_tickets.module_config WHERE key = 'chat_logo'"))?.value;
+        if (!/^https?:\/\//i.test(url || '')) return res.status(404).end();
+        if (logoEnMemoire?.url !== url) logoEnMemoire = null;
+        if (!logoEnMemoire || Date.now() - logoEnMemoire.le > 24 * 3600 * 1000) {
+            try {
+                const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+                const type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+                if (!r.ok || !/^image\/(png|jpeg|gif|webp)$/.test(type) || Number(r.headers.get('content-length')) > LOGO_MAX) throw new Error(`réponse ${r.status} ${type}`);
+                const contenu = Buffer.from(await r.arrayBuffer());
+                if (contenu.length > LOGO_MAX) throw new Error('image de plus de 1 Mo');
+                logoEnMemoire = { url, le: Date.now(), type, contenu };
+            } catch (e) {
+                console.error('[LIVE] logo :', e.message);
+                if (!logoEnMemoire) return res.status(404).end();   // sinon : dernière image connue
+            }
+        }
+        res.set({ 'Content-Type': logoEnMemoire.type, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }).send(logoEnMemoire.contenu);
+    } catch { res.status(404).end(); }
+}
+
 // ── GET /api/live/public-config (public) ─────────────────────────────
 async function getPublicConfig(req, res) {
     try {
@@ -777,7 +804,7 @@ async function getPublicConfig(req, res) {
             emergency_available: !!(cfg.live_oncall_phone || '').trim(),
             closing_message: cfg.live_closing_message || '',
             chat_name: cfg.chat_name || 'Support DSI',
-            chat_logo: cfg.chat_logo || '💬',
+            chat_logo: logoPublic(cfg.chat_logo),
             primary_color: cfg.primary_color || '#6366f1',
             secondary_color: cfg.secondary_color || '#818cf8',
             ad_name: cfg.ad_name || 'Active Directory',
@@ -1609,4 +1636,4 @@ async function smsTokenAuth(req, res) {
     }
 }
 
-module.exports = { getSessions, getSession, getMessages, createSession, claimSession, closeSession, getWaitingCount, getStats, setSendMail, getConfig, setConfig, getPublicConfig, getCalendars, startScheduler, uploadAttachment, sendMessage, guestLogin, adLogin, otpRequest, otpVerify, rejectSession, createTask, setTicketType, setTicketPriority, setTicketCategory, setSessionApp, submitSatisfaction, getSatisfactionStats, sendEmergencyMessage, sendAfterHoursAlert, smsTokenAuth };
+module.exports = { getSessions, getSession, getMessages, createSession, claimSession, closeSession, getWaitingCount, getStats, setSendMail, getConfig, setConfig, getPublicConfig, getLogo, getCalendars, startScheduler, uploadAttachment, sendMessage, guestLogin, adLogin, otpRequest, otpVerify, rejectSession, createTask, setTicketType, setTicketPriority, setTicketCategory, setSessionApp, submitSatisfaction, getSatisfactionStats, sendEmergencyMessage, sendAfterHoursAlert, smsTokenAuth };

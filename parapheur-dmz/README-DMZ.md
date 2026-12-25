@@ -151,6 +151,17 @@ durcissement + un WAF nginx** (règles natives nginx, sans ModSecurity) :
 > applicative plus poussée, ajouter ModSecurity + CRS (ou le WAF) au niveau du
 > **reverse proxy DMZ en amont**, qui voit tout le trafic TLS.
 
+## Accès hors de France
+
+Avant de servir une page, nginx demande au Hub si l'adresse est admise (`auth_request` vers
+`/api/portails-publics/verifier/<portail>`, adresse = dernière IP de `X-Forwarded-For`). Hors de France : page
+`hors-france.html`, code 403. Réglage portail par portail dans le Hub : **Admin › Portails publics**.
+
+- Le reverse proxy DMZ doit ajouter `X-Forwarded-For` (Apache le fait par défaut).
+- Le pays vient de l'API Ville : la clé du Hub (« API externes », `apm_ai`) doit avoir le droit `reputation_ip`.
+  Sans réponse, le pays est inconnu et l'accès est admis ; l'écran d'administration le signale.
+- Hub injoignable : la page s'affiche, mais rien ne fonctionne sans le Hub.
+
 ## Vérification
 
 ```bash
