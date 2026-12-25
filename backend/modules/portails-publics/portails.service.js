@@ -40,10 +40,13 @@ async function chercherPays(ip) {
         const corps = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(r.status === 403 ? 'Droit « reputation_ip » absent de la clé API Ville du Hub' : (corps.error || `L'API Ville a répondu ${r.status}`));
         const pays = String(corps.data?.countryCode || '').toUpperCase();
+        if (verification?.ok === false) console.log('[PORTAILS] pays des adresses de nouveau reconnu');
         verification = { ok: true, le: new Date().toISOString(), erreur: null };
         return { pays: /^[A-Z]{2}$/.test(pays) ? pays : null, le: Date.now() };
     } catch (e) {
+        const avant = verification?.ok === false ? verification.erreur : null;
         verification = { ok: false, le: new Date().toISOString(), erreur: String(e.name === 'AbortError' ? 'L’API Ville ne répond pas' : e.message).slice(0, 200) };
+        if (verification.erreur !== avant) console.warn('[PORTAILS] pays non reconnu, accès étrangers NON bloqués :', verification.erreur);
         return { pays: memoire.get(ip)?.pays || null, le: Date.now() - JOUR + 60000 };   // nouvel essai dans une minute
     } finally { clearTimeout(minuterie); }
 }
